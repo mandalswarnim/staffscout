@@ -8,6 +8,16 @@ const HELP =
   `I'm StaffScout. I find London venues hiring right now and write the outreach for you.\n\n` +
   `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to draft a message\n• "pipeline" to see your deals`;
 
+const ROLE_LABEL: Record<string, string> = {
+  chef: "chefs",
+  waiter: "waiting staff",
+  bartender: "bartenders",
+  housekeeping: "housekeeping staff",
+  security: "security staff",
+  events: "event staff",
+  any: "hospitality staff",
+};
+
 const fmtLead = (l: Lead, i: number) =>
   `${i + 1}. ${l.company} (${l.location.split(",")[0]}), score ${l.score}\n   ${l.why}`;
 
@@ -33,7 +43,7 @@ export async function handle(user: string, text: string): Promise<string> {
     if (!all.length) return `Pipeline is empty. Find leads first, e.g. "hotels hiring housekeeping".`;
     return (
       `Pipeline (${all.length}):\n` +
-      all.map((l) => `• ${l.company}: ${l.status}`).join("\n") +
+      all.map((l, i) => `${i + 1}. ${l.company}: ${l.status}`).join("\n") +
       `\n\nUpdate with e.g. "won 1", "meeting 2", "lost 3".`
     );
   }
@@ -79,9 +89,9 @@ export async function handle(user: string, text: string): Promise<string> {
     if (/hotel/.test(t)) leads = leads.filter((l) => l.sector === "hotel").concat(leads.filter((l) => l.sector !== "hotel"));
     s.lastSearch = leads.slice(0, 10);
     await saveUser(user, s);
-    if (!leads.length) return `No fresh ${role} ads in ${area} right now. Try another role or "in Westminster".`;
+    if (!leads.length) return `No fresh ads for ${ROLE_LABEL[role]} in ${area} right now. Try another role or "in Westminster".`;
     return (
-      `${leads.length} venue${leads.length > 1 ? "s" : ""} hiring ${role === "any" ? "hospitality staff" : role + "s"} in ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
+      `${leads.length} venue${leads.length > 1 ? "s" : ""} hiring ${ROLE_LABEL[role]} in ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
       leads.slice(0, 3).map(fmtLead).join("\n\n") +
       `\n\nSay "pitch 1" and I'll write the outreach.`
     );

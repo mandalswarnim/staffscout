@@ -27,15 +27,25 @@ export function parseInbound(body: any): { eventId?: string; chatId?: string; fr
   const from = d.sender_handle?.handle ?? d.from_handle?.handle ?? d.from;
   const parts: any[] = d.parts ?? d.message?.parts ?? [];
   const text = parts.filter((p) => p.type === "text").map((p) => p.value).join(" ");
-  return { eventId: body?.event_id, chatId, from, text, isMe: !!d.sender_handle?.is_me };
+  return { eventId: body?.event_id, chatId, from, text, isMe: !!(d.sender_handle?.is_me ?? d.is_from_me) };
 }
 
-// Best-effort HMAC check. Header name and format to be confirmed against Linq's webhook guide.
-export function verify(raw: string, sig: string | null): boolean {
+// Standard Webhooks signature check, as documented by Linq:
+// HMAC-SHA256 over "{id}.{timestamp}.{body}", keyed with the base64-decoded whsec_ secret.
+// Without a secret, only local development is let through.
+export function verify(raw: string, headers: Headers, now = Date.now()): boolean {
   const secret = process.env.LINQ_WEBHOOK_SECRET;
-  if (!secret) return true;
-  if (!sig) return false;
-  const expected = createHmac("sha256", secret).update(raw).digest("hex");
-  const given = sig.replace(/^sha256=/, "");
-  return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  if (!secret) return process.env.NODE_ENV !== "production";
+  const id = headers.get("webhook-id");
+  const ts = headers.get("webhook-timestamp");
+  const sigs = headers.get("webhook-signature");
+  if (!id || !ts || !sigs) return false;
+  if (!(Math.abs(now / 1000 - Number(ts)) <= 300)) return false; // replay protection
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const expected = createHmac("sha256", key).update(`${id}.${ts}.${raw}`).digest();
+  return sigs.split(" ").some((sig) => {
+    if (!sig.startsWith("v1,")) return false;
+    const given = Buffer.from(sig.slice(3), "base64");
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
 }

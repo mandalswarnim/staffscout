@@ -9,8 +9,10 @@ export const maxDuration = 30;
 
 export async function POST(req: Request) {
   const raw = await req.text();
-  const sig = req.headers.get("x-linq-signature") ?? req.headers.get("x-webhook-signature");
-  if (!verify(raw, sig)) console.warn("webhook signature mismatch (check header name)");
+  if (!verify(raw, req.headers)) {
+    console.warn("webhook rejected: bad or missing signature");
+    return Response.json({ ok: false }, { status: 401 });
+  }
   const msg = parseInbound(JSON.parse(raw || "{}"));
   if (!msg || msg.isMe || !msg.chatId || !msg.from) return Response.json({ ok: true, ignored: true });
   if (msg.eventId && !firstTime(msg.eventId)) return Response.json({ ok: true, duplicate: true });

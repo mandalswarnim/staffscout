@@ -25,5 +25,5 @@ test("3-message flow: search, pitch, pipeline", async () => {
   assert.match(r3, /Draft for Riverside Grand Hotel/);
   await handle(u, "sent");
   const r4 = await handle(u, "pipeline");
-  assert.match(r4, /Riverside Grand Hotel: contacted/);
+  assert.match(r4, /1\. Riverside Grand Hotel: contacted/);
 });
