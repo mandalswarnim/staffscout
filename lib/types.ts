@@ -23,6 +23,7 @@ export type Lead = {
   status: "new" | "drafted" | "contacted" | "replied" | "meeting" | "won" | "lost";
   draft?: string;
   contact?: Contact;
+  draftedBy?: string; // model and latency of the last draft; empty for the template
 };
 
 export type Contact = { website?: string; email?: string; phone?: string };

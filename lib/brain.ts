@@ -21,6 +21,8 @@ const ROLE_LABEL: Record<string, string> = {
   any: "hospitality staff",
 };
 
+const byline = (l: Lead) => (l.draftedBy ? `\n\nDrafted by ${l.draftedBy}` : "");
+
 const fmtLead = (l: Lead, i: number) =>
   `${i + 1}. ${l.company} (${l.location.split(",")[0]}), score ${l.score}\n   ${l.why}`;
 
@@ -78,7 +80,7 @@ export async function handle(user: string, text: string): Promise<string> {
       if (!instruction) return `Tell me what to change, e.g. "edit ${n} shorter".`;
       lead.draft = await draftPitch(lead, instruction);
       await save();
-      return `New draft for ${lead.company}:\n\n"${lead.draft}"\n\nReply "email ${n}" to send it.`;
+      return `New draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\nReply "email ${n}" to send it.`;
     }
 
     if (verb === "call") {
@@ -120,7 +122,7 @@ export async function handle(user: string, text: string): Promise<string> {
       : contact.website
         ? `No email or phone found. Their website: ${contact.website}`
         : "I couldn't find their website.";
-    return `Draft for ${lead.company}:\n\n"${lead.draft}"\n\n${who}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
+    return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 
   if (/^(sent|done|ok sent)\b/.test(t) && s.selected && s.pipeline[s.selected]) {

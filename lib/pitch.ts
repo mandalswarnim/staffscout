@@ -22,6 +22,7 @@ export function templatePitch(lead: Lead): string {
 
 // Short, personal outreach message. LLM if configured, template otherwise.
 export async function draftPitch(lead: Lead, instruction?: string): Promise<string> {
+  const started = Date.now();
   const body = await complete(
     `You write cold outreach for ${agency()}: ${process.env.AGENCY_PITCH || "a London hospitality and security staffing agency"}. ` +
       `Write only the body of a message to the General Manager or HR lead: under 45 words, plain text, no links, no emojis, no subject line. ` +
@@ -33,7 +34,13 @@ export async function draftPitch(lead: Lead, instruction?: string): Promise<stri
     `Venue: ${lead.company} (${lead.location}). Sector: ${lead.sector}. Open roles: ${lead.roles.join(", ")}. Signal: ${lead.why}.` +
       (instruction ? ` The agency owner asks for this change: ${instruction}. Current draft: ${lead.draft ?? "none"}` : ""),
   );
-  if (body) return frame(body);
+  if (body) {
+    const model = (process.env.LLM_MODEL || "gpt-4o-mini").split("/").pop();
+    const host = process.env.LLM_BASE_URL?.includes("nebius") ? " on Nebius Token Factory" : "";
+    lead.draftedBy = `${model}${host}, ${((Date.now() - started) / 1000).toFixed(1)}s`;
+    return frame(body);
+  }
+  if (!(instruction && lead.draft)) lead.draftedBy = undefined;
   // A failed edit keeps the current draft instead of silently replacing it.
   return instruction && lead.draft ? lead.draft : templatePitch(lead);
 }
