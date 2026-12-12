@@ -1,0 +1,22 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "coral",
+  "axes": "light/grotesk-sans/warm",
+  "nav": "top bar",
+  "footer": "one line",
+  "signature": "ranked venue table",
+  "sections": [
+   "stats",
+   "venues",
+   "pipeline",
+   "conversation",
+   "draft"
+  ],
+  "prompt": "staffing agency dashboard",
+  "date": "2026-12-12"
+ }
+]

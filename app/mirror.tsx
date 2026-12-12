@@ -1,13 +1,17 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Turn = { at: string; role: "user" | "agent"; text: string };
 
+const TRIES = ["hotels hiring chefs", "pitch 1", "security in Shoreditch", "pipeline"];
+
 // Live, redacted mirror of the last 5 turns + a web tester for desktop/Android judges.
-export default function Mirror() {
+export default function Mirror({ onSent }: { onSent?: () => void } = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("hotels hiring chefs");
   const [busy, setBusy] = useState(false);
+  const [help, setHelp] = useState("");
+  const threadRef = useRef<HTMLDivElement>(null);
 
   const load = () => fetch("/api/turns").then((r) => r.json()).then((j) => setTurns(j.turns ?? [])).catch(() => {});
   useEffect(() => {
@@ -15,46 +19,58 @@ export default function Mirror() {
     const id = setInterval(load, 4000);
     return () => clearInterval(id);
   }, []);
+  useEffect(() => {
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [turns]);
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    if (!text.trim()) return;
+  async function post(msg: string) {
+    if (!msg.trim()) return;
     setBusy(true);
-    await fetch("/api/brain", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-    setText("");
+    setHelp("");
+    try {
+      const r = await fetch("/api/brain", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: msg }) });
+      if (!r.ok) throw new Error();
+      setText("");
+    } catch {
+      setHelp("That did not go through. Try again in a moment.");
+    }
     setBusy(false);
     load();
+    onSent?.();
+  }
+  function send(e: React.FormEvent) {
+    e.preventDefault();
+    post(text);
   }
 
   return (
-    <section style={{ marginTop: 32 }}>
-      <h2 style={{ fontSize: 18 }}>Live conversation (redacted)</h2>
-      <div style={{ background: "#171a20", borderRadius: 14, padding: 14, minHeight: 120 }}>
-        {turns.length === 0 && <p style={{ color: "#6f6b65" }}>No messages yet. Try one below.</p>}
+    <div>
+      <div className="thread" ref={threadRef} aria-live="polite" aria-label="Live conversation, redacted">
+        {turns.length === 0 && <p className="thread__empty">No messages yet. Send one below and the reply lands here.</p>}
         {turns.map((t, i) => (
-          <div key={i} style={{ display: "flex", justifyContent: t.role === "user" ? "flex-end" : "flex-start", margin: "6px 0" }}>
-            <div
-              style={{
-                whiteSpace: "pre-wrap", maxWidth: "85%", padding: "8px 12px", borderRadius: 16, fontSize: 15,
-                background: t.role === "user" ? "#0a84ff" : "#2c2f36", color: "#fff",
-              }}
-            >
-              {t.text}
-            </div>
-          </div>
+          <div key={i} className={`bubble bubble--${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
         ))}
       </div>
-      <form onSubmit={send} style={{ display: "flex", gap: 8, marginTop: 10 }}>
+      <form onSubmit={send} className="composer">
         <input
+          name="message"
+          aria-label="Message to StaffScout"
+          autoComplete="off"
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Try: security in Shoreditch"
-          style={{ flex: 1, padding: 12, borderRadius: 10, border: "1px solid #333", background: "#0f1115", color: "#fff", fontSize: 15 }}
         />
-        <button disabled={busy} style={{ padding: "0 18px", borderRadius: 10, border: 0, background: "#0a84ff", color: "#fff", fontWeight: 600 }}>
-          {busy ? "..." : "Send"}
+        <button type="submit" className="btn btn--card" disabled={busy} aria-busy={busy}>
+          {busy ? "Sending" : "Send"}
         </button>
       </form>
-    </section>
+      <div className="chips" aria-label="Try a command">
+        {TRIES.map((c) => (
+          <button key={c} type="button" className="chip" disabled={busy} onClick={() => post(c)}>{c}</button>
+        ))}
+      </div>
+      <p className="composer__help" role="status">{help}</p>
+    </div>
   );
 }
