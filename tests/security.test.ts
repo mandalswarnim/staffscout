@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { verify } from "../lib/linq.ts";
-import { canSendOutreach, hashUser, hashWebUser } from "../lib/privacy.ts";
+import { canSendOutreach, hashUser, hashWebUser, publicTurn } from "../lib/privacy.ts";
 import { handle } from "../lib/brain.ts";
 
 test("webhook signature: accepts a valid one, rejects tampered, stale and unsigned", () => {
@@ -29,4 +29,16 @@ test("web tester cannot reach an iMessage user or send outreach", () => {
 test("role labels read naturally", async () => {
   assert.match(await handle("u_labels", "security in Shoreditch"), /hiring security staff in/);
   assert.match(await handle("u_labels", "waiters"), /hiring waiting staff in/);
+});
+
+test("public turns carry no phone numbers, emails or user ids", () => {
+  const id = hashUser("+447700900000");
+  const out = publicTurn({
+    at: "2026-01-01T00:00:00.000Z",
+    user: id,
+    role: "user",
+    text: `call +44 7700 900000 or a.b@example.com, id ${id}`,
+  });
+  assert.deepEqual(Object.keys(out), ["at", "role", "text"]);
+  assert.equal(out.text, "call [phone] or [email], id [id]");
 });

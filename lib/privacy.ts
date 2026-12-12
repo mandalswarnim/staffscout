@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import type { Turn } from "./types.ts";
 
 // Stable pseudonymous id for a phone number; raw numbers are never stored.
 export function hashUser(handle: string): string {
@@ -18,6 +19,13 @@ export function canSendOutreach(user: string): boolean {
 
 export function redact(text: string): string {
   return text
+    .replace(/\b(?:u|web)_[0-9a-z]{16,}\b/gi, "[id]")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone]")
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]");
+}
+
+// What the public mirror may show. Builds a new object so no other stored field can leak,
+// and redacts again in case a turn was stored without it.
+export function publicTurn(t: Turn) {
+  return { at: t.at, role: t.role, text: redact(t.text) };
 }
