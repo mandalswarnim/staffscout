@@ -2,8 +2,10 @@ import type { JobAd } from "./types.ts";
 
 // Role keywords a hospitality + security staffing agency can fill.
 export const ROLE_ALIASES: Record<string, string[]> = {
-  chef: ["chef", "cook", "kitchen porter", "sous chef", "commis"],
+  // Order matters: the first match wins, so "Commis Waiter" must reach waiter before chef's "commis".
+  porter: ["kitchen porter", "kitchen assistant", "kp", "dishwasher", "pot wash"],
   waiter: ["waiter", "waitress", "waiting staff", "server", "front of house", "foh"],
+  chef: ["chef", "cook", "sous chef", "commis"],
   bartender: ["bartender", "bar staff", "mixologist"],
   housekeeping: ["housekeeper", "housekeeping", "room attendant", "cleaner"],
   security: ["security officer", "door supervisor", "sia", "security guard"],
@@ -13,7 +15,7 @@ export const ROLE_ALIASES: Record<string, string[]> = {
 export function normaliseRole(text: string): string | null {
   const t = text.toLowerCase();
   for (const [role, aliases] of Object.entries(ROLE_ALIASES)) {
-    if (t.includes(role) || aliases.some((a) => (a.length <= 3 ? new RegExp(`\\b${a}\\b`).test(t) : t.includes(a)))) return role;
+    if (t.includes(role) || aliases.some((a) => (a.length <= 3 ? new RegExp(`\\b${a}s?\\b`).test(t) : t.includes(a)))) return role;
   }
   if (/\b(staff|hospitality|hotel|restaurant)s?\b/.test(t)) return "any";
   return null;

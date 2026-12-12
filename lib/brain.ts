@@ -13,6 +13,7 @@ const HELP =
 
 const ROLE_LABEL: Record<string, string> = {
   chef: "chefs",
+  porter: "kitchen porters",
   waiter: "waiting staff",
   bartender: "bartenders",
   housekeeping: "housekeeping staff",

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle } from "../lib/brain.ts";
-import { fitsRole } from "../lib/jobs.ts";
+import { fitsRole, normaliseRole } from "../lib/jobs.ts";
 import { toLeads } from "../lib/score.ts";
 import { domainGuesses, extract } from "../lib/contacts.ts";
 
@@ -49,4 +49,31 @@ test("email: refused on the web tester, sent only to the test inbox in test mode
   assert.match(await handle("u_1", "email 1"), /Test mode/);
   assert.deepEqual(sent[0].to, ["me@example.com"]);
   assert.match(await handle("u_1", "pipeline"), /contacted/);
+});
+
+test("kitchen porters and commis waiters are not treated as chefs", () => {
+  assert.equal(normaliseRole("hotels hiring kitchen porters"), "porter");
+  assert.equal(normaliseRole("KPs in Soho"), "porter");
+  assert.equal(normaliseRole("Commis Waiter"), "waiter");
+  assert.equal(normaliseRole("Commis Chef"), "chef");
+  assert.equal(normaliseRole("hotels hiring chefs"), "chef");
+});
+
+test("a kitchen porter request searches for porters and drops chef ads", async (t) => {
+  process.env.ADZUNA_APP_ID = "test";
+  process.env.ADZUNA_APP_KEY = "test";
+  const searched: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    searched.push(new URL(url).searchParams.get("what")!);
+    const ad = (id: string, title: string, company: string) => ({
+      id, title, company: { display_name: company }, created: new Date().toISOString(),
+    });
+    return Response.json({ results: [ad("1", "Kitchen Porter", "Olive Hotel"), ad("2", "Sous Chef", "Elm Hotel")] });
+  });
+  const reply = await handle("u_porter", "hotels hiring kitchen porters");
+  delete process.env.ADZUNA_APP_ID;
+  delete process.env.ADZUNA_APP_KEY;
+  assert.deepEqual(searched, ["kitchen porter hotel", "kitchen porter"]);
+  assert.match(reply, /hiring kitchen porters/);
+  assert.doesNotMatch(reply, /Elm Hotel|Sous Chef/);
 });
