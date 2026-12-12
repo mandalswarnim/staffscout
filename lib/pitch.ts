@@ -11,6 +11,12 @@ function frame(body: string): string {
   return `Hi there, I'm ${sender()} from ${agency()}.${proof ? ` ${proof}` : ""} ${body}`;
 }
 
+// The model sometimes invents assurances despite the prompt, so drop those sentences.
+const UNBACKED = /\b(all (of )?(our )?(staff|chefs|candidates|team)|vetted|fully (qualified|trained|checked)|guarantee[ds]?)\b/i;
+export function dropClaims(body: string): string {
+  return (body.match(/[^.!?]+[.!?]*/g) ?? []).filter((s) => !UNBACKED.test(s)).join("").trim();
+}
+
 export function templatePitch(lead: Lead): string {
   const roles = lead.roles.slice(0, 2).join(" and ").toLowerCase();
   return frame(
@@ -23,7 +29,7 @@ export function templatePitch(lead: Lead): string {
 // Short, personal outreach message. LLM if configured, template otherwise.
 export async function draftPitch(lead: Lead, instruction?: string): Promise<string> {
   const started = Date.now();
-  const body = await complete(
+  const raw = await complete(
     `You write cold outreach for ${agency()}: ${process.env.AGENCY_PITCH || "a London hospitality and security staffing agency"}. ` +
       `Write only the body of a message to the General Manager or HR lead: under 45 words, plain text, no links, no emojis, no subject line. ` +
       `No greeting, introduction or sign-off, because those are added separately. Never use bracketed placeholders. ` +
@@ -34,6 +40,7 @@ export async function draftPitch(lead: Lead, instruction?: string): Promise<stri
     `Venue: ${lead.company} (${lead.location}). Sector: ${lead.sector}. Open roles: ${lead.roles.join(", ")}. Signal: ${lead.why}.` +
       (instruction ? ` The agency owner asks for this change: ${instruction}. Current draft: ${lead.draft ?? "none"}` : ""),
   );
+  const body = raw ? dropClaims(raw) : "";
   if (body) {
     const model = (process.env.LLM_MODEL || "gpt-4o-mini").split("/").pop();
     const host = process.env.LLM_BASE_URL?.includes("nebius") ? " on Nebius Token Factory" : "";
