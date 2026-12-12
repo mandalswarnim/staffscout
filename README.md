@@ -24,8 +24,15 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`,
 - **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1/`, called in `lib/llm.ts`), with a template fallback. Each draft shows the model name and latency.
 - **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend; unless `OUTREACH_TEST_MODE=false`, every email goes to your own test inbox. Only allowlisted iMessage contacts can send.
 - **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`.
-- **Judge endpoints:** `GET /` (companion page + one-tap `sms:` START), `GET /api/health`, `GET /api/turns` (last 5 redacted turns), `POST /api/brain` `{ "text": "hotels hiring chefs" }`.
+- **Judge endpoints:** `GET /api/health`, `GET /api/turns` (last 5 redacted turns), `GET /api/dashboard` (the web tester's venues, pipeline and latest draft; venue contact details left out), `POST /api/brain` `{ "text": "hotels hiring chefs" }`.
 - **Privacy:** phone numbers are HMAC-hashed and never stored. Text in the mirror is redacted.
+
+## Web
+Live at [staffscout.vercel.app](https://staffscout.vercel.app).
+
+- **`/` (landing):** the pitch, a one-tap `sms:` Text START button, and the live conversation beside it so judges can try the agent without an iPhone. A note under the button explains that iMessage replies are invite-only. "How it works" lists the three core commands and an "Under the hood" summary (data source, scoring weights, model, webhook, state, privacy, endpoints).
+- **`/dashboard`:** the agency owner's daily view. It has four figures (venues found, open roles, in pipeline, won), the ranked venue table with a sector filter kept in the URL (`?sector=hotel`), the pipeline by stage, the conversation, and the latest draft with its model and latency. It refreshes every 4 seconds, and each area has loading, empty and error states. For now it shows the web tester's data, not an iMessage user's.
+- **Design:** built with [Hallmark](https://github.com/Nutlope/hallmark) in its Coral theme (General Sans, Geist Mono for figures). Styles live in `app/tokens.css`, `app/base.css` and `app/globals.css`; there are no inline styles.
 
 ## Run
 ```bash
@@ -40,7 +47,7 @@ curl -X POST https://api.linqapp.com/api/partner/v3/webhook-subscriptions \
   -H "Authorization: Bearer $LINQ_API_KEY" -H "Content-Type: application/json" \
   -d '{"target_url":"https://<app>/api/linq/webhook?version=2026-02-03","subscribed_events":["message.received"]}'
 ```
-Put the returned `signing_secret` in `LINQ_WEBHOOK_SECRET`. On Vercel, set the Upstash env vars so state survives across instances.
+Put the returned `signing_secret` in `LINQ_WEBHOOK_SECRET`, and list the numbers that may use the agent in `LINQ_ALLOWED_NUMBERS` (comma-separated). Everyone else is ignored without a reply. On Vercel, set the Upstash env vars so state survives across instances.
 
 ## TODO
 - More signals: new premises licence applications, venue openings, event calendars
