@@ -29,3 +29,11 @@ export function redact(text: string): string {
 export function publicTurn(t: Turn) {
   return { at: t.at, role: t.role, text: redact(t.text) };
 }
+
+// The line is shared, so webhooks can carry other people's chats. Only handles listed in
+// LINQ_ALLOWED_NUMBERS (comma-separated) get a reply. An empty list allows nobody.
+export function isAllowedContact(handle: string): boolean {
+  const norm = (h: string) => h.replace(/[\s().-]/g, "").toLowerCase();
+  const allowed = (process.env.LINQ_ALLOWED_NUMBERS || "").split(",").map(norm).filter(Boolean);
+  return allowed.includes(norm(handle));
+}

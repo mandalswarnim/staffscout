@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { verify } from "../lib/linq.ts";
-import { canSendOutreach, hashUser, hashWebUser, publicTurn } from "../lib/privacy.ts";
+import { parseInbound, verify } from "../lib/linq.ts";
+import { canSendOutreach, hashUser, hashWebUser, isAllowedContact, publicTurn } from "../lib/privacy.ts";
 import { handle } from "../lib/brain.ts";
 
 test("webhook signature: accepts a valid one, rejects tampered, stale and unsigned", () => {
@@ -41,4 +41,15 @@ test("public turns carry no phone numbers, emails or user ids", () => {
   });
   assert.deepEqual(Object.keys(out), ["at", "role", "text"]);
   assert.equal(out.text, "call [phone] or [email], id [id]");
+});
+
+test("only allowlisted contacts in one-to-one chats are answered", () => {
+  delete process.env.LINQ_ALLOWED_NUMBERS;
+  assert.equal(isAllowedContact("+447700900000"), false);
+  process.env.LINQ_ALLOWED_NUMBERS = "+44 7700 900000, +12025550100";
+  assert.equal(isAllowedContact("+447700900000"), true);
+  assert.equal(isAllowedContact("+447700900001"), false);
+  delete process.env.LINQ_ALLOWED_NUMBERS;
+  const data = { chat: { id: "c", is_group: true }, sender_handle: { handle: "+447700900000" }, parts: [] };
+  assert.equal(parseInbound({ event_type: "message.received", data })?.isGroup, true);
 });

@@ -19,7 +19,7 @@ export async function typing(chatId: string, on: boolean) {
 }
 
 // Pull chat id, sender and text out of either webhook payload version.
-export function parseInbound(body: any): { eventId?: string; chatId?: string; from?: string; text: string; isMe: boolean } | null {
+export function parseInbound(body: any): { eventId?: string; chatId?: string; from?: string; text: string; isMe: boolean; isGroup: boolean } | null {
   const type = body?.event_type ?? body?.type;
   if (type && type !== "message.received") return null;
   const d = body?.data ?? {};
@@ -27,7 +27,7 @@ export function parseInbound(body: any): { eventId?: string; chatId?: string; fr
   const from = d.sender_handle?.handle ?? d.from_handle?.handle ?? d.from;
   const parts: any[] = d.parts ?? d.message?.parts ?? [];
   const text = parts.filter((p) => p.type === "text").map((p) => p.value).join(" ");
-  return { eventId: body?.event_id, chatId, from, text, isMe: !!(d.sender_handle?.is_me ?? d.is_from_me) };
+  return { eventId: body?.event_id, chatId, from, text, isMe: !!(d.sender_handle?.is_me ?? d.is_from_me), isGroup: !!(d.chat?.is_group ?? d.is_group) };
 }
 
 // Standard Webhooks signature check, as documented by Linq:

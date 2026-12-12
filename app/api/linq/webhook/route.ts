@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { handle } from "@/lib/brain.ts";
 import { addTurn, firstTime } from "@/lib/store.ts";
-import { hashUser, redact } from "@/lib/privacy.ts";
+import { hashUser, isAllowedContact, redact } from "@/lib/privacy.ts";
 import { parseInbound, sendToChat, typing, verify } from "@/lib/linq.ts";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,8 @@ export async function POST(req: Request) {
   }
   const msg = parseInbound(JSON.parse(raw || "{}"));
   if (!msg || msg.isMe || !msg.chatId || !msg.from) return Response.json({ ok: true, ignored: true });
+  // Checked before anything is stored, logged or sent. Group chats include people who are not listed.
+  if (msg.isGroup || !isAllowedContact(msg.from)) return Response.json({ ok: true, ignored: true });
   if (msg.eventId && !firstTime(msg.eventId)) return Response.json({ ok: true, duplicate: true });
 
   // Ack fast, do the work after the response is sent.
