@@ -4,6 +4,8 @@ import { handle } from "../lib/brain.ts";
 import { toLeads } from "../lib/score.ts";
 import { SAMPLE_ADS } from "../lib/sample.ts";
 
+process.env.CONTACT_LOOKUP = "off";
+
 test("groups ads by venue and ranks multi-role hotels first", () => {
   const leads = toLeads(SAMPLE_ADS);
   assert.equal(leads[0].company, "Riverside Grand Hotel");

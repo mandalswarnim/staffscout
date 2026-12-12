@@ -1,12 +1,15 @@
 import type { Lead } from "./types.ts";
 import { normaliseRole, searchJobs } from "./jobs.ts";
 import { toLeads } from "./score.ts";
-import { draftPitch } from "./pitch.ts";
+import { callScript, draftPitch, emailFor } from "./pitch.ts";
+import { findContact } from "./contacts.ts";
+import { sendEmail, testMode } from "./email.ts";
+import { canSendOutreach } from "./privacy.ts";
 import { loadUser, saveUser } from "./store.ts";
 
 const HELP =
   `I'm StaffScout. I find London venues hiring right now and write the outreach for you.\n\n` +
-  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to draft a message\n• "pipeline" to see your deals`;
+  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "pipeline" to see your deals`;
 
 const ROLE_LABEL: Record<string, string> = {
   chef: "chefs",
@@ -23,7 +26,7 @@ const fmtLead = (l: Lead, i: number) =>
 
 function parseArea(t: string): string {
   const m = t.match(/\bin ([a-z][a-z\s'-]{2,30})$/i);
-  return m ? `${m[1].trim()}, London` : "London";
+  return m ? `${m[1].trim().replace(/\b[a-z]/g, (c) => c.toUpperCase())}, London` : "London";
 }
 
 function pickIndex(t: string): number | null {
@@ -58,16 +61,66 @@ export async function handle(user: string, text: string): Promise<string> {
     return `${l.company} marked as ${l.status}.${l.status === "won" ? " Nice one." : ""}`;
   }
 
-  if (/^(pitch|draft|write|contact|text|email)\b/.test(t)) {
+  if (/^(pitch|draft|write|contact|text|email|call|edit)\b/.test(t)) {
+    const verb = t.split(/\s+/)[0];
     const i = pickIndex(t) ?? 0;
-    const lead = s.lastSearch[i];
-    if (!lead) return `Search first, then say "pitch 1". e.g. "restaurants hiring chefs".`;
-    lead.draft = await draftPitch(lead);
-    lead.status = "drafted";
+    const found = s.lastSearch[i];
+    if (!found) return `Search first, then say "pitch 1". e.g. "restaurants hiring chefs".`;
+    // Keep what we already know about this venue: stage, draft and contact.
+    const lead = s.pipeline[found.id] ?? found;
+    const n = i + 1;
     s.pipeline[lead.id] = lead;
     s.selected = lead.id;
-    await saveUser(user, s);
-    return `Draft for ${lead.company}:\n\n"${lead.draft}"\n\nReply "sent" once you've sent it and I'll track it in your pipeline.`;
+    const save = () => saveUser(user, s);
+
+    if (verb === "edit") {
+      const instruction = text.trim().replace(/^edit\s*#?\d{0,2}\s*/i, "").slice(0, 200);
+      if (!instruction) return `Tell me what to change, e.g. "edit ${n} shorter".`;
+      lead.draft = await draftPitch(lead, instruction);
+      await save();
+      return `New draft for ${lead.company}:\n\n"${lead.draft}"\n\nReply "email ${n}" to send it.`;
+    }
+
+    if (verb === "call") {
+      lead.contact ??= await findContact(lead.company);
+      await save();
+      const { phone, website } = lead.contact;
+      const how = phone
+        ? `Call ${lead.company}: ${phone}`
+        : `I couldn't find a number for ${lead.company}. ${website ? `Their website: ${website}` : "Search their name to get it."}`;
+      return `${how}\n\n${callScript(lead)}\n\nThen text "contacted N" or "meeting N" using the number from "pipeline".`;
+    }
+
+    if (verb === "email") {
+      if (!canSendOutreach(user)) return "Sending email only works from the agency's iMessage, not the web tester.";
+      const [draft, contact] = await Promise.all([
+        lead.draft ?? draftPitch(lead),
+        lead.contact ?? findContact(lead.company),
+      ]);
+      lead.draft = draft;
+      lead.contact = contact;
+      const res = await sendEmail(contact.email, emailFor(lead));
+      if (res.ok) lead.status = "contacted";
+      else if (lead.status === "new") lead.status = "drafted";
+      await save();
+      if (!res.ok) return `Not sent: ${res.error}`;
+      return testMode()
+        ? `Test mode: sent the ${lead.company} email to your test inbox, not to the venue. Marked as contacted.`
+        : `Sent to ${contact.email}. ${lead.company} marked as contacted.`;
+    }
+
+    const [draft, contact] = await Promise.all([draftPitch(lead), lead.contact ?? findContact(lead.company)]);
+    lead.draft = draft;
+    lead.contact = contact;
+    if (lead.status === "new") lead.status = "drafted";
+    await save();
+    const bits = [contact.email, contact.phone].filter(Boolean).join(", ");
+    const who = bits
+      ? `Contact (from ${contact.website}, please check): ${bits}`
+      : contact.website
+        ? `No email or phone found. Their website: ${contact.website}`
+        : "I couldn't find their website.";
+    return `Draft for ${lead.company}:\n\n"${lead.draft}"\n\n${who}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 
   if (/^(sent|done|ok sent)\b/.test(t) && s.selected && s.pipeline[s.selected]) {
@@ -84,14 +137,17 @@ export async function handle(user: string, text: string): Promise<string> {
   const role = normaliseRole(t);
   if (role) {
     const area = parseArea(t);
-    const { ads, live } = await searchJobs(role, area);
+    const hotels = /hotel/.test(t);
+    const { ads, live } = await searchJobs(role, area, hotels);
     let leads = toLeads(ads);
-    if (/hotel/.test(t)) leads = leads.filter((l) => l.sector === "hotel").concat(leads.filter((l) => l.sector !== "hotel"));
+    // Show hotels only when there are enough of them; otherwise keep the pure score order.
+    const onlyHotels = leads.filter((l) => l.sector === "hotel");
+    if (hotels && onlyHotels.length >= 3) leads = onlyHotels;
     s.lastSearch = leads.slice(0, 10);
     await saveUser(user, s);
-    if (!leads.length) return `No fresh ads for ${ROLE_LABEL[role]} in ${area} right now. Try another role or "in Westminster".`;
+    if (!leads.length) return `No fresh ads for ${ROLE_LABEL[role]} near ${area.split(",")[0]} right now. Try another role or "in Westminster".`;
     return (
-      `${leads.length} venue${leads.length > 1 ? "s" : ""} hiring ${ROLE_LABEL[role]} in ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
+      `${leads.length} venue${leads.length > 1 ? "s" : ""} hiring ${ROLE_LABEL[role]} ${area === "London" ? "in" : "near"} ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
       leads.slice(0, 3).map(fmtLead).join("\n\n") +
       `\n\nSay "pitch 1" and I'll write the outreach.`
     );

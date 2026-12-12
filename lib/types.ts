@@ -22,7 +22,10 @@ export type Lead = {
   url?: string;
   status: "new" | "drafted" | "contacted" | "replied" | "meeting" | "won" | "lost";
   draft?: string;
+  contact?: Contact;
 };
+
+export type Contact = { website?: string; email?: string; phone?: string };
 
 export type Turn = {
   at: string;

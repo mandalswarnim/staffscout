@@ -4,6 +4,18 @@ import { normaliseRole } from "./jobs.ts";
 // Job boards and agencies post on behalf of others; they are competitors, not clients.
 const RECRUITER = /(recruit|staffing|personnel|resourcing|agency|talent|appointments|jobs?\b|careers|search ltd|people ltd)/i;
 
+// Guarding firms, caterers-for-hire and recruiters sell the same thing we do.
+const COMPETITOR =
+  /\b(adecco|reed|pertemps|staffline|blue arrow|hays|michael page|robert walters|manpower|brook street|indeed|totaljobs|caterer\.com|bidvest|ocs|mitie|securitas|g4s|kingdom|corps|pace protection)\b|security (ltd|limited|services|solutions|group)|^ward( security)?$|\bunitrust\b/i;
+
+// Large chains hire centrally, so they are hard to win. Brands of one chain are merged.
+const CHAINS = [
+  "premier inn", "travelodge", "hilton", "marriott", "holiday inn", "accor", "ibis", "novotel", "hyatt",
+  "radisson", "wetherspoon", "mcdonald", "nando", "pret a manger", "greggs", "costa coffee", "starbucks",
+  "greene king", "mitchells & butlers", "whitbread", "compass group", "sodexo", "aramark",
+];
+const chainOf = (company: string) => CHAINS.find((c) => company.toLowerCase().includes(c));
+
 export function slug(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 40);
 }
@@ -21,8 +33,8 @@ function sectorOf(company: string, titles: string[]): Lead["sector"] {
 export function toLeads(ads: JobAd[], now = Date.now()): Lead[] {
   const byCo = new Map<string, JobAd[]>();
   for (const a of ads) {
-    if (!a.company || a.company === "Unknown" || RECRUITER.test(a.company)) continue;
-    const k = slug(a.company);
+    if (!a.company || a.company === "Unknown" || RECRUITER.test(a.company) || COMPETITOR.test(a.company)) continue;
+    const k = slug(chainOf(a.company) ?? a.company);
     byCo.set(k, [...(byCo.get(k) ?? []), a]);
   }
   const leads: Lead[] = [];
@@ -37,6 +49,7 @@ export function toLeads(ads: JobAd[], now = Date.now()): Lead[] {
     score += Math.min(roleTypes.size, 3) * 5; // breadth: several departments short
     score += ageDays < 2 ? 12 : ageDays < 7 ? 6 : 0; // freshness
     score += sector === "hotel" || sector === "events" ? 8 : sector === "security" ? 6 : 0; // Elite's best-fit sectors
+    if (chainOf(list[0].company)) score -= 25;
     score = Math.min(99, Math.round(score));
     const why = `${list.length} open role${list.length > 1 ? "s" : ""} (${titles.slice(0, 3).join(", ")})${ageDays < 2 ? ", posted in the last 48h" : ""}`;
     leads.push({

@@ -27,7 +27,7 @@ test("web tester cannot reach an iMessage user or send outreach", () => {
 });
 
 test("role labels read naturally", async () => {
-  assert.match(await handle("u_labels", "security in Shoreditch"), /hiring security staff in/);
+  assert.match(await handle("u_labels", "security in Shoreditch"), /hiring security staff near Shoreditch/);
   assert.match(await handle("u_labels", "waiters"), /hiring waiting staff in/);
 });
 

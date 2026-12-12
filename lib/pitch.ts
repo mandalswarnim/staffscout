@@ -21,14 +21,35 @@ export function templatePitch(lead: Lead): string {
 }
 
 // Short, personal outreach message. LLM if configured, template otherwise.
-export async function draftPitch(lead: Lead): Promise<string> {
+export async function draftPitch(lead: Lead, instruction?: string): Promise<string> {
   const body = await complete(
     `You write cold outreach for ${agency()}: ${process.env.AGENCY_PITCH || "a London hospitality and security staffing agency"}. ` +
       `Write only the body of a message to the General Manager or HR lead: under 45 words, plain text, no links, no emojis, no subject line. ` +
       `No greeting, introduction or sign-off, because those are added separately. Never use bracketed placeholders. ` +
       `Reference their specific open roles, offer temp cover while they hire, end with a low-friction question. ` +
-      `Only mention staff types relevant to those roles; SIA licences apply only to security staff. Do not name clients or claim a track record.`,
-    `Venue: ${lead.company} (${lead.location}). Sector: ${lead.sector}. Open roles: ${lead.roles.join(", ")}. Signal: ${lead.why}.`,
+      `Only mention staff types relevant to those roles; SIA licences apply only to security staff. Do not name clients or claim a track record. ` +
+      `Do not promise availability, dates or timing: never say anyone is ready now or can start today or tomorrow. ` +
+      `Do not describe the experience, qualifications or vetting of staff beyond what is stated above.`,
+    `Venue: ${lead.company} (${lead.location}). Sector: ${lead.sector}. Open roles: ${lead.roles.join(", ")}. Signal: ${lead.why}.` +
+      (instruction ? ` The agency owner asks for this change: ${instruction}. Current draft: ${lead.draft ?? "none"}` : ""),
   );
-  return body ? frame(body) : templatePitch(lead);
+  if (body) return frame(body);
+  // A failed edit keeps the current draft instead of silently replacing it.
+  return instruction && lead.draft ? lead.draft : templatePitch(lead);
+}
+
+export function emailFor(lead: Lead): { subject: string; text: string } {
+  return {
+    subject: `Temporary staff cover for ${lead.company}`,
+    text: `${lead.draft}\n\nBest regards,\n${sender()}\n${agency()}`,
+  };
+}
+
+export function callScript(lead: Lead): string {
+  const role = lead.roles[0];
+  return (
+    `1. "Hi, it's ${sender()} from ${agency()}. Who looks after temporary staffing?"\n` +
+    `2. "I saw you're hiring a ${role}. We can cover shifts while you recruit."\n` +
+    `3. "Could I email our rates, or book 10 minutes this week?"`
+  );
 }

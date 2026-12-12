@@ -13,7 +13,7 @@ export const ROLE_ALIASES: Record<string, string[]> = {
 export function normaliseRole(text: string): string | null {
   const t = text.toLowerCase();
   for (const [role, aliases] of Object.entries(ROLE_ALIASES)) {
-    if (t.includes(role) || aliases.some((a) => t.includes(a))) return role;
+    if (t.includes(role) || aliases.some((a) => (a.length <= 3 ? new RegExp(`\\b${a}\\b`).test(t) : t.includes(a)))) return role;
   }
   if (/\b(staff|hospitality|hotel|restaurant)s?\b/.test(t)) return "any";
   return null;
@@ -24,43 +24,75 @@ function queryFor(role: string): string {
   return ROLE_ALIASES[role]?.[0] ?? role;
 }
 
+// Adzuna returns nothing for most neighbourhood names, so search around the postcode instead.
+const AREAS: Record<string, string> = {
+  shoreditch: "EC2A", soho: "W1D", mayfair: "W1K", westminster: "SW1", kensington: "W8", camden: "NW1",
+  southwark: "SE1", "canary wharf": "E14", city: "EC2", islington: "N1", "covent garden": "WC2",
+  marylebone: "W1U", paddington: "W2", hackney: "E8", brixton: "SW9", greenwich: "SE10", stratford: "E15",
+};
+
+// Office IT roles that match "security officer" but are not venue staff.
+const NOT_VENUE_SECURITY = /information|cyber|\bit\b|data|cloud|network|chief|analyst|engineer|architect|compliance|consultant/i;
+
+export function fitsRole(title: string, role: string): boolean {
+  if (role === "any") return true;
+  if (role === "security" && NOT_VENUE_SECURITY.test(title)) return false;
+  return normaliseRole(title) === role;
+}
+
+async function adzuna(what: string, where: string, timeoutMs: number): Promise<JobAd[] | null> {
+  const area = AREAS[where.split(",")[0].toLowerCase()];
+  const params = new URLSearchParams({
+    app_id: process.env.ADZUNA_APP_ID!,
+    app_key: process.env.ADZUNA_APP_KEY!,
+    results_per_page: "50",
+    what,
+    where: area ?? where,
+    ...(area ? { distance: "3" } : {}),
+    max_days_old: "14",
+    sort_by: "date",
+    "content-type": "application/json",
+  });
+  try {
+    const res = await fetch(`https://api.adzuna.com/v1/api/jobs/gb/search/1?${params}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      console.warn("adzuna status", res.status);
+      return null;
+    }
+    const json = (await res.json()) as { results?: any[] };
+    return (json.results ?? []).map((r): JobAd => ({
+      id: String(r.id),
+      title: r.title?.replace(/<[^>]+>/g, "") ?? "",
+      company: r.company?.display_name ?? "Unknown",
+      location: area ? `${where.split(",")[0]}, London` : (r.location?.display_name ?? where),
+      created: r.created ?? new Date().toISOString(),
+      url: r.redirect_url,
+      salary: r.salary_min ? `£${Math.round(r.salary_min)}` : undefined,
+      description: r.description,
+    }));
+  } catch (e) {
+    console.warn("adzuna failed", (e as Error).message);
+    return null;
+  }
+}
+
 // Live search via Adzuna (free key). Falls back to a bundled sample so the
 // demo never dies on stage if the key is missing or the API is slow.
-export async function searchJobs(role: string, where = "London", timeoutMs = 6000): Promise<{ ads: JobAd[]; live: boolean }> {
-  const id = process.env.ADZUNA_APP_ID;
-  const key = process.env.ADZUNA_APP_KEY;
-  if (id && key) {
-    const params = new URLSearchParams({
-      app_id: id,
-      app_key: key,
-      results_per_page: "50",
-      what: queryFor(role),
-      where,
-      max_days_old: "14",
-      sort_by: "date",
-      "content-type": "application/json",
-    });
-    try {
-      const res = await fetch(`https://api.adzuna.com/v1/api/jobs/gb/search/1?${params}`, {
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { results?: any[] };
-        const ads = (json.results ?? []).map((r): JobAd => ({
-          id: String(r.id),
-          title: r.title?.replace(/<[^>]+>/g, "") ?? "",
-          company: r.company?.display_name ?? "Unknown",
-          location: r.location?.display_name ?? where,
-          created: r.created ?? new Date().toISOString(),
-          url: r.redirect_url,
-          salary: r.salary_min ? `£${Math.round(r.salary_min)}` : undefined,
-          description: r.description,
-        }));
-        return { ads, live: true };
-      }
-      console.warn("adzuna status", res.status);
-    } catch (e) {
-      console.warn("adzuna failed", (e as Error).message);
+export async function searchJobs(
+  role: string,
+  where = "London",
+  hotels = false,
+  timeoutMs = 6000,
+): Promise<{ ads: JobAd[]; live: boolean }> {
+  if (process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY) {
+    const base = role === "security" ? ["security officer", "door supervisor"] : [queryFor(role)];
+    const queries = hotels ? [...base.map((q) => `${q} hotel`), ...base] : base;
+    const results = await Promise.all(queries.map((q) => adzuna(q, where, timeoutMs)));
+    if (results.some((r) => r !== null)) {
+      const unique = new Map(results.flatMap((r) => r ?? []).map((a) => [a.id, a]));
+      return { ads: [...unique.values()].filter((a) => fitsRole(a.title, role)), live: true };
     }
   }
   const { SAMPLE_ADS } = await import("./sample.ts");
