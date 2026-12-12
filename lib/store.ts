@@ -1,12 +1,13 @@
 import type { Lead, Turn } from "./types.ts";
 
 // Per-user state: last search results + pipeline. In-memory by default;
-// set UPSTASH_REDIS_REST_URL/TOKEN to persist across serverless instances.
+// set KV_REST_API_URL/TOKEN (Vercel's Upstash integration) or
+// UPSTASH_REDIS_REST_URL/TOKEN to persist across serverless instances.
 export type UserState = { lastSearch: Lead[]; pipeline: Record<string, Lead>; selected?: string };
 
 const mem = new Map<string, string>();
-const url = () => process.env.UPSTASH_REDIS_REST_URL;
-const token = () => process.env.UPSTASH_REDIS_REST_TOKEN;
+const url = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const token = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 
 async function redis(cmd: (string | number)[]): Promise<any> {
   const res = await fetch(url()!, {
