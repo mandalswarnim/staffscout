@@ -21,7 +21,7 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`,
 ## How it works
 - **Demand signals:** live job ads from the Adzuna API (last 14 days). Recruiters/agencies are filtered out, and the ads are grouped by venue.
 - **Scoring:** number of open roles, how many departments are short, freshness, and sector fit (hotels/events/security).
-- **Outreach:** a sub-70-word personal message from an open model on Nebius Token Factory (any OpenAI-compatible endpoint works), with a template fallback.
+- **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1/`, called in `lib/llm.ts`), with a template fallback. Each draft shows the model name and latency.
 - **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend; unless `OUTREACH_TEST_MODE=false`, every email goes to your own test inbox. Only allowlisted iMessage contacts can send.
 - **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`.
 - **Judge endpoints:** `GET /` (companion page + one-tap `sms:` START), `GET /api/health`, `GET /api/turns` (last 5 redacted turns), `POST /api/brain` `{ "text": "hotels hiring chefs" }`.
