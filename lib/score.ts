@@ -6,7 +6,7 @@ const RECRUITER = /(recruit|staffing|personnel|resourcing|agency|talent|appointm
 
 // Guarding firms, caterers-for-hire and recruiters sell the same thing we do.
 const COMPETITOR =
-  /\b(adecco|reed|pertemps|staffline|blue arrow|hays|michael page|robert walters|manpower|brook street|indeed|totaljobs|caterer\.com|bidvest|ocs|mitie|securitas|g4s|kingdom|corps|pace protection)\b|security (ltd|limited|services|solutions|group)|^ward( security)?$|\bunitrust\b/i;
+  /\b(adecco|reed|pertemps|staffline|blue arrow|hays|michael page|robert walters|manpower|brook street|indeed|totaljobs|caterer\.com|bidvest|ocs|mitie|securitas|g4s|kingdom|corps|pace protection)\b|security (ltd|limited|services|solutions|group)|^ward( security)?$|\bunitrust\b|\bsecurity$/i;
 
 // Large chains hire centrally, so they are hard to win. Brands of one chain are merged.
 const CHAINS = [

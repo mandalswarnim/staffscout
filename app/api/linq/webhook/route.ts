@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { handle } from "@/lib/brain.ts";
 import { addTurn, firstTime } from "@/lib/store.ts";
 import { hashUser, isAllowedContact, redact } from "@/lib/privacy.ts";
+import { trackShipmasUser } from "@/lib/telemetry.ts";
 import { parseInbound, sendToChat, typing, verify } from "@/lib/linq.ts";
 
 export const dynamic = "force-dynamic";
@@ -22,12 +23,14 @@ export async function POST(req: Request) {
   // Ack fast, do the work after the response is sent.
   after(async () => {
     const user = hashUser(msg.from!);
+    const tracked = trackShipmasUser(msg.from!);
     await typing(msg.chatId!, true);
     const reply = await handle(user, msg.text);
     await sendToChat(msg.chatId!, reply);
     await typing(msg.chatId!, false);
     await addTurn({ at: new Date().toISOString(), user, role: "user", text: redact(msg.text) });
     await addTurn({ at: new Date().toISOString(), user, role: "agent", text: redact(reply) });
+    await tracked;
   });
   return Response.json({ ok: true });
 }
