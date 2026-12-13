@@ -1,5 +1,6 @@
 import Mirror from "./mirror.tsx";
 import TopBar from "./topbar.tsx";
+import { Footer } from "./legal.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -77,13 +78,9 @@ export default function Home() {
           </dl>
         </section>
       </main>
-      <footer className="foot">
-        <div className="container">
-          <p>
-            Built for small staffing agencies that win clients by cold calling. Replaces lead tools, email sequencers and CRM with one text thread. No app to install.
-          </p>
-        </div>
-      </footer>
+      <Footer>
+        <p>Built for small staffing agencies that win clients by cold calling. Replaces lead tools, email sequencers and CRM with one text thread. No app to install.</p>
+      </Footer>
     </>
   );
 }

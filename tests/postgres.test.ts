@@ -1,0 +1,81 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { postgresDb } from "../lib/db.ts";
+import type { Lead } from "../lib/types.ts";
+
+// Runs the real Postgres store end to end. Only with TEST_DATABASE_URL set (a Neon branch, not
+// production): `TEST_DATABASE_URL=... npm test`. Everything it writes is deleted at the end.
+const url = process.env.TEST_DATABASE_URL;
+const run = Date.now().toString(36);
+const org = `org_test_${run}`;
+const other = `org_test_${run}_b`;
+const lead = (id: string, status: Lead["status"] = "new"): Lead => ({
+  id, company: id, location: "London", roles: ["Chef"], adCount: 1, newestAd: "", sector: "hotel", score: 60, why: "", status,
+});
+
+test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async () => {
+  const db = postgresDb(url!);
+  try {
+    const o = await db.ensureOrg(org, "PG Agency");
+    assert.equal(o.name, "PG Agency");
+    assert.ok(Date.parse(o.trialEndsAt) > Date.now() + 13 * 86_400_000);
+    assert.equal((await db.ensureOrg(org, "Renamed")).name, "PG Agency", "a set name is not overwritten");
+    assert.equal((await db.getOrg("demo"))?.trialEndsAt.slice(0, 4), "9999");
+
+    await db.updateProfile(org, { senderName: "Sam", replyTo: "a@b.co", outreachLive: true });
+    assert.equal((await db.getOrg(org))?.outreachLive, true);
+
+    await db.setBilling(org, { customerId: `cus_${run}`, subscriptionId: "sub_1", status: "active", periodEnd: "2027-02-01T00:00:00.000Z" });
+    await db.setBilling(org, { status: "past_due" });
+    const billed = (await db.orgByCustomer(`cus_${run}`))!;
+    assert.equal(billed.id, org);
+    assert.equal(billed.subStatus, "past_due");
+    assert.equal(billed.periodEnd, "2027-02-01T00:00:00.000Z", "an unchanged period end is kept");
+    await db.setBilling(org, { periodEnd: null });
+    assert.equal((await db.getOrg(org))?.periodEnd, undefined);
+
+    await db.upsertMember("user_1", org, "org:admin");
+    await db.upsertMember("user_1", org, "org:member");
+    const code = await db.createLinkCode("user_1", org);
+    assert.equal(await db.consumeLinkCode("ZZZZ-ZZZZ", `h_${run}`), null);
+    assert.deepEqual(await db.consumeLinkCode(code.toLowerCase(), `h_${run}`), { userId: "user_1", orgId: org });
+    assert.equal(await db.consumeLinkCode(code, `h_${run}`), null, "a code works once");
+    assert.equal(await db.isLinked("user_1", org), true);
+    assert.deepEqual(await db.memberByHandle(`h_${run}`), { userId: "user_1", orgId: org });
+
+    await db.saveSearch(org, "user_1", { leads: [lead("a"), lead("b")], selected: "a" });
+    assert.deepEqual((await db.getSearch(org, "user_1")).leads.map((l) => l.id), ["a", "b"]);
+    await db.saveLead(org, lead("a", "drafted"));
+    await db.saveLead(org, lead("b"));
+    await db.saveLead(org, lead("a", "won"));
+    assert.deepEqual((await db.pipeline(org)).map((l) => [l.id, l.status]), [["a", "won"], ["b", "new"]]);
+    await db.ensureOrg(other);
+    assert.deepEqual(await db.pipeline(other), [], "agencies are isolated");
+
+    await db.addTurn(org, { at: new Date().toISOString(), user: "user_1", role: "user", text: "hi" });
+    await db.addTurn(org, { at: new Date().toISOString(), user: "user_1", role: "agent", text: "hello" });
+    assert.deepEqual((await db.recentTurns(org, 5)).map((t) => t.text), ["hi", "hello"]);
+
+    await db.addUsage(org, "draft");
+    await db.addUsage(org, "draft");
+    assert.equal(await db.usageSince(org, "draft", new Date(Date.now() - 60_000)), 2);
+
+    await db.suppress(org, "GM@Venue.co.uk ");
+    assert.equal(await db.isSuppressed(org, "gm@venue.co.uk"), true);
+    assert.equal(await db.isSuppressed(other, "gm@venue.co.uk"), false);
+
+    const evt = `test:${run}`;
+    assert.equal(await db.firstTime(evt), true);
+    assert.equal(await db.firstTime(evt), false);
+    await db.forget(evt);
+    assert.equal(await db.firstTime(evt), true);
+    await db.forget(evt);
+
+    await db.removeMember("user_1", org);
+    assert.equal(await db.memberByHandle(`h_${run}`), null);
+  } finally {
+    await db.deleteOrg(org);
+    await db.deleteOrg(other);
+  }
+  assert.equal(await db.getOrg(org), null);
+});
