@@ -1,0 +1,359 @@
+import { randomBytes } from "node:crypto";
+import { neon } from "@neondatabase/serverless";
+import type { Lead, Org, Profile, Turn } from "./types.ts";
+
+// All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
+// store for local development and tests. Production refuses to run without a database.
+
+export type Member = { userId: string; orgId: string };
+export type Search = { leads: Lead[]; selected?: string };
+export type Billing = { customerId?: string; subscriptionId?: string; status?: string; periodEnd?: string | null };
+
+export interface Db {
+  ensureOrg(id: string, name?: string): Promise<Org>;
+  getOrg(id: string): Promise<Org | null>;
+  orgByCustomer(customerId: string): Promise<Org | null>;
+  updateProfile(id: string, p: Partial<Profile>): Promise<void>;
+  setBilling(id: string, b: Billing): Promise<void>;
+  deleteOrg(id: string): Promise<void>;
+
+  upsertMember(userId: string, orgId: string, role: string): Promise<void>;
+  removeMember(userId: string, orgId: string): Promise<void>;
+  removeUser(userId: string): Promise<void>;
+  isLinked(userId: string, orgId: string): Promise<boolean>;
+  unlink(userId: string, orgId: string): Promise<void>;
+  createLinkCode(userId: string, orgId: string): Promise<string>;
+  consumeLinkCode(code: string, handleHash: string): Promise<Member | null>;
+  memberByHandle(handleHash: string): Promise<Member | null>;
+
+  getSearch(orgId: string, userId: string): Promise<Search>;
+  saveSearch(orgId: string, userId: string, s: Search): Promise<void>;
+  pipeline(orgId: string): Promise<Lead[]>;
+  getLead(orgId: string, id: string): Promise<Lead | null>;
+  saveLead(orgId: string, lead: Lead): Promise<void>;
+
+  addTurn(orgId: string, t: Turn): Promise<void>;
+  recentTurns(orgId: string, n: number): Promise<Turn[]>;
+  addUsage(orgId: string, kind: string): Promise<void>;
+  usageSince(orgId: string, kind: string, since: Date): Promise<number>;
+  suppress(orgId: string, email: string): Promise<void>;
+  isSuppressed(orgId: string, email: string): Promise<boolean>;
+  /** True the first time an event id is seen, false on every retry. */
+  firstTime(eventId: string): Promise<boolean>;
+  /** Undoes firstTime, so a webhook that failed half way is handled again on retry. */
+  forget(eventId: string): Promise<void>;
+}
+
+const TRIAL_DAYS = 14;
+const LINK_TTL_MS = 15 * 60_000;
+// No 0/O or 1/I, so a code read off a screen is typed correctly.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export function newLinkCode(): string {
+  const bytes = randomBytes(8);
+  const c = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("");
+  return `${c.slice(0, 4)}-${c.slice(4)}`;
+}
+export const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(.{4})(.{4})$/, "$1-$2");
+const normEmail = (e: string) => e.trim().toLowerCase();
+
+const blankOrg = (id: string, name = ""): Org => ({
+  id,
+  name,
+  senderName: "",
+  pitch: "",
+  proof: "",
+  replyTo: "",
+  outreachLive: false,
+  trialEndsAt: id === "demo" ? "9999-12-31T00:00:00.000Z" : new Date(Date.now() + TRIAL_DAYS * 86_400_000).toISOString(),
+});
+
+// ---------- In memory ----------
+export function memoryDb(): Db {
+  const orgs = new Map<string, Org>();
+  const members = new Map<string, { role: string; handle?: string }>(); // key `${userId}|${orgId}`
+  const codes = new Map<string, Member & { expires: number }>();
+  const leads = new Map<string, Map<string, Lead>>();
+  const searches = new Map<string, Search>();
+  const turns = new Map<string, Turn[]>();
+  const usage: { orgId: string; kind: string; at: number }[] = [];
+  const suppressed = new Set<string>();
+  const seen = new Set<string>();
+  const key = (a: string, b: string) => `${a}|${b}`;
+  const clone = <T>(v: T): T => structuredClone(v);
+
+  return {
+    async ensureOrg(id, name) {
+      if (!orgs.has(id)) orgs.set(id, blankOrg(id, name));
+      else if (name && !orgs.get(id)!.name) orgs.get(id)!.name = name;
+      return clone(orgs.get(id)!);
+    },
+    async getOrg(id) {
+      return orgs.has(id) ? clone(orgs.get(id)!) : null;
+    },
+    async orgByCustomer(customerId) {
+      for (const o of orgs.values()) if (o.stripeCustomerId === customerId) return clone(o);
+      return null;
+    },
+    async updateProfile(id, p) {
+      const o = orgs.get(id);
+      if (o) Object.assign(o, p);
+    },
+    async setBilling(id, b) {
+      const o = orgs.get(id);
+      if (!o) return;
+      if (b.customerId !== undefined) o.stripeCustomerId = b.customerId;
+      if (b.subscriptionId !== undefined) o.stripeSubscriptionId = b.subscriptionId;
+      if (b.status !== undefined) o.subStatus = b.status;
+      if (b.periodEnd !== undefined) o.periodEnd = b.periodEnd ?? undefined;
+    },
+    async deleteOrg(id) {
+      orgs.delete(id);
+      leads.delete(id);
+      turns.delete(id);
+      for (const k of [...members.keys()]) if (k.endsWith(`|${id}`)) members.delete(k);
+      for (const k of [...searches.keys()]) if (k.startsWith(`${id}|`)) searches.delete(k);
+    },
+
+    async upsertMember(userId, orgId, role) {
+      const m = members.get(key(userId, orgId));
+      members.set(key(userId, orgId), { ...m, role });
+    },
+    async removeMember(userId, orgId) {
+      members.delete(key(userId, orgId));
+    },
+    async removeUser(userId) {
+      for (const k of [...members.keys()]) if (k.startsWith(`${userId}|`)) members.delete(k);
+    },
+    async isLinked(userId, orgId) {
+      return !!members.get(key(userId, orgId))?.handle;
+    },
+    async unlink(userId, orgId) {
+      const m = members.get(key(userId, orgId));
+      if (m) delete m.handle;
+    },
+    async createLinkCode(userId, orgId) {
+      const code = newLinkCode();
+      codes.set(code, { userId, orgId, expires: Date.now() + LINK_TTL_MS });
+      return code;
+    },
+    async consumeLinkCode(code, handleHash) {
+      const c = codes.get(normaliseCode(code));
+      codes.delete(normaliseCode(code));
+      if (!c || c.expires < Date.now()) return null;
+      const m = members.get(key(c.userId, c.orgId));
+      if (!m) return null;
+      for (const other of members.values()) if (other.handle === handleHash) delete other.handle;
+      m.handle = handleHash;
+      return { userId: c.userId, orgId: c.orgId };
+    },
+    async memberByHandle(handleHash) {
+      for (const [k, m] of members) {
+        if (m.handle === handleHash) {
+          const [userId, orgId] = k.split("|");
+          return { userId, orgId };
+        }
+      }
+      return null;
+    },
+
+    async getSearch(orgId, userId) {
+      return clone(searches.get(key(orgId, userId)) ?? { leads: [] });
+    },
+    async saveSearch(orgId, userId, s) {
+      searches.set(key(orgId, userId), clone(s));
+    },
+    async pipeline(orgId) {
+      return clone([...(leads.get(orgId)?.values() ?? [])]);
+    },
+    async getLead(orgId, id) {
+      const l = leads.get(orgId)?.get(id);
+      return l ? clone(l) : null;
+    },
+    async saveLead(orgId, lead) {
+      if (!leads.has(orgId)) leads.set(orgId, new Map());
+      leads.get(orgId)!.set(lead.id, clone(lead));
+    },
+
+    async addTurn(orgId, t) {
+      const list = turns.get(orgId) ?? [];
+      list.push(t);
+      turns.set(orgId, list.slice(-200));
+    },
+    async recentTurns(orgId, n) {
+      return clone((turns.get(orgId) ?? []).slice(-n));
+    },
+    async addUsage(orgId, kind) {
+      usage.push({ orgId, kind, at: Date.now() });
+    },
+    async usageSince(orgId, kind, since) {
+      return usage.filter((u) => u.orgId === orgId && u.kind === kind && u.at >= since.getTime()).length;
+    },
+    async suppress(orgId, email) {
+      suppressed.add(key(orgId, normEmail(email)));
+    },
+    async isSuppressed(orgId, email) {
+      return suppressed.has(key(orgId, normEmail(email)));
+    },
+    async firstTime(eventId) {
+      if (seen.has(eventId)) return false;
+      seen.add(eventId);
+      return true;
+    },
+    async forget(eventId) {
+      seen.delete(eventId);
+    },
+  };
+}
+
+// ---------- Postgres (Neon) ----------
+const iso = (v: unknown) => (v == null ? undefined : new Date(v as string).toISOString());
+function toOrg(r: any): Org {
+  return {
+    id: r.id,
+    name: r.name,
+    senderName: r.sender_name,
+    pitch: r.pitch,
+    proof: r.proof,
+    replyTo: r.reply_to,
+    outreachLive: r.outreach_live,
+    trialEndsAt: r.trial_ends_at === "infinity" ? "9999-12-31T00:00:00.000Z" : iso(r.trial_ends_at)!,
+    stripeCustomerId: r.stripe_customer_id ?? undefined,
+    stripeSubscriptionId: r.stripe_subscription_id ?? undefined,
+    subStatus: r.sub_status ?? undefined,
+    periodEnd: iso(r.period_end),
+  };
+}
+
+export function postgresDb(url: string): Db {
+  const sql = neon(url);
+  const one = async (q: Promise<any[]>) => (await q)[0] ?? null;
+
+  return {
+    async ensureOrg(id, name = "") {
+      await sql`insert into orgs (id, name) values (${id}, ${name}) on conflict (id) do nothing`;
+      if (name) await sql`update orgs set name = ${name} where id = ${id} and name = ''`;
+      return toOrg(await one(sql`select * from orgs where id = ${id}`));
+    },
+    async getOrg(id) {
+      const r = await one(sql`select * from orgs where id = ${id}`);
+      return r ? toOrg(r) : null;
+    },
+    async orgByCustomer(customerId) {
+      const r = await one(sql`select * from orgs where stripe_customer_id = ${customerId}`);
+      return r ? toOrg(r) : null;
+    },
+    async updateProfile(id, p) {
+      const cur = await this.getOrg(id);
+      if (!cur) return;
+      const n = { ...cur, ...p };
+      await sql`update orgs set name = ${n.name}, sender_name = ${n.senderName}, pitch = ${n.pitch}, proof = ${n.proof},
+        reply_to = ${n.replyTo}, outreach_live = ${n.outreachLive} where id = ${id}`;
+    },
+    async setBilling(id, b) {
+      await sql`update orgs set
+        stripe_customer_id = coalesce(${b.customerId ?? null}, stripe_customer_id),
+        stripe_subscription_id = coalesce(${b.subscriptionId ?? null}, stripe_subscription_id),
+        sub_status = coalesce(${b.status ?? null}, sub_status),
+        period_end = case when ${b.periodEnd === undefined}::boolean then period_end else ${b.periodEnd ?? null}::timestamptz end
+        where id = ${id}`;
+    },
+    async deleteOrg(id) {
+      await sql`delete from orgs where id = ${id}`;
+    },
+
+    async upsertMember(userId, orgId, role) {
+      await sql`insert into members (user_id, org_id, role) values (${userId}, ${orgId}, ${role})
+        on conflict (user_id, org_id) do update set role = excluded.role`;
+    },
+    async removeMember(userId, orgId) {
+      await sql`delete from members where user_id = ${userId} and org_id = ${orgId}`;
+    },
+    async removeUser(userId) {
+      await sql`delete from members where user_id = ${userId}`;
+    },
+    async isLinked(userId, orgId) {
+      return !!(await one(sql`select 1 from members where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`));
+    },
+    async unlink(userId, orgId) {
+      await sql`update members set handle_hash = null where user_id = ${userId} and org_id = ${orgId}`;
+    },
+    async createLinkCode(userId, orgId) {
+      const code = newLinkCode();
+      await sql`delete from link_codes where expires_at < now() or (user_id = ${userId} and org_id = ${orgId})`;
+      await sql`insert into link_codes (code, user_id, org_id, expires_at)
+        values (${code}, ${userId}, ${orgId}, ${new Date(Date.now() + LINK_TTL_MS).toISOString()})`;
+      return code;
+    },
+    async consumeLinkCode(code, handleHash) {
+      const c = await one(sql`delete from link_codes where code = ${normaliseCode(code)} and expires_at > now() returning user_id, org_id`);
+      if (!c) return null;
+      // A handle belongs to one member at a time, so linking it again moves it.
+      const [, linked] = await sql.transaction([
+        sql`update members set handle_hash = null where handle_hash = ${handleHash}`,
+        sql`update members set handle_hash = ${handleHash} where user_id = ${c.user_id} and org_id = ${c.org_id} returning user_id`,
+      ]);
+      return linked.length ? { userId: c.user_id, orgId: c.org_id } : null;
+    },
+    async memberByHandle(handleHash) {
+      const r = await one(sql`select user_id, org_id from members where handle_hash = ${handleHash}`);
+      return r ? { userId: r.user_id, orgId: r.org_id } : null;
+    },
+
+    async getSearch(orgId, userId) {
+      const r = await one(sql`select leads, selected from searches where org_id = ${orgId} and user_id = ${userId}`);
+      return r ? { leads: r.leads, selected: r.selected ?? undefined } : { leads: [] };
+    },
+    async saveSearch(orgId, userId, s) {
+      await sql`insert into searches (org_id, user_id, leads, selected) values (${orgId}, ${userId}, ${JSON.stringify(s.leads)}, ${s.selected ?? null})
+        on conflict (org_id, user_id) do update set leads = excluded.leads, selected = excluded.selected`;
+    },
+    async pipeline(orgId) {
+      return (await sql`select data from leads where org_id = ${orgId} order by created_at, id`).map((r) => r.data);
+    },
+    async getLead(orgId, id) {
+      return (await one(sql`select data from leads where org_id = ${orgId} and id = ${id}`))?.data ?? null;
+    },
+    async saveLead(orgId, lead) {
+      await sql`insert into leads (org_id, id, data) values (${orgId}, ${lead.id}, ${JSON.stringify(lead)})
+        on conflict (org_id, id) do update set data = excluded.data, updated_at = now()`;
+    },
+
+    async addTurn(orgId, t) {
+      await sql`insert into turns (org_id, user_id, role, text, at) values (${orgId}, ${t.user}, ${t.role}, ${t.text}, ${t.at})`;
+    },
+    async recentTurns(orgId, n) {
+      const rows = await sql`select user_id, role, text, at from turns where org_id = ${orgId} order by id desc limit ${n}`;
+      return rows.reverse().map((r) => ({ at: iso(r.at)!, user: r.user_id, role: r.role, text: r.text }));
+    },
+    async addUsage(orgId, kind) {
+      await sql`insert into usage (org_id, kind) values (${orgId}, ${kind})`;
+    },
+    async usageSince(orgId, kind, since) {
+      const r = await one(sql`select count(*)::int as n from usage where org_id = ${orgId} and kind = ${kind} and at >= ${since.toISOString()}`);
+      return r?.n ?? 0;
+    },
+    async suppress(orgId, email) {
+      await sql`insert into suppressions (org_id, email) values (${orgId}, ${normEmail(email)}) on conflict do nothing`;
+    },
+    async isSuppressed(orgId, email) {
+      return !!(await one(sql`select 1 from suppressions where org_id = ${orgId} and email = ${normEmail(email)}`));
+    },
+    async firstTime(eventId) {
+      return (await sql`insert into processed_events (id) values (${eventId}) on conflict do nothing returning id`).length > 0;
+    },
+    async forget(eventId) {
+      await sql`delete from processed_events where id = ${eventId}`;
+    },
+  };
+}
+
+let instance: Db | undefined;
+export function db(): Db {
+  if (instance) return instance;
+  const url = process.env.DATABASE_URL;
+  if (url) return (instance = postgresDb(url));
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_MEMORY_DB !== "true") {
+    throw new Error("DATABASE_URL is not set. StaffScout needs Postgres in production.");
+  }
+  return (instance = memoryDb());
+}

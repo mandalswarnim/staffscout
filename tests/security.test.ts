@@ -2,8 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { parseInbound, verify } from "../lib/linq.ts";
-import { canSendOutreach, hashUser, hashWebUser, isAllowedContact, publicTurn } from "../lib/privacy.ts";
+import { hashUser, publicTurn } from "../lib/privacy.ts";
 import { handle } from "../lib/brain.ts";
+import { access } from "../lib/billing.ts";
+import { db, normaliseCode } from "../lib/db.ts";
+import { ctx } from "./helpers.ts";
+import type { Org } from "../lib/types.ts";
 
 test("webhook signature: accepts a valid one, rejects tampered, stale and unsigned", () => {
   const key = Buffer.from("test-key-test-key-test-key");
@@ -19,16 +23,48 @@ test("webhook signature: accepts a valid one, rejects tampered, stale and unsign
   delete process.env.LINQ_WEBHOOK_SECRET;
 });
 
-test("web tester cannot reach an iMessage user or send outreach", () => {
-  const phone = "+447700900000";
-  assert.notEqual(hashWebUser(phone), hashUser(phone));
-  assert.equal(canSendOutreach(hashWebUser(phone)), false);
-  assert.equal(canSendOutreach(hashUser(phone)), true);
+test("an iMessage handle reaches an agency only through a fresh link code", async () => {
+  const store = db();
+  await ctx("user_link", "org_link");
+  const handle1 = hashUser("+44 7700 900000");
+  assert.equal(handle1, hashUser("+447700900000"));
+  assert.equal(await store.memberByHandle(handle1), null);
+
+  assert.equal(await store.consumeLinkCode("AAAA-AAAA", handle1), null);
+  const code = await store.createLinkCode("user_link", "org_link");
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.deepEqual(await store.consumeLinkCode(normaliseCode(code.toLowerCase().replace("-", "")), handle1), { userId: "user_link", orgId: "org_link" });
+  assert.deepEqual(await store.memberByHandle(handle1), { userId: "user_link", orgId: "org_link" });
+  assert.equal(await store.consumeLinkCode(code, hashUser("+447700900001")), null, "a code works once");
+
+  await store.removeMember("user_link", "org_link");
+  assert.equal(await store.memberByHandle(handle1), null, "leaving the agency cuts off iMessage");
+});
+
+test("access: subscription, trial, grace period, then blocked", () => {
+  const now = Date.parse("2027-01-10T00:00:00Z");
+  const day = 86_400_000;
+  const base: Org = { id: "o", name: "", senderName: "", pitch: "", proof: "", replyTo: "", outreachLive: false, trialEndsAt: new Date(now - day).toISOString() };
+  assert.deepEqual(access({ ...base, trialEndsAt: new Date(now + 3 * day).toISOString() }, now), { ok: true, state: "trial", daysLeft: 3 });
+  assert.equal(access({ ...base, subStatus: "active" }, now).state, "active");
+  assert.equal(access({ ...base, subStatus: "trialing" }, now).state, "active");
+  assert.equal(access({ ...base, subStatus: "past_due", periodEnd: new Date(now - 2 * day).toISOString() }, now).state, "grace");
+  assert.equal(access({ ...base, subStatus: "past_due", periodEnd: new Date(now - 8 * day).toISOString() }, now).ok, false);
+  assert.equal(access({ ...base, subStatus: "canceled" }, now).ok, false);
+  assert.equal(access(base, now).ok, false);
+});
+
+test("webhook events are handled once", async () => {
+  assert.equal(await db().firstTime("stripe:evt_1"), true);
+  assert.equal(await db().firstTime("stripe:evt_1"), false);
+  await db().forget("stripe:evt_1");
+  assert.equal(await db().firstTime("stripe:evt_1"), true);
 });
 
 test("role labels read naturally", async () => {
-  assert.match(await handle("u_labels", "security in Shoreditch"), /hiring security staff near Shoreditch/);
-  assert.match(await handle("u_labels", "waiters"), /hiring waiting staff in/);
+  const c = await ctx("user_labels");
+  assert.match(await handle(c, "security in Shoreditch"), /hiring security staff near Shoreditch/);
+  assert.match(await handle(c, "waiters"), /hiring waiting staff in/);
 });
 
 test("public turns carry no phone numbers, emails or user ids", () => {
@@ -43,13 +79,7 @@ test("public turns carry no phone numbers, emails or user ids", () => {
   assert.equal(out.text, "call [phone] or [email], id [id]");
 });
 
-test("only allowlisted contacts in one-to-one chats are answered", () => {
-  delete process.env.LINQ_ALLOWED_NUMBERS;
-  assert.equal(isAllowedContact("+447700900000"), false);
-  process.env.LINQ_ALLOWED_NUMBERS = "+44 7700 900000, +12025550100";
-  assert.equal(isAllowedContact("+447700900000"), true);
-  assert.equal(isAllowedContact("+447700900001"), false);
-  delete process.env.LINQ_ALLOWED_NUMBERS;
+test("group chats are recognised so they can be ignored", () => {
   const data = { chat: { id: "c", is_group: true }, sender_handle: { handle: "+447700900000" }, parts: [] };
   assert.equal(parseInbound({ event_type: "message.received", data })?.isGroup, true);
 });

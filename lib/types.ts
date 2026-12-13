@@ -24,13 +24,34 @@ export type Lead = {
   draft?: string;
   contact?: Contact;
   draftedBy?: string; // model and latency of the last draft; empty for the template
+  owner?: string; // Clerk user id of the team member who first worked the lead
 };
 
 export type Contact = { website?: string; email?: string; phone?: string };
 
 export type Turn = {
   at: string;
-  user: string; // hashed id, never a phone number
+  user: string; // Clerk user id or "demo", never a phone number
   role: "user" | "agent";
   text: string;
+};
+
+// What goes into every pitch, email and call script. Set per agency in /settings.
+export type Profile = {
+  name: string;
+  senderName: string;
+  pitch: string;
+  proof: string;
+  replyTo: string;
+  outreachLive: boolean;
+};
+
+// One agency: a Clerk organization plus its billing state.
+export type Org = Profile & {
+  id: string;
+  trialEndsAt: string; // ISO date
+  stripeCustomerId?: string;
+  stripeSubscriptionId?: string;
+  subStatus?: string; // Stripe subscription status
+  periodEnd?: string; // ISO date
 };

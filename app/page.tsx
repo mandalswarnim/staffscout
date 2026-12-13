@@ -4,28 +4,25 @@ import TopBar from "./topbar.tsx";
 export const dynamic = "force-dynamic";
 
 export default function Home() {
-  const number = process.env.LINQ_PHONE_NUMBER || "+15550101234";
-  const sms = `sms:${number}?&body=START`;
   return (
     <>
-      <TopBar current="home" sms={sms} />
+      <TopBar current="home" />
       <main className="container">
         <section className="intro">
           <div>
             <h1>Text it like a sharp BD manager.</h1>
             <p className="lead">It finds London venues hiring right now, scores them, and writes the outreach.</p>
             <div className="intro__act">
-              <a href={sms} className="btn btn--ink btn--lg">Text START to begin</a>
-              <a href="/dashboard" className="textlink">Open the dashboard</a>
+              <a href="/sign-up" className="btn btn--ink btn--lg">Start 14-day free trial</a>
+              <a href="/sign-in" className="textlink">Sign in</a>
             </div>
-            <p className="intro__num fig">{number}</p>
             <p className="intro__note">
-              iMessage replies are invite-only: only numbers on the Linq allowlist get an answer, others are ignored without a reply.
-              No invite? Try the live conversation on this page instead: it runs the same agent.
+              No card needed for the trial. Set up your agency, connect your iMessage, and text it like a colleague.
+              The conversation on this page is a demo on sample venues; your own account searches live job ads, finds contacts and sends email.
             </p>
           </div>
           <section className="stock try" aria-labelledby="try-h">
-            <h2 id="try-h">Live conversation (redacted)</h2>
+            <h2 id="try-h">Try the demo (sample venues)</h2>
             <Mirror />
           </section>
         </section>
@@ -67,15 +64,15 @@ export default function Home() {
             </div>
             <div>
               <dt>State</dt>
-              <dd>Upstash Redis, in memory as a fallback.</dd>
+              <dd>Postgres, one shared pipeline per agency. Each team member keeps their own searches.</dd>
             </div>
             <div>
               <dt>Privacy</dt>
-              <dd>Phone numbers are HMAC-hashed and never stored. The mirror is redacted. Test mode sends every email to your own inbox.</dd>
+              <dd>Phone numbers are HMAC-hashed and never stored. Conversations are redacted. Until you switch on live outreach, every email goes to your own inbox.</dd>
             </div>
             <div>
               <dt>Endpoints</dt>
-              <dd><code>POST /api/brain</code>, <code>GET /api/turns</code>, <code>GET /api/dashboard</code>, <code>GET /api/health</code></dd>
+              <dd><code>POST /api/linq/webhook</code>, <code>POST /api/brain</code> (demo), <code>GET /api/health</code></dd>
             </div>
           </dl>
         </section>
@@ -83,7 +80,7 @@ export default function Home() {
       <footer className="foot">
         <div className="container">
           <p>
-            Built for small staffing agencies that win clients by cold calling. Replaces lead tools, email sequencers and CRM with one text thread. No app, no login.
+            Built for small staffing agencies that win clients by cold calling. Replaces lead tools, email sequencers and CRM with one text thread. No app to install.
           </p>
         </div>
       </footer>

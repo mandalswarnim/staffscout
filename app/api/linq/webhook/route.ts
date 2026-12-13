@@ -1,12 +1,14 @@
 import { after } from "next/server";
 import { handle } from "@/lib/brain.ts";
-import { addTurn, firstTime } from "@/lib/store.ts";
-import { hashUser, isAllowedContact, redact } from "@/lib/privacy.ts";
-import { trackShipmasUser } from "@/lib/telemetry.ts";
+import { db } from "@/lib/db.ts";
+import { access, blockedMessage } from "@/lib/billing.ts";
+import { hashUser, redact } from "@/lib/privacy.ts";
 import { parseInbound, sendToChat, typing, verify } from "@/lib/linq.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
+
+const LINK = /^link\s+([a-z0-9]{4}-?[a-z0-9]{4})$/i;
 
 export async function POST(req: Request) {
   const raw = await req.text();
@@ -16,21 +18,40 @@ export async function POST(req: Request) {
   }
   const msg = parseInbound(JSON.parse(raw || "{}"));
   if (!msg || msg.isMe || !msg.chatId || !msg.from) return Response.json({ ok: true, ignored: true });
-  // Checked before anything is stored, logged or sent. Group chats include people who are not listed.
-  if (msg.isGroup || !isAllowedContact(msg.from)) return Response.json({ ok: true, ignored: true });
-  if (msg.eventId && !firstTime(msg.eventId)) return Response.json({ ok: true, duplicate: true });
+  // Group chats include people who are not members.
+  if (msg.isGroup) return Response.json({ ok: true, ignored: true });
 
-  // Ack fast, do the work after the response is sent.
+  // The line is shared, so the webhook carries other people's chats too. Only handles linked to a
+  // member get a reply, plus a sender texting a valid link code from their Settings page.
+  const store = db();
+  const handleHash = hashUser(msg.from);
+  const member = await store.memberByHandle(handleHash);
+  const code = msg.text.trim().match(LINK)?.[1];
+  if (!member && !code) return Response.json({ ok: true, ignored: true });
+  if (msg.eventId && !(await store.firstTime(`linq:${msg.eventId}`))) return Response.json({ ok: true, duplicate: true });
+
+  const chatId = msg.chatId;
   after(async () => {
-    const user = hashUser(msg.from!);
-    const tracked = trackShipmasUser(msg.from!);
-    await typing(msg.chatId!, true);
-    const reply = await handle(user, msg.text);
-    await sendToChat(msg.chatId!, reply);
-    await typing(msg.chatId!, false);
-    await addTurn({ at: new Date().toISOString(), user, role: "user", text: redact(msg.text) });
-    await addTurn({ at: new Date().toISOString(), user, role: "agent", text: redact(reply) });
-    await tracked;
+    if (code) {
+      const linked = await store.consumeLinkCode(code, handleHash);
+      const org = linked && (await store.getOrg(linked.orgId));
+      await sendToChat(
+        chatId,
+        org
+          ? `You're connected to ${org.name || "your agency"} on StaffScout. Try "hotels hiring chefs".`
+          : "That code didn't work or has expired. Get a new one in Settings.",
+      );
+      return;
+    }
+    const org = await store.getOrg(member!.orgId);
+    if (!org) return;
+    await typing(chatId, true);
+    const reply = access(org).ok ? await handle({ org, userId: member!.userId }, msg.text) : blockedMessage(org);
+    await sendToChat(chatId, reply);
+    await typing(chatId, false);
+    const at = new Date().toISOString();
+    await store.addTurn(org.id, { at, user: member!.userId, role: "user", text: redact(msg.text) });
+    await store.addTurn(org.id, { at, user: member!.userId, role: "agent", text: redact(reply) });
   });
   return Response.json({ ok: true });
 }

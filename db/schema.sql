@@ -1,0 +1,85 @@
+-- StaffScout schema. Safe to run more than once: `npm run db:migrate`.
+-- One row in orgs per agency (a Clerk organization). Everything else hangs off org_id
+-- and is deleted with it.
+
+create table if not exists orgs (
+  id text primary key,                         -- Clerk organization id, or 'demo'
+  name text not null default '',               -- agency name used in pitches
+  sender_name text not null default '',
+  pitch text not null default '',              -- one line: what the agency supplies
+  proof text not null default '',              -- optional proof point added to every pitch
+  reply_to text not null default '',           -- agency inbox: replies and test-mode emails go here
+  outreach_live boolean not null default false,-- false = every email goes to reply_to, never to the venue
+  trial_ends_at timestamptz not null default now() + interval '14 days',
+  stripe_customer_id text unique,
+  stripe_subscription_id text,
+  sub_status text,                             -- Stripe subscription status
+  period_end timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists members (
+  user_id text not null,                       -- Clerk user id
+  org_id text not null references orgs(id) on delete cascade,
+  role text not null default 'org:member',
+  handle_hash text unique,                     -- HMAC of the iMessage handle; the handle itself is never stored
+  primary key (user_id, org_id)
+);
+
+create table if not exists link_codes (
+  code text primary key,
+  user_id text not null,
+  org_id text not null references orgs(id) on delete cascade,
+  expires_at timestamptz not null
+);
+
+create table if not exists leads (
+  org_id text not null references orgs(id) on delete cascade,
+  id text not null,
+  data jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (org_id, id)
+);
+
+create table if not exists searches (
+  org_id text not null references orgs(id) on delete cascade,
+  user_id text not null,
+  leads jsonb not null default '[]',
+  selected text,
+  primary key (org_id, user_id)
+);
+
+create table if not exists turns (
+  id bigserial primary key,
+  org_id text not null references orgs(id) on delete cascade,
+  user_id text not null,
+  role text not null,
+  text text not null,
+  at timestamptz not null default now()
+);
+create index if not exists turns_org on turns (org_id, id desc);
+
+create table if not exists usage (
+  org_id text not null references orgs(id) on delete cascade,
+  kind text not null,
+  at timestamptz not null default now()
+);
+create index if not exists usage_org_kind_at on usage (org_id, kind, at);
+
+create table if not exists suppressions (
+  org_id text not null references orgs(id) on delete cascade,
+  email text not null,
+  primary key (org_id, email)
+);
+
+-- Webhook event ids (Linq, Stripe, Clerk) already handled, so retries do nothing twice.
+create table if not exists processed_events (
+  id text primary key,
+  at timestamptz not null default now()
+);
+
+-- The public demo on the landing page. It never expires and only ever sees sample data.
+insert into orgs (id, name, sender_name, pitch, trial_ends_at)
+values ('demo', 'Demo Staffing', 'Sam', 'London hospitality and security staffing', 'infinity')
+on conflict (id) do nothing;

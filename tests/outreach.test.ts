@@ -4,6 +4,8 @@ import { handle } from "../lib/brain.ts";
 import { fitsRole, normaliseRole } from "../lib/jobs.ts";
 import { toLeads } from "../lib/score.ts";
 import { domainGuesses, extract } from "../lib/contacts.ts";
+import { db } from "../lib/db.ts";
+import { ctx } from "./helpers.ts";
 
 process.env.CONTACT_LOOKUP = "off";
 const ad = (id: string, company: string, title = "Chef") => ({
@@ -29,9 +31,8 @@ test("contacts: only the venue's own domain, preferred mailbox first", () => {
   assert.ok(domainGuesses("The Olive Group Ltd").includes("olive.co.uk"));
 });
 
-test("email: refused on the web tester, sent only to the test inbox in test mode", async (t) => {
+test("email: test mode goes to the agency inbox, live mode to the venue, blocked addresses never", async (t) => {
   process.env.RESEND_API_KEY = "re_test";
-  process.env.OUTREACH_TEST_EMAIL = "me@example.com";
   delete process.env.OUTREACH_TEST_MODE;
   const sent: any[] = [];
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
@@ -39,16 +40,28 @@ test("email: refused on the web tester, sent only to the test inbox in test mode
     return new Response("{}");
   });
 
-  await handle("web_1", "chefs");
-  assert.match(await handle("web_1", "email 1"), /only works from the agency/);
-  assert.equal(sent.length, 0);
+  const u = await ctx("user_mail", "org_mail", { replyTo: "owner@agency.co.uk" });
+  await handle(u, "chefs");
+  assert.match(await handle(u, "call 1"), /couldn't find a number/);
+  assert.match(await handle(u, "edit 1 shorter"), /New draft/);
+  assert.match(await handle(u, "email 1"), /Test mode/);
+  assert.deepEqual(sent[0].to, ["owner@agency.co.uk"]);
+  assert.equal(sent[0].reply_to, "owner@agency.co.uk");
+  assert.match(sent[0].from, /^Alex at Test Agency </);
+  assert.match(sent[0].text, /reply "unsubscribe"/);
+  assert.match(await handle(u, "pipeline"), /contacted/);
 
-  await handle("u_1", "chefs");
-  assert.match(await handle("u_1", "call 1"), /couldn't find a number/);
-  assert.match(await handle("u_1", "edit 1 shorter"), /New draft/);
-  assert.match(await handle("u_1", "email 1"), /Test mode/);
-  assert.deepEqual(sent[0].to, ["me@example.com"]);
-  assert.match(await handle("u_1", "pipeline"), /contacted/);
+  // Live: the venue gets it, unless it has opted out.
+  await db().updateProfile("org_mail", { outreachLive: true });
+  const live = await ctx("user_mail", "org_mail");
+  const lead = (await db().pipeline("org_mail"))[0];
+  await db().saveLead("org_mail", { ...lead, contact: { email: "gm@venue.co.uk" } });
+  await handle(live, "chefs");
+  assert.match(await handle(live, "email 1"), /Sent to gm@venue.co.uk/);
+  assert.deepEqual(sent[1].to, ["gm@venue.co.uk"]);
+  assert.match(await handle(live, "block gm@venue.co.uk"), /won't email/);
+  assert.match(await handle(live, "email 1"), /asked not to be emailed/);
+  assert.equal(sent.length, 2);
 });
 
 test("kitchen porters and commis waiters are not treated as chefs", () => {
@@ -70,7 +83,7 @@ test("a kitchen porter request searches for porters and drops chef ads", async (
     });
     return Response.json({ results: [ad("1", "Kitchen Porter", "Olive Hotel"), ad("2", "Sous Chef", "Elm Hotel")] });
   });
-  const reply = await handle("u_porter", "hotels hiring kitchen porters");
+  const reply = await handle(await ctx("user_porter"), "hotels hiring kitchen porters");
   delete process.env.ADZUNA_APP_ID;
   delete process.env.ADZUNA_APP_KEY;
   assert.deepEqual(searched, ["kitchen porter hotel", "kitchen porter"]);

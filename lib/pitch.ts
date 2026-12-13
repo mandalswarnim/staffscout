@@ -1,14 +1,17 @@
-import type { Lead } from "./types.ts";
+import type { Lead, Profile } from "./types.ts";
 import { complete } from "./llm.ts";
 
-const agency = () => process.env.AGENCY_NAME || "Elite Professionals Team";
-const sender = () => process.env.SENDER_NAME || "Swarnim";
+// Each agency sets these in /settings. The fallbacks only cover a profile that isn't filled in yet.
+type Who = Pick<Profile, "name" | "senderName" | "pitch" | "proof">;
+const agency = (p: Who) => p.name.trim() || "our agency";
+const sender = (p: Who) => p.senderName.trim() || "the team";
+const offer = (p: Who) => p.pitch.trim() || "a London hospitality and security staffing agency";
 
 // Added in code, not by the model, so the introduction and proof point are always exact.
-// AGENCY_PROOF is optional: only set it to claims and client names you may share.
-function frame(body: string): string {
-  const proof = process.env.AGENCY_PROOF?.trim();
-  return `Hi there, I'm ${sender()} from ${agency()}.${proof ? ` ${proof}` : ""} ${body}`;
+// The proof point is optional: agencies should only use claims and client names they may share.
+function frame(p: Who, body: string): string {
+  const proof = p.proof.trim();
+  return `Hi there, I'm ${sender(p)} from ${agency(p)}.${proof ? ` ${proof}` : ""} ${body}`;
 }
 
 // The model sometimes invents assurances despite the prompt, so drop those sentences.
@@ -17,9 +20,10 @@ export function dropClaims(body: string): string {
   return (body.match(/[^.!?]+[.!?]*/g) ?? []).filter((s) => !UNBACKED.test(s)).join("").trim();
 }
 
-export function templatePitch(lead: Lead): string {
+export function templatePitch(lead: Lead, p: Who): string {
   const roles = lead.roles.slice(0, 2).join(" and ").toLowerCase();
   return frame(
+    p,
     `I saw ${lead.company} is hiring for ${roles}. ` +
       `We supply vetted hospitality and security staff across London, often within 24 hours, so you're covered while you recruit permanently. ` +
       `Could I send over rates, or would a quick 10-minute call this week work?`,
@@ -27,10 +31,10 @@ export function templatePitch(lead: Lead): string {
 }
 
 // Short, personal outreach message. LLM if configured, template otherwise.
-export async function draftPitch(lead: Lead, instruction?: string): Promise<string> {
+export async function draftPitch(lead: Lead, p: Who, instruction?: string): Promise<string> {
   const started = Date.now();
   const raw = await complete(
-    `You write cold outreach for ${agency()}: ${process.env.AGENCY_PITCH || "a London hospitality and security staffing agency"}. ` +
+    `You write cold outreach for ${agency(p)}: ${offer(p)}. ` +
       `Write only the body of a message to the General Manager or HR lead: under 45 words, plain text, no links, no emojis, no subject line. ` +
       `No greeting, introduction or sign-off, because those are added separately. Never use bracketed placeholders. ` +
       `Reference their specific open roles, offer temp cover while they hire, end with a low-friction question. ` +
@@ -45,24 +49,27 @@ export async function draftPitch(lead: Lead, instruction?: string): Promise<stri
     const model = (process.env.LLM_MODEL || "gpt-4o-mini").split("/").pop();
     const host = process.env.LLM_BASE_URL?.includes("nebius") ? " on Nebius Token Factory" : "";
     lead.draftedBy = `${model}${host}, ${((Date.now() - started) / 1000).toFixed(1)}s`;
-    return frame(body);
+    return frame(p, body);
   }
   if (!(instruction && lead.draft)) lead.draftedBy = undefined;
   // A failed edit keeps the current draft instead of silently replacing it.
-  return instruction && lead.draft ? lead.draft : templatePitch(lead);
+  return instruction && lead.draft ? lead.draft : templatePitch(lead, p);
 }
 
-export function emailFor(lead: Lead): { subject: string; text: string } {
+// UK PECR: a business email must say who it is from and offer an easy way to opt out.
+export function emailFor(lead: Lead, p: Who): { subject: string; text: string } {
   return {
     subject: `Temporary staff cover for ${lead.company}`,
-    text: `${lead.draft}\n\nBest regards,\n${sender()}\n${agency()}`,
+    text:
+      `${lead.draft}\n\nBest regards,\n${sender(p)}\n${agency(p)}` +
+      `\n\nIf you'd rather not hear from us, reply "unsubscribe" and we won't email you again.`,
   };
 }
 
-export function callScript(lead: Lead): string {
+export function callScript(lead: Lead, p: Who): string {
   const role = lead.roles[0];
   return (
-    `1. "Hi, it's ${sender()} from ${agency()}. Who looks after temporary staffing?"\n` +
+    `1. "Hi, it's ${sender(p)} from ${agency(p)}. Who looks after temporary staffing?"\n` +
     `2. "I saw you're hiring a ${role}. We can cover shifts while you recruit."\n` +
     `3. "Could I email our rates, or book 10 minutes this week?"`
   );

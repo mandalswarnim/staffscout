@@ -87,8 +87,9 @@ export async function searchJobs(
   where = "London",
   hotels = false,
   timeoutMs = 6000,
+  sampleOnly = false,
 ): Promise<{ ads: JobAd[]; live: boolean }> {
-  if (process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY) {
+  if (!sampleOnly && process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY) {
     const base = role === "security" ? ["security officer", "door supervisor"] : [queryFor(role)];
     const queries = hotels ? [...base.map((q) => `${q} hotel`), ...base] : base;
     const results = await Promise.all(queries.map((q) => adzuna(q, where, timeoutMs)));

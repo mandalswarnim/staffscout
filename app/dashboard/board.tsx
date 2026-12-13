@@ -88,7 +88,7 @@ export default function Board() {
         <aside className="board__aside">
           <section aria-labelledby="conv-h">
             <div className="section-head"><h2 id="conv-h">Conversation</h2></div>
-            <Mirror onSent={load} />
+            <Mirror onSent={load} turnsUrl="/api/app/turns" brainUrl="/api/app/brain" />
           </section>
           <section aria-labelledby="draft-h">
             <div className="section-head"><h2 id="draft-h">Latest draft</h2></div>

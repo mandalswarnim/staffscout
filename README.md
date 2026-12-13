@@ -1,8 +1,10 @@
 # StaffScout
 
-**Text it like a sharp BD manager.** StaffScout is an iMessage agent (built on [Linq](https://linqapp.com)) for small hospitality and security staffing agencies. It finds London venues hiring right now, ranks them by how badly they need staff, writes the outreach, and keeps the pipeline. No app, no login. It replaces Clay/Apollo, Instantly and a CRM for a 5-person agency.
+**Text it like a sharp BD manager.** StaffScout is an iMessage agent (built on [Linq](https://linqapp.com)) for small hospitality and security staffing agencies. It finds London venues hiring right now, ranks them by how badly they need staff, writes the outreach, and keeps the pipeline. It replaces Clay/Apollo, Instantly and a CRM for a 5-person agency.
 
-Built at Merry Shipmas London (Linq Main + Nebius Power-Up). First user: a London staffing agency whose clients are worth roughly £8k/month each, all won today by cold calling.
+Agencies sign up on the web (Clerk), get a 14-day free trial with no card, connect each team member's iMessage, and subscribe through Stripe.
+
+Built at Merry Shipmas London (Linq Main + Nebius Power-Up).
 
 ## The 3-message flow
 ```
@@ -21,33 +23,57 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`,
 ## How it works
 - **Demand signals:** live job ads from the Adzuna API (last 14 days). Recruiters/agencies are filtered out, and the ads are grouped by venue.
 - **Scoring:** number of open roles, how many departments are short, freshness, and sector fit (hotels/events/security).
-- **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1/`, called in `lib/llm.ts`), with a template fallback. Each draft shows the model name and latency.
-- **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend; unless `OUTREACH_TEST_MODE=false`, every email goes to your own test inbox. Only allowlisted iMessage contacts can send.
-- **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`.
-- **Judge endpoints:** `GET /api/health`, `GET /api/turns` (last 5 redacted turns), `GET /api/dashboard` (the web tester's venues, pipeline and latest draft; venue contact details left out), `POST /api/brain` `{ "text": "hotels hiring chefs" }`.
-- **Privacy:** phone numbers are HMAC-hashed and never stored. Text in the mirror is redacted.
+- **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`lib/llm.ts`), with a template fallback. The agency's name, sender, offer and proof point come from its profile in Settings.
+- **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend as "Sender at Agency" with replies going to the agency's inbox. Until an agency switches on live outreach in Settings, every email goes to its own inbox. Every email names the sender and offers an opt-out; `block someone@venue.com` adds an address to the agency's do-not-email list.
+- **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`. Only handles linked to a member get a reply.
+
+## Accounts, teams and billing
+- **Agencies are Clerk Organizations.** Everyone in an agency shares one pipeline (each lead records who first worked it); each member keeps their own last search, so "pitch 1" means their own list. Admins edit the agency profile and billing; members can use everything else.
+- **Connecting iMessage:** in Settings a member gets a one-time code (`LINK ABCD-EFGH`, valid 15 minutes) and texts it to the StaffScout number. The handle is stored only as an HMAC hash. Leaving the agency disconnects it.
+- **Trial and plan:** every new agency gets 14 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_ID`; any trial days left carry over, so nothing is charged until the trial ends. Invoices, card and cancelling live in the Stripe customer portal.
+- **Access rule** (`lib/billing.ts`): active or trialing subscription, or inside the free trial, works. A failed payment keeps working for 7 days after the period end. Otherwise the dashboard shows a banner and iMessage replies with a billing link; the pipeline is kept.
+- **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
+- **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day.
+
+## Endpoints
+| Route | Who | What |
+|---|---|---|
+| `POST /api/linq/webhook` | Linq (signed) | iMessage in, reply out |
+| `POST /api/stripe/webhook` | Stripe (signed) | Subscription status |
+| `POST /api/clerk/webhook` | Clerk (signed) | Agencies and members |
+| `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, profile, iMessage link, checkout, portal |
+| `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo |
+| `GET /api/health` | Public | Health check |
 
 ## Web
-Live at [staffscout.vercel.app](https://staffscout.vercel.app).
-
-- **`/` (landing):** the pitch, a one-tap `sms:` Text START button, and the live conversation beside it so judges can try the agent without an iPhone. A note under the button explains that iMessage replies are invite-only. "How it works" lists the three core commands and an "Under the hood" summary (data source, scoring weights, model, webhook, state, privacy, endpoints).
-- **`/dashboard`:** the agency owner's daily view. It has four figures (venues found, open roles, in pipeline, won), the ranked venue table with a sector filter kept in the URL (`?sector=hotel`), the pipeline by stage, the conversation, and the latest draft with its model and latency. It refreshes every 4 seconds, and each area has loading, empty and error states. For now it shows the web tester's data, not an iMessage user's.
-- **Design:** built with [Hallmark](https://github.com/Nutlope/hallmark) in its Coral theme (General Sans, Geist Mono for figures). Styles live in `app/tokens.css`, `app/base.css` and `app/globals.css`; there are no inline styles.
+- **`/`**: the pitch, sign-up and the demo conversation.
+- **`/onboarding`**: create or pick your agency.
+- **`/dashboard`**: four figures, the ranked venue table (sector filter in the URL), the shared pipeline, the agency's conversation and the latest draft.
+- **`/settings`**: your iMessage, agency profile, team (`/settings/team`), plan and billing.
+- **Design:** built with [Hallmark](https://github.com/Nutlope/hallmark) in its Coral theme. Styles live in `app/tokens.css`, `app/base.css` and `app/globals.css`; there are no inline styles.
 
 ## Run
 ```bash
-cp .env.example .env.local   # fill keys; everything works on sample data without them
+cp .env.example .env.local   # Clerk keys are required; the rest falls back to sample data or test mode
 npm install
+npm run db:migrate           # once DATABASE_URL is set; without it, dev uses an in-memory store
 npm run dev                  # http://localhost:3000
 npm test
 ```
-Deploy to Vercel, then point a Linq webhook subscription at `https://<app>/api/linq/webhook`:
-```bash
-curl -X POST https://api.linqapp.com/api/partner/v3/webhook-subscriptions \
-  -H "Authorization: Bearer $LINQ_API_KEY" -H "Content-Type: application/json" \
-  -d '{"target_url":"https://<app>/api/linq/webhook?version=2026-02-03","subscribed_events":["message.received"]}'
-```
-Put the returned `signing_secret` in `LINQ_WEBHOOK_SECRET`, and list the numbers that may use the agent in `LINQ_ALLOWED_NUMBERS` (comma-separated). Everyone else is ignored without a reply. On Vercel, set the Upstash env vars so state survives across instances.
+
+## Go-live setup
+1. **Postgres:** add Neon from the Vercel marketplace (sets `DATABASE_URL`), then `npm run db:migrate`. Run it again after schema changes; it is idempotent.
+2. **Clerk:** create the app, copy the keys, and enable **Organizations** (set the membership limit to 5 to match the plan). Add a webhook to `https://<app>/api/clerk/webhook` for `organization.created`, `organization.updated`, `organization.deleted`, `organizationMembership.created`, `organizationMembership.updated`, `organizationMembership.deleted` and `user.deleted`; put its secret in `CLERK_WEBHOOK_SIGNING_SECRET`.
+3. **Stripe:** create a product "StaffScout" with a monthly GBP price and put the price id in `STRIPE_PRICE_ID`. Turn on the customer portal (allow card updates, invoices and cancellation). Add a webhook to `https://<app>/api/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` and `invoice.payment_failed`; put its secret in `STRIPE_WEBHOOK_SECRET`. Set up Stripe Tax, then `STRIPE_AUTOMATIC_TAX=true`.
+4. **Linq:** point a webhook subscription at the app:
+   ```bash
+   curl -X POST https://api.linqapp.com/api/partner/v3/webhook-subscriptions \
+     -H "Authorization: Bearer $LINQ_API_KEY" -H "Content-Type: application/json" \
+     -d '{"target_url":"https://<app>/api/linq/webhook?version=2026-02-03","subscribed_events":["message.received"]}'
+   ```
+   Put the returned `signing_secret` in `LINQ_WEBHOOK_SECRET`.
+5. **Resend:** verify your sending domain and set `OUTREACH_FROM` to an address on it.
+6. Set `HASH_SECRET` (long random string) and `APP_URL`.
 
 ## TODO
 - More signals: new premises licence applications, venue openings, event calendars

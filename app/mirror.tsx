@@ -5,20 +5,22 @@ type Turn = { at: string; role: "user" | "agent"; text: string };
 
 const TRIES = ["hotels hiring chefs", "pitch 1", "security in Shoreditch", "pipeline"];
 
-// Live, redacted mirror of the last 5 turns + a web tester for desktop/Android judges.
-export default function Mirror({ onSent }: { onSent?: () => void } = {}) {
+// Live, redacted conversation plus a composer. On the landing page it is the public demo;
+// on the dashboard it is the agency's own conversation (iMessage and web).
+type Props = { onSent?: () => void; turnsUrl?: string; brainUrl?: string };
+export default function Mirror({ onSent, turnsUrl = "/api/turns", brainUrl = "/api/brain" }: Props = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("hotels hiring chefs");
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
 
-  const load = () => fetch("/api/turns").then((r) => r.json()).then((j) => setTurns(j.turns ?? [])).catch(() => {});
+  const load = () => fetch(turnsUrl).then((r) => r.json()).then((j) => setTurns(j.turns ?? [])).catch(() => {});
   useEffect(() => {
     load();
     const id = setInterval(load, 4000);
     return () => clearInterval(id);
-  }, []);
+  }, [turnsUrl]);
   useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -29,7 +31,12 @@ export default function Mirror({ onSent }: { onSent?: () => void } = {}) {
     setBusy(true);
     setHelp("");
     try {
-      const r = await fetch("/api/brain", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: msg }) });
+      const r = await fetch(brainUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: msg }) });
+      if (r.status === 429) {
+        setHelp((await r.json().catch(() => ({}))).error ?? "Too many messages. Try again in a minute.");
+        setBusy(false);
+        return;
+      }
       if (!r.ok) throw new Error();
       setText("");
     } catch {

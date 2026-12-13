@@ -191,3 +191,22 @@ body { min-height: 100dvh; }
 .tech code { font-family: var(--font-outlier); font-size: 0.92em; color: var(--color-ink); white-space: nowrap; }
 @media (max-width: 40rem) { .tech > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); } }
 .intro__note { margin-top: var(--space-md); padding-left: var(--space-sm); border-left: 2px solid var(--color-rule-2); max-width: 46ch; font-size: var(--text-sm); color: var(--color-ink-2); }
+
+/* Account pages: settings, onboarding, sign-in. Functional for now; polish comes with the frontend pass. */
+.banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-lg); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule-2); border-radius: var(--radius-input); background: var(--color-paper-2); font-size: var(--text-sm); }
+.banner--stop { border-color: var(--color-accent-2); }
+.settings { display: grid; gap: var(--space-xl); max-width: 720px; }
+.settings section { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
+.settings h2 { font-size: var(--text-lg); margin-bottom: var(--space-sm); }
+.form { display: grid; gap: var(--space-md); }
+.field { display: grid; gap: var(--space-2xs); }
+.field label { font-weight: 500; font-size: var(--text-sm); }
+.field small { color: var(--color-muted); font-size: var(--text-xs); }
+.field input[type="text"], .field input[type="email"], .field textarea { min-height: var(--ctl-h); padding: var(--space-2xs) var(--space-sm); border: 1px solid var(--color-rule-2); border-radius: var(--radius-input); background: var(--color-cotton); color: var(--color-ink); font: inherit; }
+.field textarea { min-height: 5rem; resize: vertical; }
+.field input:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -1px; }
+.check { display: flex; gap: var(--space-xs); align-items: start; font-size: var(--text-sm); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.code { font-family: var(--font-outlier); font-size: var(--text-xl); letter-spacing: 0.08em; }
+.center { display: grid; justify-items: center; gap: var(--space-md); padding-block: var(--space-2xl); }
+.bar__account { display: flex; align-items: center; gap: var(--space-sm); }

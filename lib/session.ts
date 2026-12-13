@@ -1,0 +1,26 @@
+import { auth, clerkClient } from "@clerk/nextjs/server";
+import { db } from "./db.ts";
+import type { Org } from "./types.ts";
+
+export type Session = { userId: string; org: Org; isAdmin: boolean };
+
+// The signed-in member and their active agency, or null when there is no active organization yet.
+// The org row is created on first sight (the Clerk webhook also creates it), so a lost webhook
+// never locks an agency out.
+export async function session(): Promise<Session | null> {
+  const { userId, orgId, orgRole } = await auth();
+  if (!userId || !orgId) return null;
+  const store = db();
+  let org = await store.getOrg(orgId);
+  if (!org || !org.name) {
+    const name = await clerkClient()
+      .then((c) => c.organizations.getOrganization({ organizationId: orgId }))
+      .then((o) => o.name)
+      .catch(() => "");
+    org = await store.ensureOrg(orgId, name);
+  }
+  await store.upsertMember(userId, orgId, orgRole ?? "org:member");
+  return { userId, org, isAdmin: orgRole === "org:admin" };
+}
+
+export const unauthorized = () => Response.json({ error: "Sign in and choose your agency first." }, { status: 401 });

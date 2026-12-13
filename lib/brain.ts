@@ -1,11 +1,16 @@
-import type { Lead } from "./types.ts";
+import type { Contact, Lead, Org } from "./types.ts";
 import { normaliseRole, searchJobs } from "./jobs.ts";
 import { toLeads } from "./score.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
-import { canSendOutreach } from "./privacy.ts";
-import { loadUser, saveUser } from "./store.ts";
+import { db } from "./db.ts";
+import { overLimitMessage, use } from "./limits.ts";
+
+// Who is talking. The pipeline is shared by everyone in the agency (org);
+// each member keeps their own last search, so "pitch 1" means their own list.
+// The public demo only ever sees sample data and cannot look up contacts or send email.
+export type Ctx = { org: Org; userId: string; demo?: boolean };
 
 const HELP =
   `I'm StaffScout. I find London venues hiring right now and write the outreach for you.\n\n` +
@@ -37,15 +42,28 @@ function pickIndex(t: string): number | null {
   return m ? parseInt(m[1], 10) - 1 : null;
 }
 
+const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+
 // One inbound text in, one reply out. Must finish well under 15s.
-export async function handle(user: string, text: string): Promise<string> {
+export async function handle(ctx: Ctx, text: string): Promise<string> {
   const t = text.trim().toLowerCase();
-  const s = await loadUser(user);
+  const { org, userId } = ctx;
+  const orgId = org.id;
+  const s = await db().getSearch(orgId, userId);
+  const lookup = (company: string): Promise<Contact> => (ctx.demo ? Promise.resolve({}) : findContact(company));
 
   if (!t || /^(start|hi|hello|hey|help|\?)\b/.test(t)) return HELP;
 
+  // "block someone@venue.com" after a reply asking not to be contacted again.
+  const block = t.match(/^(block|unsubscribe|optout|opt out)\s+(\S+)/);
+  if (block && EMAIL.test(block[2])) {
+    if (ctx.demo) return "Blocking works in your own account, not the demo.";
+    await db().suppress(orgId, block[2]);
+    return `Done. I won't email ${block[2]} again from your agency.`;
+  }
+
   if (/^(pipeline|deals|status|crm)\b/.test(t)) {
-    const all = Object.values(s.pipeline);
+    const all = await db().pipeline(orgId);
     if (!all.length) return `Pipeline is empty. Find leads first, e.g. "hotels hiring housekeeping".`;
     return (
       `Pipeline (${all.length}):\n` +
@@ -56,64 +74,74 @@ export async function handle(user: string, text: string): Promise<string> {
 
   const statusCmd = t.match(/^(replied|meeting|won|lost|contacted)\s*#?(\d{1,2})$/);
   if (statusCmd) {
-    const all = Object.values(s.pipeline);
+    const all = await db().pipeline(orgId);
     const l = all[parseInt(statusCmd[2], 10) - 1];
     if (!l) return `No deal #${statusCmd[2]}. Text "pipeline" to see the list.`;
     l.status = statusCmd[1] as Lead["status"];
-    await saveUser(user, s);
+    await db().saveLead(orgId, l);
     return `${l.company} marked as ${l.status}.${l.status === "won" ? " Nice one." : ""}`;
   }
 
   if (/^(pitch|draft|write|contact|text|email|call|edit)\b/.test(t)) {
     const verb = t.split(/\s+/)[0];
     const i = pickIndex(t) ?? 0;
-    const found = s.lastSearch[i];
+    const found = s.leads[i];
     if (!found) return `Search first, then say "pitch 1". e.g. "restaurants hiring chefs".`;
-    // Keep what we already know about this venue: stage, draft and contact.
-    const lead = s.pipeline[found.id] ?? found;
+    // Keep what the team already knows about this venue: stage, draft, contact and owner.
+    const lead = (await db().getLead(orgId, found.id)) ?? { ...found, owner: userId };
     const n = i + 1;
-    s.pipeline[lead.id] = lead;
     s.selected = lead.id;
-    const save = () => saveUser(user, s);
+    const save = () => Promise.all([db().saveLead(orgId, lead), db().saveSearch(orgId, userId, s)]);
+    const draft = async (instruction?: string) => {
+      if (!ctx.demo && !(await use(orgId, "draft"))) return null;
+      return draftPitch(lead, org, instruction);
+    };
 
     if (verb === "edit") {
       const instruction = text.trim().replace(/^edit\s*#?\d{0,2}\s*/i, "").slice(0, 200);
       if (!instruction) return `Tell me what to change, e.g. "edit ${n} shorter".`;
-      lead.draft = await draftPitch(lead, instruction);
+      const d = await draft(instruction);
+      if (!d) return overLimitMessage("draft");
+      lead.draft = d;
       await save();
       return `New draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\nReply "email ${n}" to send it.`;
     }
 
     if (verb === "call") {
-      lead.contact ??= await findContact(lead.company);
+      lead.contact ??= await lookup(lead.company);
       await save();
       const { phone, website } = lead.contact;
       const how = phone
         ? `Call ${lead.company}: ${phone}`
         : `I couldn't find a number for ${lead.company}. ${website ? `Their website: ${website}` : "Search their name to get it."}`;
-      return `${how}\n\n${callScript(lead)}\n\nThen text "contacted N" or "meeting N" using the number from "pipeline".`;
+      return `${how}\n\n${callScript(lead, org)}\n\nThen text "contacted N" or "meeting N" using the number from "pipeline".`;
     }
 
     if (verb === "email") {
-      if (!canSendOutreach(user)) return "Sending email only works from the agency's iMessage, not the web tester.";
-      const [draft, contact] = await Promise.all([
-        lead.draft ?? draftPitch(lead),
-        lead.contact ?? findContact(lead.company),
-      ]);
-      lead.draft = draft;
+      if (ctx.demo) return "Sending email works in your own StaffScout account, not the demo. Start a free trial to try it.";
+      const [d, contact] = await Promise.all([lead.draft ?? draft(), lead.contact ?? lookup(lead.company)]);
+      if (!d) return overLimitMessage("draft");
+      lead.draft = d;
       lead.contact = contact;
-      const res = await sendEmail(contact.email, emailFor(lead));
+      const live = !testMode(org);
+      if (live && contact.email && (await db().isSuppressed(orgId, contact.email))) {
+        await save();
+        return `Not sent: ${contact.email} asked not to be emailed again.`;
+      }
+      if (!(await use(orgId, "email"))) return overLimitMessage("email");
+      const res = await sendEmail(contact.email, emailFor(lead, org), org);
       if (res.ok) lead.status = "contacted";
       else if (lead.status === "new") lead.status = "drafted";
       await save();
       if (!res.ok) return `Not sent: ${res.error}`;
-      return testMode()
-        ? `Test mode: sent the ${lead.company} email to your test inbox, not to the venue. Marked as contacted.`
+      return !live
+        ? `Test mode: sent the ${lead.company} email to your own inbox, not to the venue. Marked as contacted. Switch on live outreach in Settings when you're ready.`
         : `Sent to ${contact.email}. ${lead.company} marked as contacted.`;
     }
 
-    const [draft, contact] = await Promise.all([draftPitch(lead), lead.contact ?? findContact(lead.company)]);
-    lead.draft = draft;
+    const [d, contact] = await Promise.all([draft(), lead.contact ?? lookup(lead.company)]);
+    if (!d) return overLimitMessage("draft");
+    lead.draft = d;
     lead.contact = contact;
     if (lead.status === "new") lead.status = "drafted";
     await save();
@@ -126,28 +154,30 @@ export async function handle(user: string, text: string): Promise<string> {
     return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 
-  if (/^(sent|done|ok sent)\b/.test(t) && s.selected && s.pipeline[s.selected]) {
-    const l = s.pipeline[s.selected];
+  const selected = /^(sent|done|ok sent)\b/.test(t) && s.selected ? await db().getLead(orgId, s.selected) : null;
+  if (selected) {
+    const l = selected;
     l.status = "contacted";
-    await saveUser(user, s);
+    await db().saveLead(orgId, l);
     return `Logged ${l.company} as contacted. I'll keep it in your pipeline. Text "pipeline" anytime.`;
   }
 
-  if (/^(more|next)\b/.test(t) && s.lastSearch.length > 3) {
-    return s.lastSearch.slice(3, 6).map((l, i) => fmtLead(l, i + 3)).join("\n\n") + `\n\nSay "pitch 4" to draft one.`;
+  if (/^(more|next)\b/.test(t) && s.leads.length > 3) {
+    return s.leads.slice(3, 6).map((l, i) => fmtLead(l, i + 3)).join("\n\n") + `\n\nSay "pitch 4" to draft one.`;
   }
 
   const role = normaliseRole(t);
   if (role) {
     const area = parseArea(t);
     const hotels = /hotel/.test(t);
-    const { ads, live } = await searchJobs(role, area, hotels);
+    if (!ctx.demo && !(await use(orgId, "search"))) return overLimitMessage("search");
+    const { ads, live } = await searchJobs(role, area, hotels, 6000, ctx.demo);
     let leads = toLeads(ads);
     // Show hotels only when there are enough of them; otherwise keep the pure score order.
     const onlyHotels = leads.filter((l) => l.sector === "hotel");
     if (hotels && onlyHotels.length >= 3) leads = onlyHotels;
-    s.lastSearch = leads.slice(0, 10);
-    await saveUser(user, s);
+    s.leads = leads.slice(0, 10);
+    await db().saveSearch(orgId, userId, s);
     if (!leads.length) return `No fresh ads for ${ROLE_LABEL[role]} near ${area.split(",")[0]} right now. Try another role or "in Westminster".`;
     return (
       `${leads.length} venue${leads.length > 1 ? "s" : ""} hiring ${ROLE_LABEL[role]} ${area === "London" ? "in" : "near"} ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
