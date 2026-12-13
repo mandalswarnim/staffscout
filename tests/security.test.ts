@@ -83,3 +83,12 @@ test("group chats are recognised so they can be ignored", () => {
   const data = { chat: { id: "c", is_group: true }, sender_handle: { handle: "+447700900000" }, parts: [] };
   assert.equal(parseInbound({ event_type: "message.received", data })?.isGroup, true);
 });
+
+test("database dates: Infinity from the driver means never, bad values don't crash", async () => {
+  const { iso } = await import("../lib/db.ts");
+  assert.equal(iso(Infinity), "9999-12-31T00:00:00.000Z");
+  assert.equal(iso("infinity"), "9999-12-31T00:00:00.000Z");
+  assert.equal(iso(new Date("2027-01-01T00:00:00Z")), "2027-01-01T00:00:00.000Z");
+  assert.equal(iso("not a date"), undefined);
+  assert.equal(iso(null), undefined);
+});

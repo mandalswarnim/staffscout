@@ -206,7 +206,14 @@ export function memoryDb(): Db {
 }
 
 // ---------- Postgres (Neon) ----------
-const iso = (v: unknown) => (v == null ? undefined : new Date(v as string).toISOString());
+// The driver returns Date objects, or the number Infinity for 'infinity' (the demo's trial end).
+const FOREVER = "9999-12-31T00:00:00.000Z";
+export function iso(v: unknown): string | undefined {
+  if (v == null) return undefined;
+  if (v === Infinity || v === "infinity") return FOREVER;
+  const d = v instanceof Date ? v : new Date(v as string);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : undefined;
+}
 function toOrg(r: any): Org {
   return {
     id: r.id,
@@ -216,7 +223,7 @@ function toOrg(r: any): Org {
     proof: r.proof,
     replyTo: r.reply_to,
     outreachLive: r.outreach_live,
-    trialEndsAt: r.trial_ends_at === "infinity" ? "9999-12-31T00:00:00.000Z" : iso(r.trial_ends_at)!,
+    trialEndsAt: iso(r.trial_ends_at) ?? new Date(0).toISOString(),
     stripeCustomerId: r.stripe_customer_id ?? undefined,
     stripeSubscriptionId: r.stripe_subscription_id ?? undefined,
     subStatus: r.sub_status ?? undefined,
