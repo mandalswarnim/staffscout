@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useInView, usePrefersReducedMotion, useTween } from "./hooks.ts";
 
 // The hero: a scripted iMessage thread on the left, the agency dashboard reacting on the right.
@@ -48,7 +48,6 @@ export default function HeroDemo() {
   const [typing, setTyping] = useState(false);
   const [dash, setDash] = useState<Dash>(EMPTY);
   const [won, setWon] = useState(false);
-  const tilt = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (reduced) {
@@ -132,28 +131,14 @@ export default function HeroDemo() {
     };
   }, [inView, reduced]);
 
-  // A few degrees of tilt toward the pointer, so the stage feels like an object.
-  function onMove(e: React.PointerEvent) {
-    if (reduced || e.pointerType !== "mouse" || !tilt.current) return;
-    const r = tilt.current.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width - 0.5;
-    const y = (e.clientY - r.top) / r.height - 0.5;
-    tilt.current.style.setProperty("--rx", `${(-y * 5).toFixed(2)}deg`);
-    tilt.current.style.setProperty("--ry", `${(x * 7).toFixed(2)}deg`);
-  }
-  function onLeave() {
-    tilt.current?.style.setProperty("--rx", "0deg");
-    tilt.current?.style.setProperty("--ry", "0deg");
-  }
-
   return (
-    <div className="hd" ref={stageRef} onPointerMove={onMove} onPointerLeave={onLeave} aria-label="Demo: an agency owner texting StaffScout, with the dashboard updating" role="img">
-      <div className="hd__tilt" ref={tilt}>
+    <figure className="hd" ref={stageRef} aria-label="Demo: an agency owner texting StaffScout, with the dashboard updating">
+      <div className="hd__stage">
         <Board dash={dash} won={won} reduced={reduced} />
         <Phone msgs={msgs} draft={draft} typing={typing} />
       </div>
-      <p className="hd__note">Demo with sample venues</p>
-    </div>
+      <figcaption className="hd__note">A demo on sample venues. The agent and dashboard are the real product.</figcaption>
+    </figure>
   );
 }
 
@@ -197,7 +182,7 @@ function Board({ dash, won, reduced }: { dash: Dash; won: boolean; reduced: bool
     <div className="board-card" aria-hidden="true">
       <div className="board-card__top">
         <span className="board-card__title">Today · London</span>
-        <span className="live"><i />Live</span>
+        <span className="live">Live</span>
       </div>
       <dl className="kpis">
         <div><dt>Venues</dt><dd>{venues}</dd></div>
