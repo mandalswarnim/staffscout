@@ -45,20 +45,32 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string> {
   return session.url!;
 }
 
+// STRIPE_PORTAL_CONFIGURATION is the portal configuration (bpc_...) allowing card updates, invoice
+// history, billing details and cancel-at-period-end. Without it the account's default is used.
 export async function portalUrl(org: Org): Promise<string> {
   const s = await stripe().billingPortal.sessions.create({
     customer: org.stripeCustomerId!,
     return_url: `${appUrl()}/settings`,
+    ...(process.env.STRIPE_PORTAL_CONFIGURATION ? { configuration: process.env.STRIPE_PORTAL_CONFIGURATION } : {}),
   });
   return s.url;
 }
 
-// Copies a subscription's state onto its agency. Recent Stripe API versions keep the period end on
+export class NotReady extends Error {}
+
+// Copies a subscription's state onto its agency. Always pass a subscription just retrieved from
+// Stripe, never an event payload, so a late or duplicate event cannot write stale state.
+// Throws when the agency can't be found or the subscription belongs to another customer, so the
+// webhook returns an error and Stripe retries. Recent Stripe API versions keep the period end on
 // the subscription item, older ones on the subscription.
 export async function syncSubscription(sub: Stripe.Subscription): Promise<void> {
   const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
-  const orgId = sub.metadata?.org_id || (await db().orgByCustomer(customerId))?.id;
-  if (!orgId) return console.warn("stripe: no agency for customer", customerId);
+  const org = sub.metadata?.org_id ? await db().getOrg(sub.metadata.org_id) : await db().orgByCustomer(customerId);
+  if (!org) throw new NotReady(`no agency for customer ${customerId}`);
+  if (org.stripeCustomerId && org.stripeCustomerId !== customerId) {
+    throw new Error(`subscription ${sub.id} is for ${customerId}, but agency ${org.id} has ${org.stripeCustomerId}`);
+  }
+  const orgId = org.id;
   const end = sub.items?.data?.[0]?.current_period_end ?? (sub as unknown as { current_period_end?: number }).current_period_end;
   await db().setBilling(orgId, {
     customerId,
@@ -66,4 +78,12 @@ export async function syncSubscription(sub: Stripe.Subscription): Promise<void> 
     status: sub.status,
     periodEnd: end ? new Date(end * 1000).toISOString() : null,
   });
+}
+
+// The subscription an invoice belongs to (newer API versions keep it under parent).
+export function invoiceSubscriptionId(inv: Stripe.Invoice): string | null {
+  const viaParent = inv.parent?.subscription_details?.subscription;
+  const legacy = (inv as unknown as { subscription?: string | { id: string } | null }).subscription;
+  const ref = viaParent ?? legacy;
+  return ref ? (typeof ref === "string" ? ref : ref.id) : null;
 }

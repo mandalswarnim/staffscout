@@ -1,11 +1,12 @@
 import type Stripe from "stripe";
 import { db } from "@/lib/db.ts";
-import { stripe, syncSubscription } from "@/lib/stripe.ts";
+import { invoiceSubscriptionId, stripe, syncSubscription } from "@/lib/stripe.ts";
 export const dynamic = "force-dynamic";
 
 // Stripe is the source of truth for billing; this keeps orgs.sub_status in step with it.
-// Subscribe in the Stripe dashboard to: checkout.session.completed, customer.subscription.created,
-// customer.subscription.updated, customer.subscription.deleted, invoice.payment_failed.
+// Events: checkout.session.completed, customer.subscription.created, customer.subscription.updated,
+// customer.subscription.deleted, invoice.paid, invoice.payment_failed. Every handler re-reads the
+// subscription from Stripe and stores that, so events may arrive late, twice or out of order.
 export async function POST(req: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   const sig = req.headers.get("stripe-signature");
@@ -35,10 +36,15 @@ export async function POST(req: Request) {
         // Re-read so events arriving out of order still leave the latest state.
         await syncSubscription(await stripe().subscriptions.retrieve(event.data.object.id));
         break;
-      case "invoice.payment_failed":
-        // The status change itself arrives as customer.subscription.updated (past_due).
-        console.warn("stripe: payment failed for customer", event.data.object.customer);
+      case "invoice.paid":
+      case "invoice.payment_failed": {
+        // Renewals and failed payments: refresh the subscription so status and period end are current.
+        // Stripe's own emails ask the customer to update their card (Billing > Revenue recovery).
+        const id = invoiceSubscriptionId(event.data.object);
+        if (id) await syncSubscription(await stripe().subscriptions.retrieve(id));
+        if (event.type === "invoice.payment_failed") console.warn("stripe: payment failed for customer", event.data.object.customer);
         break;
+      }
     }
   } catch (e) {
     // Let Stripe retry: forget the event so the retry is handled.

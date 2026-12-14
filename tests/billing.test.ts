@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type Stripe from "stripe";
 import { db } from "../lib/db.ts";
-import { syncSubscription } from "../lib/stripe.ts";
+import { NotReady, invoiceSubscriptionId, syncSubscription } from "../lib/stripe.ts";
 import { access } from "../lib/billing.ts";
 
 const sub = (over: Partial<Record<string, unknown>>) =>
@@ -30,9 +30,22 @@ test("a Stripe subscription is copied onto its agency, found by metadata or cust
   assert.equal(org.subStatus, "canceled");
 });
 
-test("an unknown customer changes nothing", async () => {
-  await syncSubscription(sub({ customer: "cus_unknown", id: "sub_x" }));
+test("an unknown customer is not ready yet, so Stripe retries", async () => {
+  await assert.rejects(syncSubscription(sub({ customer: "cus_unknown", id: "sub_x" })), NotReady);
   assert.equal(await db().orgByCustomer("cus_unknown"), null);
+});
+
+test("a subscription for a different customer than the agency's is rejected", async () => {
+  await db().ensureOrg("org_mismatch", "Mismatch");
+  await db().setBilling("org_mismatch", { customerId: "cus_right" });
+  await assert.rejects(syncSubscription(sub({ customer: "cus_wrong", metadata: { org_id: "org_mismatch" } })), /is for cus_wrong/);
+  assert.equal((await db().getOrg("org_mismatch"))?.subStatus, undefined);
+});
+
+test("the subscription id is read from an invoice in old and new API shapes", () => {
+  assert.equal(invoiceSubscriptionId({ parent: { subscription_details: { subscription: "sub_new" } } } as any), "sub_new");
+  assert.equal(invoiceSubscriptionId({ parent: null, subscription: "sub_old" } as any), "sub_old");
+  assert.equal(invoiceSubscriptionId({ parent: null } as any), null);
 });
 
 test("deleting an agency removes its data and its members' iMessage links", async () => {
