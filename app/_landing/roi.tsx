@@ -2,9 +2,8 @@
 import { useState } from "react";
 import { PLAN } from "./plan.ts";
 
-// The maths as a sentence the reader can change.
-const CLIENTS = [1, 2, 3, 5, 10];
-const MONTHLY = [2000, 4000, 6000, 8000, 12000, 20000];
+// Two sliders and the answer as a sentence: what the clients you win would bill in a year,
+// against what StaffScout costs in a year.
 const gbp = (n: number) => `£${n.toLocaleString("en-GB")}`;
 
 export default function Roi() {
@@ -12,17 +11,23 @@ export default function Roi() {
   const [monthly, setMonthly] = useState(8000);
   const yearCost = PLAN.price * 12;
   const billings = clients * monthly * 12;
+  const times = Math.floor(billings / yearCost);
   return (
-    <p className="roi" aria-live="polite">
-      If StaffScout helps you win{" "}
-      <select aria-label="Clients won in a year" value={clients} onChange={(e) => setClients(Number(e.target.value))}>
-        {CLIENTS.map((n) => <option key={n} value={n}>{n} new client{n > 1 ? "s" : ""}</option>)}
-      </select>{" "}
-      a year, each billing{" "}
-      <select aria-label="What one client bills a month" value={monthly} onChange={(e) => setMonthly(Number(e.target.value))}>
-        {MONTHLY.map((n) => <option key={n} value={n}>{gbp(n)}</option>)}
-      </select>{" "}
-      a month, that&rsquo;s <b className="fig">{gbp(billings)}</b> a year in billings, against <b className="fig">{gbp(yearCost)}</b> for StaffScout.
-    </p>
+    <div className="roi">
+      <label className="roi__field">
+        <span>New clients you win in a year</span>
+        <output className="fig">{clients}</output>
+        <input type="range" min={1} max={10} step={1} value={clients} onChange={(e) => setClients(Number(e.target.value))} />
+      </label>
+      <label className="roi__field">
+        <span>What one client bills a month</span>
+        <output className="fig">{gbp(monthly)}</output>
+        <input type="range" min={1000} max={20000} step={500} value={monthly} onChange={(e) => setMonthly(Number(e.target.value))} />
+      </label>
+      <p className="roi__out" aria-live="polite">
+        That&rsquo;s <b className="fig">{gbp(billings)}</b> a year in billings, against <b className="fig">{gbp(yearCost)}</b> a year for StaffScout: {times} times what it costs.
+      </p>
+      <p className="roi__fine">Billings, before your own staff costs.</p>
+    </div>
   );
 }
