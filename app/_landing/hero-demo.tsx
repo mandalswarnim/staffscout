@@ -200,11 +200,17 @@ function Board({ dash, won, reduced }: { dash: Dash; won: boolean; reduced: bool
         <span className="live"><i />Live</span>
       </div>
       <dl className="kpis">
-        <div><dt>Venues found</dt><dd>{venues}</dd></div>
-        <div><dt>Open roles</dt><dd>{roles}</dd></div>
-        <div><dt>In pipeline</dt><dd>{pipe}</dd></div>
+        <div><dt>Venues</dt><dd>{venues}</dd></div>
+        <div><dt>Roles</dt><dd>{roles}</dd></div>
+        <div><dt>Pipeline</dt><dd>{pipe}</dd></div>
         <div className={won ? "is-won" : undefined}><dt>Won</dt><dd>{wonN}</dd></div>
       </dl>
+      <div className="vstack">
+      <ol className={`vghost${dash.rows > 0 ? " is-gone" : ""}`} aria-hidden="true">
+        {VENUES.map((v) => (
+          <li key={v.name}><i /><i /></li>
+        ))}
+      </ol>
       <ol className="vrows">
         {VENUES.map((v, i) => (
           <li key={v.name} className={`vrow${i < dash.rows ? " is-in" : ""}${dash.focus && i === 0 ? " is-focus" : ""}`} style={{ "--i": i } as React.CSSProperties}>
@@ -215,16 +221,19 @@ function Board({ dash, won, reduced }: { dash: Dash; won: boolean; reduced: bool
           </li>
         ))}
       </ol>
+      </div>
       <div className="lane">
         <div className="lane__cols">
           {STAGES.map((s, i) => (
-            <span key={s} className={dash.stage >= i ? "is-past" : undefined}>{s}</span>
+            <span key={s} className={dash.stage >= i ? "is-past" : undefined}>
+              {won && i === STAGES.length - 1 ? <em className="lane__badge">+ new client</em> : s}
+            </span>
           ))}
         </div>
         <div className="lane__track">
+          <span className="lane__cell" /><span className="lane__cell" /><span className="lane__cell" /><span className="lane__cell" />
           <span className={`lane__chip${dash.stage >= 0 ? " is-in" : ""}${won ? " is-won" : ""}`} style={{ "--s": Math.max(dash.stage, 0) } as React.CSSProperties}>
             Riverside
-            {won && <em className="lane__badge">+ new client</em>}
           </span>
         </div>
       </div>
