@@ -174,9 +174,11 @@ export default async function Home() {
                 <p>{f.a}</p>
               </details>
             ))}
-            <p className="qa__more">
-              Something else? Email <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>.
-            </p>
+            {COMPANY.email && (
+              <p className="qa__more">
+                Something else? Email <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>.
+              </p>
+            )}
           </div>
         </section>
       </main>
@@ -188,7 +190,7 @@ export default async function Home() {
             <a href="/sign-in">Sign in</a>
             <a href="/terms">Terms</a>
             <a href="/privacy">Privacy</a>
-            <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>
+            {COMPANY.email && <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>}
           </nav>
           <p className="foot2__legal">{[COMPANY.legalName, COMPANY.number && `Company no. ${COMPANY.number}`, COMPANY.address].filter(Boolean).join(" · ")}</p>
         </div>

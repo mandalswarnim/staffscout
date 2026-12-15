@@ -5,3 +5,8 @@ node_modules
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+
+# Secrets kept locally; never commit
+docs/stripe.txt
+*.key
+*-secret*.txt

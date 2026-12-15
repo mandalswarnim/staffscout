@@ -1,5 +1,5 @@
 import { LegalPage } from "../legal.tsx";
-import { COMPANY } from "@/lib/company.ts";
+import { COMPANY, contact } from "@/lib/company.ts";
 
 export const metadata = { title: "Terms of Service: StaffScout" };
 
@@ -13,7 +13,7 @@ export default function Terms() {
       <p>StaffScout finds venues advertising jobs, ranks them, drafts outreach, looks up publicly listed contact details, sends email on your behalf when you ask it to, and keeps your sales pipeline. You use it on the web and over iMessage. Rankings, drafts and contact details are generated automatically and may be wrong: check them before you rely on them.</p>
 
       <h2>2. Your account and team</h2>
-      <p>Your agency is one account, shared by up to 5 team members. Account admins manage the agency profile, team and billing. You are responsible for what your team does in StaffScout and for keeping sign-in details secure. Tell us at {COMPANY.email} if you think an account has been misused.</p>
+      <p>Your agency is one account, shared by up to 5 team members. Account admins manage the agency profile, team and billing. You are responsible for what your team does in StaffScout and for keeping sign-in details secure. Tell us ({contact()}) if you think an account has been misused.</p>
 
       <h2>3. Trial, fees and cancellation</h2>
       <p>New agencies get a 14-day free trial with no card. After that, StaffScout is a monthly subscription at the price shown at checkout, billed in advance through Stripe, plus VAT where it applies. The subscription renews each month until cancelled. You can cancel any time in Settings; it then stops at the end of the period already paid, and we do not refund part-months. If a payment fails, the service keeps working for 7 days while the card is retried, then pauses until payment is made. We may change prices with at least 30 days&rsquo; notice by email; the change applies from your next renewal.</p>
@@ -43,7 +43,7 @@ export default function Terms() {
       <p>Where we process personal data for you (mainly venue contact details and the messages you send), we: process it only on your documented instructions, which are these terms and your use of the app; keep it confidential and secure; use only the sub-processors listed in our Privacy Policy and tell you before adding new ones; help you respond to data subject requests; tell you without undue delay of a personal data breach; delete it when you close your account; and give you the information you reasonably need to show compliance. Data may be processed outside the UK by our sub-processors under UK-approved safeguards such as the International Data Transfer Addendum.</p>
 
       <h2>12. General</h2>
-      <p>These terms are governed by the law of England and Wales, and the courts of England and Wales have exclusive jurisdiction. We may update these terms; we will email account admins about material changes at least 30 days before they apply. Questions: {COMPANY.email}.</p>
+      <p>These terms are governed by the law of England and Wales, and the courts of England and Wales have exclusive jurisdiction. We may update these terms; we will email account admins about material changes at least 30 days before they apply. Questions: {contact()}.</p>
     </LegalPage>
   );
 }

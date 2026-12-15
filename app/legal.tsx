@@ -25,7 +25,7 @@ export function Footer({ children }: { children?: React.ReactNode } = {}) {
         <p className="actions">
           <a href="/terms" className="textlink">Terms</a>
           <a href="/privacy" className="textlink">Privacy</a>
-          <a href={`mailto:${COMPANY.email}`} className="textlink">{COMPANY.email}</a>
+          {COMPANY.email && <a href={`mailto:${COMPANY.email}`} className="textlink">{COMPANY.email}</a>}
         </p>
       </div>
     </footer>

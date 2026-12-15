@@ -1,5 +1,5 @@
 import { LegalPage } from "../legal.tsx";
-import { COMPANY } from "@/lib/company.ts";
+import { COMPANY, contact } from "@/lib/company.ts";
 
 export const metadata = { title: "Privacy Policy: StaffScout" };
 
@@ -18,7 +18,7 @@ export default function Privacy() {
   const us = COMPANY.legalName;
   return (
     <LegalPage title="Privacy Policy">
-      <p>This policy explains what personal data {us} (&ldquo;we&rdquo;) handles in StaffScout and why. Questions or requests: {COMPANY.email}.</p>
+      <p>This policy explains what personal data {us} (&ldquo;we&rdquo;) handles in StaffScout and why. Questions or requests: {contact()}.</p>
 
       <h2>People who use StaffScout</h2>
       <p>For agency staff with an account, we are the controller of:</p>
@@ -49,7 +49,7 @@ export default function Privacy() {
       <p>We do not sell personal data.</p>
 
       <h2>Your rights</h2>
-      <p>You can ask to access, correct, delete or export your personal data, or object to how we use it, by emailing {COMPANY.email}. We reply within one month. If you are unhappy with our answer you can complain to the Information Commissioner&rsquo;s Office at ico.org.uk.</p>
+      <p>You can ask to access, correct, delete or export your personal data, or object to how we use it, by contacting us ({contact()}). We reply within one month. If you are unhappy with our answer you can complain to the Information Commissioner&rsquo;s Office at ico.org.uk.</p>
 
       <h2>Security</h2>
       <p>Data is encrypted in transit and at rest by our hosting and database providers. Access is limited to people who need it to run StaffScout. Each agency&rsquo;s data is kept separate from every other agency&rsquo;s.</p>
