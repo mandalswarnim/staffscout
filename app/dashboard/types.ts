@@ -1,4 +1,4 @@
-import type { Lead } from "@/lib/types.ts";
-export type VenueRow = Omit<Lead, "contact">;
-export type Draft = { company: string; text: string; by: string } | null;
-export type DashData = { venues: VenueRow[]; pipeline: VenueRow[]; draft: Draft };
+import type { Dash, LeadView } from "@/lib/dashboard.ts";
+export type VenueRow = LeadView;
+export type DashData = Dash;
+export type Verb = "pitch" | "email" | "call";
