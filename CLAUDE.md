@@ -29,7 +29,7 @@ TEST_DATABASE_URL=... npm test   # also runs tests/postgres.test.ts against a re
 ## Conventions
 - Import local files with the `.ts`/`.tsx` extension (`./db.ts`, `@/lib/db.ts`); the test runner needs it.
 - Agency-specific text (name, sender, pitch, proof, reply-to) comes from the org profile, never env vars.
-- Privacy: never store or log raw phone numbers or iMessage handles; `redact()` text before storing turns; venue contact details stay out of `/api/dashboard`.
+- Privacy: a privacy objection is `npm run optout -- venue "Name"` (or `person "Full Name"`); the collector and nightly research must keep honouring `optouts`, and `app/privacy/page.tsx` must match what the venue store collects. Never store or log raw phone numbers or iMessage handles; `redact()` text before storing turns; venue contact details stay out of `/api/dashboard`.
 - Outreach: test mode (email to the agency's own inbox) unless the org switched live outreach on. Keep the opt-out line in `emailFor` and the suppression check before live sends (UK PECR).
 - Styles: Hallmark Coral theme in `app/tokens.css`, `app/base.css`, `app/globals.css`. No inline styles; reuse existing classes and tokens. A visual redesign is planned separately, so keep UI changes functional and minimal unless asked.
 - UI and reply copy: plain, short, British English, no jargon.

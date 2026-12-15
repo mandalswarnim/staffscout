@@ -94,6 +94,15 @@ create table if not exists venues (
 create index if not exists venues_name_key on venues (name_key);
 create index if not exists venues_place on venues (lat, lon);
 
+-- Venues and people who asked not to be collected (privacy objections). kind: 'venue' (a name_key)
+-- or 'person' (a lower-cased full name). The collector and the nightly research skip them.
+create table if not exists optouts (
+  kind text not null,
+  value text not null,
+  at timestamptz not null default now(),
+  primary key (kind, value)
+);
+
 -- The public demo on the landing page. It never expires and only ever sees sample data.
 insert into orgs (id, name, sender_name, pitch, trial_ends_at)
 values ('demo', 'Demo Staffing', 'Sam', 'London hospitality and security staffing', 'infinity')

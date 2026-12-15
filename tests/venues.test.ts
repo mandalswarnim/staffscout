@@ -154,3 +154,18 @@ test("source parsers read each API's shape", () => {
   assert.equal(e.signal.kind, "event");
   assert.equal(e.contact?.phone, "020 7336 8898");
 });
+
+test("a privacy objection removes a venue or a person and they are never collected again", async () => {
+  const { optOut } = await import("../lib/optout.ts");
+  const director = [{ name: "Sam Hale", role: "Director", source: "Companies House" }];
+  await absorb([{ ...fsa("Quiet Corner", "q1"), people: director }, { ...fsa("Open Door", "o1"), people: director }], ["W1F", "W1F"], now);
+
+  assert.deepEqual(await optOut("venue", "Quiet Corner Ltd"), { removed: 1 });
+  await absorb([fsa("Quiet Corner", "q2")], ["W1F"], now);
+  assert.equal((await stored("quietcorner")).length, 0, "not collected again");
+
+  assert.deepEqual(await optOut("person", "sam hale"), { removed: 1 });
+  assert.deepEqual((await stored("opendoor"))[0].people, []);
+  await absorb([{ ...fsa("Open Door", "o2"), people: director }], ["W1F"], now);
+  assert.deepEqual((await stored("opendoor"))[0].people, [], "the name is not added back");
+});

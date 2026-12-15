@@ -55,7 +55,13 @@ export interface Db {
   deleteVenues(ids: string[]): Promise<void>;
   /** Best-scored venues whose contact was never researched, or not since `checkedBefore` (ISO). */
   venuesToEnrich(checkedBefore: string, limit: number): Promise<Venue[]>;
+  /** Privacy objections: a venue (by name key) or a person (by name) is never collected again. */
+  optOut(kind: OptOut, value: string): Promise<void>;
+  optOuts(kind: OptOut): Promise<Set<string>>;
 }
+
+export type OptOut = "venue" | "person";
+const optKey = (value: string) => value.trim().toLowerCase();
 
 const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
   list
@@ -98,6 +104,7 @@ export function memoryDb(): Db {
   const suppressed = new Set<string>();
   const seen = new Set<string>();
   const venues = new Map<string, Venue>();
+  const optouts = new Set<string>();
   const key = (a: string, b: string) => `${a}|${b}`;
   const clone = <T>(v: T): T => structuredClone(v);
 
@@ -246,6 +253,12 @@ export function memoryDb(): Db {
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
           .slice(0, limit),
       );
+    },
+    async optOut(kind, value) {
+      optouts.add(key(kind, optKey(value)));
+    },
+    async optOuts(kind) {
+      return new Set([...optouts].filter((k) => k.startsWith(`${kind}|`)).map((k) => k.slice(kind.length + 1)));
     },
   };
 }
@@ -432,6 +445,12 @@ export function postgresDb(url: string): Db {
       const rows = await sql`select data from venues where coalesce(data->'contact'->>'checkedAt', '') < ${checkedBefore}
         order by score desc, id limit ${limit}`;
       return rows.map((r) => r.data);
+    },
+    async optOut(kind, value) {
+      await sql`insert into optouts (kind, value) values (${kind}, ${optKey(value)}) on conflict do nothing`;
+    },
+    async optOuts(kind) {
+      return new Set((await sql`select value from optouts where kind = ${kind}`).map((r) => r.value as string));
     },
   };
 }
