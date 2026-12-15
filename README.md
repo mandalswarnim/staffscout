@@ -21,12 +21,12 @@ Bot:  Logged Riverside Grand Hotel as contacted.
 Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`, `more`, `pipeline`, `won 1`, `meeting 2`.
 
 ## How it works
-- **Venue store, filled nightly** (`lib/collect.ts`, `lib/sources.ts`, Vercel Cron in `vercel.json`). One source per run, each skipped when its key is missing:
+- **Venue store, filled nightly** (`lib/nightly.ts`, one Vercel Cron job at 02:00 UTC, `/api/cron/nightly`). All sources are fetched at the same time, each skipped when its key is missing, then merged, researched and tidied in the same run (up to 5 minutes):
   - *Hiring:* job ads from Adzuna and Reed (last 14–30 days). Recruiters, job boards and rival staffing or guarding firms are filtered out.
   - *New venues:* the food hygiene register (FSA, no key): premises awaiting their first inspection, usually just opened or about to. Companies House: hotel, restaurant, pub and event companies from the last 60 days, with their directors as people to ask for.
   - *Events:* Skiddle listings for the next 30 days, so busy venues show up.
   - Finds are matched across sources by normalised name and place (postcodes.io, free) and merged into one venue (`lib/venues.ts`). Stale signals are pruned nightly. A Companies House record alone never becomes a lead, because a registered office may be an accountant's address.
-- **Contact research, nightly** (`lib/enrich.ts`, `lib/contacts.ts`, `source=enrich`, 4 runs of up to 40 venues): the best-scored venues get their website (guessed from the name, or found with Brave Search when `BRAVE_SEARCH_API_KEY` is set), then their own contact, careers and team pages are read for an email on their own domain (including Cloudflare-hidden and "[at]" addresses), phone, Instagram and named managers (General Manager, HR, Head Chef...). Companies House confirms the venue is a limited company and adds its directors. Rechecked every 30 days. A pitch for a researched venue answers without a live lookup.
+- **Contact research, nightly** (`lib/enrich.ts`, `lib/contacts.ts`, rounds of 40 venues while the nightly run has time): the best-scored venues get their website (guessed from the name, or found with Brave Search when `BRAVE_SEARCH_API_KEY` is set), then their own contact, careers and team pages are read for an email on their own domain (including Cloudflare-hidden and "[at]" addresses), phone, Instagram and named managers (General Manager, HR, Head Chef...). Companies House confirms the venue is a limited company and adds its directors. Rechecked every 30 days. A pitch for a researched venue answers without a live lookup.
 - **Privacy objections:** `npm run optout -- venue "Cafe Joie"` or `npm run optout -- person "Maria Rossi"` deletes them from the venue store and stops them being collected again (table `optouts`). The Privacy page explains the directory, its sources and this route.
 - **PECR:** a live email to a venue not confirmed as a limited company carries a reminder that sole traders and partnerships need consent.
 - **Search:** `lib/leads.ts` answers from the venue store (within 2km of a named area), and tops up from a live Adzuna search when it has fewer than 5 venues. The demo uses sample data only.
@@ -58,7 +58,8 @@ Phone first. **Leads** (best venues today from the store, or your last search) a
 | `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, dashboard buttons (`/api/app/act`), profile, iMessage link, checkout, portal |
 | `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo |
 | `GET /api/cron/morning` | Vercel Cron (`CRON_SECRET`) | The morning iMessage and follow-ups |
-| `GET /api/cron/collect?source=…` | Vercel Cron (`CRON_SECRET`) | Nightly venue collection: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `enrich`, `prune` |
+| `GET /api/cron/nightly` | Vercel Cron (`CRON_SECRET`) | Nightly: every source, contact research, prune |
+| `GET /api/cron/collect?source=…` | `CRON_SECRET` | One nightly step by hand: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `enrich`, `prune` |
 | `GET /api/health` | Public | Health check |
 
 ## Web

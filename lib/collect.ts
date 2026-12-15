@@ -9,7 +9,7 @@ import { match, merge, nameKey, newVenue, prune, scoreVenue } from "./venues.ts"
 export type Summary = { source: string; found: number; created: number; updated: number; skipped?: string; ms: number };
 
 /** Fills in each find's point and postcode district, using free postcode lookups. */
-async function place(found: Found[]): Promise<(string | undefined)[]> {
+export async function place(found: Found[]): Promise<(string | undefined)[]> {
   await placeAreas(found);
   const points = await geocode(found.filter((f) => f.postcode && f.lat == null).map((f) => f.postcode!));
   for (const f of found) {
