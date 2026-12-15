@@ -2,6 +2,7 @@ import type { Contact, JobAd, Lead, Person, Signal, Venue } from "./types.ts";
 import { adzuna, fitsRole, normaliseRole, queryFor, ROLE_ALIASES } from "./jobs.ts";
 import { notAClient, sectorOf } from "./score.ts";
 import { cleanPostcode, LONDON, placeCentre, type Point } from "./geo.ts";
+import { nameKey as nameKeyOf } from "./venues.ts";
 
 // The nightly collector's sources. Each returns what it found about venues, or null when its key
 // is missing (the source is then skipped). Parsers are separate pure functions so tests need no network.
@@ -32,9 +33,19 @@ const titleCase = (s: string) =>
 const daysAgo = (n: number, now = new Date()) => new Date(now.getTime() - n * 864e5);
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
+// A collector run must finish inside the function's 60s limit, so each source stops asking after
+// this long and keeps what it has; the rest comes the next night.
+const BUDGET_MS = 40_000;
+let until = Infinity;
+export function startBudget(ms = BUDGET_MS) {
+  until = Date.now() + ms;
+}
+const outOfTime = () => Date.now() > until - 1000;
+
 async function getJson(url: string, init: RequestInit = {}, timeoutMs = 15000): Promise<any | null> {
+  if (outOfTime()) return null;
   try {
-    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.min(timeoutMs, Math.max(1000, until - Date.now()))) });
     if (!res.ok) {
       console.warn("source status", new URL(url).hostname, res.status);
       return null;
@@ -47,7 +58,7 @@ async function getJson(url: string, init: RequestInit = {}, timeoutMs = 15000): 
 }
 
 /** Runs tasks a few at a time, so free APIs are not hammered. */
-async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
@@ -80,7 +91,7 @@ export function fromAds(ads: JobAd[], source: "adzuna" | "reed"): Found[] {
 export async function collectAdzuna(): Promise<Found[] | null> {
   if (!process.env.ADZUNA_APP_ID || !process.env.ADZUNA_APP_KEY) return null;
   const pages = ROLE_QUERIES.flatMap((q) => [1, 2].map((page) => ({ q, page })));
-  const results = await pool(pages, 2, ({ q, page }) => adzuna(q, "London", 15000, page));
+  const results = await pool(pages, 2, ({ q, page }) => (outOfTime() ? Promise.resolve(null) : adzuna(q, "London", 15000, page)));
   if (results.every((r) => r === null)) return null;
   return fromAds(results.flatMap((r) => r ?? []), "adzuna");
 }
@@ -125,8 +136,14 @@ export async function collectReed(): Promise<Found[] | null> {
 // usually a venue that has just opened or is about to, or has changed hands.
 const FSA_TYPES: Record<number, Lead["sector"]> = { 1: "restaurant", 7843: "restaurant", 7842: "hotel" };
 
+// Clubs and canteens that never hire agency staff: sports, youth, community and members' clubs.
+export const NOT_A_VENUE =
+  /\b(youth|cricket|golf|bowls?|tennis|rugby|football|hockey|rowing|sailing|squash|church|school|college|scouts?|guides|community|social club|members'? club|working men|british legion|domino|allotment|nursery|care home|hospital)\b/i;
+const NIGHTCLUB = /\bnight ?club\b|\bnightlife\b/i;
+
 export function parseFsa(json: any, typeId: number): Found[] {
   return (json?.establishments ?? []).flatMap((e: any): Found[] => {
+    if (NOT_A_VENUE.test(String(e.BusinessName ?? ""))) return [];
     const lat = Number(e.geocode?.latitude);
     const lon = Number(e.geocode?.longitude);
     const address = [e.AddressLine1, e.AddressLine2, e.AddressLine3, e.AddressLine4].filter(Boolean).map(titleCase).join(", ");
@@ -134,7 +151,7 @@ export function parseFsa(json: any, typeId: number): Found[] {
     return [
       {
         name: titleCase(String(e.BusinessName).trim()),
-        sector: /club|night/i.test(e.BusinessName) ? "security" : FSA_TYPES[typeId] ?? "other",
+        sector: NIGHTCLUB.test(e.BusinessName) ? "security" : FSA_TYPES[typeId] ?? "other",
         address: address || undefined,
         postcode: cleanPostcode(e.PostCode),
         lat: Number.isFinite(lat) && lat ? lat : undefined,
@@ -251,6 +268,18 @@ export async function collectCompaniesHouse(now = new Date()): Promise<Found[] |
   return found;
 }
 
+/** An active company with the venue's exact (normalised) name, and its directors. */
+export async function companyByName(name: string, key = nameKeyOf(name)): Promise<{ number: string; people: Person[] } | null> {
+  const apiKey = process.env.COMPANIES_HOUSE_API_KEY;
+  if (!apiKey || key.length < 4) return null;
+  const auth = { headers: { Authorization: `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}` } };
+  const base = "https://api.company-information.service.gov.uk";
+  const json = await getJson(`${base}/search/companies?${new URLSearchParams({ q: name, items_per_page: "5" })}`, auth, 6000);
+  const hit = (json?.items ?? []).find((c: any) => c.company_status === "active" && nameKeyOf(String(c.title ?? "")) === key);
+  if (!hit) return null;
+  return { number: hit.company_number, people: parseOfficers(await getJson(`${base}/company/${hit.company_number}/officers?items_per_page=10`, auth, 6000)) };
+}
+
 // ---------- Events: Skiddle ----------
 export function parseSkiddle(json: any): Found[] {
   return (json?.results ?? []).flatMap((e: any): Found[] => {
@@ -261,7 +290,7 @@ export function parseSkiddle(json: any): Found[] {
     return [
       {
         name: String(v.name).trim(),
-        sector: /club|night/i.test(`${v.name} ${v.type ?? ""}`) ? "security" : "events",
+        sector: NIGHTCLUB.test(`${v.name} ${v.type ?? ""}`) ? "security" : "events",
         address: [v.address, v.town].filter(Boolean).join(", ") || undefined,
         postcode: cleanPostcode(v.postcode),
         lat: Number.isFinite(lat) && lat ? lat : undefined,
