@@ -1,6 +1,6 @@
 import type { Contact, Lead, Org } from "./types.ts";
-import { normaliseRole, searchJobs } from "./jobs.ts";
-import { toLeads } from "./score.ts";
+import { normaliseRole } from "./jobs.ts";
+import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
@@ -42,6 +42,9 @@ function pickIndex(t: string): number | null {
   return m ? parseInt(m[1], 10) - 1 : null;
 }
 
+const defined = <T extends object>(o: T): Partial<T> =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 
 // One inbound text in, one reply out. Must finish well under 15s.
@@ -50,7 +53,9 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
   const { org, userId } = ctx;
   const orgId = org.id;
   const s = await db().getSearch(orgId, userId);
-  const lookup = (company: string): Promise<Contact> => (ctx.demo ? Promise.resolve({}) : findContact(company));
+  // Contact details a source already gave (phone, website) come first; the website lookup fills the rest.
+  const lookup = async (lead: Lead): Promise<Contact> =>
+    ctx.demo ? {} : { ...lead.known, ...defined(await findContact(lead.company, 6000, lead.known?.website)) };
 
   if (!t || /^(start|hi|hello|hey|help|\?)\b/.test(t)) return HELP;
 
@@ -108,7 +113,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     }
 
     if (verb === "call") {
-      lead.contact ??= await lookup(lead.company);
+      lead.contact ??= await lookup(lead);
       await save();
       const { phone, website } = lead.contact;
       const how = phone
@@ -119,7 +124,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
 
     if (verb === "email") {
       if (ctx.demo) return "Sending email works in your own StaffScout account, not the demo. Start a free trial to try it.";
-      const [d, contact] = await Promise.all([lead.draft ?? draft(), lead.contact ?? lookup(lead.company)]);
+      const [d, contact] = await Promise.all([lead.draft ?? draft(), lead.contact ?? lookup(lead)]);
       if (!d) return overLimitMessage("draft");
       lead.draft = d;
       lead.contact = contact;
@@ -139,7 +144,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
         : `Sent to ${contact.email}. ${lead.company} marked as contacted.`;
     }
 
-    const [d, contact] = await Promise.all([draft(), lead.contact ?? lookup(lead.company)]);
+    const [d, contact] = await Promise.all([draft(), lead.contact ?? lookup(lead)]);
     if (!d) return overLimitMessage("draft");
     lead.draft = d;
     lead.contact = contact;
@@ -147,11 +152,13 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     await save();
     const bits = [contact.email, contact.phone].filter(Boolean).join(", ");
     const who = bits
-      ? `Contact (from ${contact.website}, please check): ${bits}`
+      ? `Contact${contact.website ? ` (from ${contact.website}` : " (from public listings"}, please check): ${bits}`
       : contact.website
         ? `No email or phone found. Their website: ${contact.website}`
         : "I couldn't find their website.";
-    return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
+    const person = lead.people?.[0];
+    const ask = person ? `\nAsk for: ${person.name} (${person.role}, from ${person.source})` : "";
+    return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}${ask}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 
   const selected = /^(sent|done|ok sent)\b/.test(t) && s.selected ? await db().getLead(orgId, s.selected) : null;
@@ -171,16 +178,12 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     const area = parseArea(t);
     const hotels = /hotel/.test(t);
     if (!ctx.demo && !(await use(orgId, "search"))) return overLimitMessage("search");
-    const { ads, live } = await searchJobs(role, area, hotels, 6000, ctx.demo);
-    let leads = toLeads(ads);
-    // Show hotels only when there are enough of them; otherwise keep the pure score order.
-    const onlyHotels = leads.filter((l) => l.sector === "hotel");
-    if (hotels && onlyHotels.length >= 3) leads = onlyHotels;
+    const { leads, live } = await findLeads(role, area, hotels, { demo: ctx.demo });
     s.leads = leads.slice(0, 10);
     await db().saveSearch(orgId, userId, s);
     if (!leads.length) return `No fresh ads for ${ROLE_LABEL[role]} near ${area.split(",")[0]} right now. Try another role or "in Westminster".`;
     return (
-      `${leads.length} venue${leads.length > 1 ? "s" : ""} hiring ${ROLE_LABEL[role]} ${area === "London" ? "in" : "near"} ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
+      `${leads.length} venue${leads.length > 1 ? "s" : ""} ${leads.every((l) => l.adCount > 0) ? "hiring" : "that may need"} ${ROLE_LABEL[role]} ${area === "London" ? "in" : "near"} ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
       leads.slice(0, 3).map(fmtLead).join("\n\n") +
       `\n\nSay "pitch 1" and I'll write the outreach.`
     );

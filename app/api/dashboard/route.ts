@@ -5,8 +5,8 @@ import type { Lead } from "@/lib/types.ts";
 export const dynamic = "force-dynamic";
 
 // The signed-in member's last search plus the agency's shared pipeline.
-// Contact details stay out of this payload; they are shown in the chat when asked for.
-const view = ({ contact: _c, ...l }: Lead) => l;
+// Contact details and people stay out of this payload; they are shown in the chat when asked for.
+const view = ({ contact: _c, known: _k, people: _p, ...l }: Lead) => l;
 
 export async function GET() {
   const me = await session();

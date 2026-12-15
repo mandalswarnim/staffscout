@@ -46,13 +46,15 @@ async function page(url: string, signal: AbortSignal): Promise<{ html: string; u
 
 const squash = (s: string) => s.toLowerCase().replace(/&amp;|&/g, "and").replace(/[^a-z0-9]/g, "");
 
-export async function findContact(company: string, timeoutMs = 6000): Promise<Contact> {
+/** `website`, when a source already knows it, is used instead of guessing the domain. */
+export async function findContact(company: string, timeoutMs = 6000, website?: string): Promise<Contact> {
   if (process.env.CONTACT_LOOKUP === "off") return {};
   const signal = AbortSignal.timeout(timeoutMs);
   const wanted = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
-  const homes = await Promise.all(domainGuesses(company).map((d) => page(`https://www.${d}`, signal)));
+  const known = website && /^https?:\/\//.test(website) ? await page(website, signal) : null;
+  const homes = known ? [known] : await Promise.all(domainGuesses(company).map((d) => page(`https://www.${d}`, signal)));
   // UK site first. The title must carry the name, which rules out parked and unrelated domains.
-  const home = homes.find((h) => h && squash(h.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").includes(wanted));
+  const home = known ?? homes.find((h) => h && squash(h.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").includes(wanted));
   if (!home) return {};
   const origin = new URL(home.url).origin;
   const domain = new URL(home.url).hostname;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { postgresDb } from "../lib/db.ts";
-import type { Lead } from "../lib/types.ts";
+import type { Lead, Venue } from "../lib/types.ts";
 
 // Runs the real Postgres store end to end. Only with TEST_DATABASE_URL set (a Neon branch, not
 // production): `TEST_DATABASE_URL=... npm test`. Everything it writes is deleted at the end.
@@ -73,7 +73,20 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
 
     await db.removeMember("user_1", org);
     assert.equal(await db.memberByHandle(`h_${run}`), null);
+
+    // Venue store (shared by all agencies).
+    const venue = (id: string, lat: number, score: number): Venue => ({
+      id, name: id, nameKey: `key${run}`, sector: "hotel", lat, lon: -0.13, score, signals: [], firstSeen: "", updatedAt: "",
+    });
+    const near = venue(`v_${run}_a`, 51.5137, 40);
+    const far = venue(`v_${run}_b`, 51.75, 90);
+    await db.saveVenues([near, far]);
+    await db.saveVenues([{ ...near, score: 60 }]);
+    assert.deepEqual((await db.venuesByKeys([`key${run}`])).map((v) => v.id).sort(), [near.id, far.id]);
+    assert.deepEqual((await db.venuesNear({ lat: 51.5137, lon: -0.13 }, 3, 10)).filter((v) => v.nameKey === `key${run}`).map((v) => [v.id, v.score]), [[near.id, 60]]);
+    assert.ok((await db.venuePage(`v_${run}_a`, 5)).some((v) => v.id === far.id), "pages run in id order");
   } finally {
+    await db.deleteVenues([`v_${run}_a`, `v_${run}_b`]);
     await db.deleteOrg(org);
     await db.deleteOrg(other);
   }
