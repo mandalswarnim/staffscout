@@ -30,7 +30,7 @@ export default function Privacy() {
       <ul>
         <li><strong>Account details</strong>: name, email, and sign-in method (password or Google/LinkedIn), held by Clerk.</li>
         <li><strong>Billing details</strong>: business name, address, VAT number and payment card, held by Stripe. We never see full card numbers.</li>
-        <li><strong>Your iMessage handle</strong>: stored only as a keyed one-way hash so we can recognise your messages; we do not keep the number or Apple ID itself.</li>
+        <li><strong>Your iMessage handle</strong>: stored only as a keyed one-way hash so we can recognise your messages; we do not keep the number or Apple ID itself. We also keep our messaging provider&rsquo;s reference for your conversation so we can send your morning summary; text &ldquo;morning off&rdquo; to stop it.</li>
         <li><strong>Conversations with StaffScout</strong>: stored with phone numbers and email addresses masked, so your team can see its history.</li>
         <li><strong>Usage counts</strong>: how many searches, drafts and emails your agency uses, for fair-use limits.</li>
       </ul>

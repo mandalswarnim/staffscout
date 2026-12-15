@@ -26,6 +26,11 @@ export interface Db {
   createLinkCode(userId: string, orgId: string): Promise<string>;
   consumeLinkCode(code: string, handleHash: string): Promise<Member | null>;
   memberByHandle(handleHash: string): Promise<Member | null>;
+  /** Linq's chat id for a linked member (opaque, not a phone number); needed to text them first. */
+  setChat(userId: string, orgId: string, chatId: string): Promise<void>;
+  setMorning(userId: string, orgId: string, on: boolean): Promise<void>;
+  /** Linked members with a known chat who want the morning message. */
+  morningMembers(): Promise<(Member & { chatId: string })[]>;
 
   getSearch(orgId: string, userId: string): Promise<Search>;
   saveSearch(orgId: string, userId: string, s: Search): Promise<void>;
@@ -96,7 +101,7 @@ const blankOrg = (id: string, name = ""): Org => ({
 // ---------- In memory ----------
 export function memoryDb(): Db {
   const orgs = new Map<string, Org>();
-  const members = new Map<string, { role: string; handle?: string }>(); // key `${userId}|${orgId}`
+  const members = new Map<string, { role: string; handle?: string; chat?: string; morning?: boolean }>(); // key `${userId}|${orgId}`
   const codes = new Map<string, Member & { expires: number }>();
   const leads = new Map<string, Map<string, Lead>>();
   const searches = new Map<string, Search>();
@@ -157,7 +162,10 @@ export function memoryDb(): Db {
     },
     async unlink(userId, orgId) {
       const m = members.get(key(userId, orgId));
-      if (m) delete m.handle;
+      if (m) {
+        delete m.handle;
+        delete m.chat;
+      }
     },
     async createLinkCode(userId, orgId) {
       const code = newLinkCode();
@@ -170,9 +178,30 @@ export function memoryDb(): Db {
       if (!c || c.expires < Date.now()) return null;
       const m = members.get(key(c.userId, c.orgId));
       if (!m) return null;
-      for (const other of members.values()) if (other.handle === handleHash) delete other.handle;
+      for (const other of members.values()) {
+        if (other.handle === handleHash) {
+          delete other.handle;
+          delete other.chat;
+        }
+      }
       m.handle = handleHash;
       return { userId: c.userId, orgId: c.orgId };
+    },
+    async setChat(userId, orgId, chatId) {
+      const m = members.get(key(userId, orgId));
+      if (m?.handle) m.chat = chatId;
+    },
+    async setMorning(userId, orgId, on) {
+      const m = members.get(key(userId, orgId));
+      if (m) m.morning = on;
+    },
+    async morningMembers() {
+      return [...members]
+        .filter(([, m]) => m.handle && m.chat && m.morning !== false)
+        .map(([k, m]) => {
+          const [userId, orgId] = k.split("|");
+          return { userId, orgId, chatId: m.chat! };
+        });
     },
     async memberByHandle(handleHash) {
       for (const [k, m] of members) {
@@ -344,7 +373,7 @@ export function postgresDb(url: string): Db {
       return !!(await one(sql`select 1 from members where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`));
     },
     async unlink(userId, orgId) {
-      await sql`update members set handle_hash = null where user_id = ${userId} and org_id = ${orgId}`;
+      await sql`update members set handle_hash = null, chat_id = null where user_id = ${userId} and org_id = ${orgId}`;
     },
     async createLinkCode(userId, orgId) {
       const code = newLinkCode();
@@ -358,10 +387,20 @@ export function postgresDb(url: string): Db {
       if (!c) return null;
       // A handle belongs to one member at a time, so linking it again moves it.
       const [, linked] = await sql.transaction([
-        sql`update members set handle_hash = null where handle_hash = ${handleHash}`,
+        sql`update members set handle_hash = null, chat_id = null where handle_hash = ${handleHash}`,
         sql`update members set handle_hash = ${handleHash} where user_id = ${c.user_id} and org_id = ${c.org_id} returning user_id`,
       ]);
       return linked.length ? { userId: c.user_id, orgId: c.org_id } : null;
+    },
+    async setChat(userId, orgId, chatId) {
+      await sql`update members set chat_id = ${chatId} where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`;
+    },
+    async setMorning(userId, orgId, on) {
+      await sql`update members set morning = ${on} where user_id = ${userId} and org_id = ${orgId}`;
+    },
+    async morningMembers() {
+      const rows = await sql`select user_id, org_id, chat_id from members where handle_hash is not null and chat_id is not null and morning`;
+      return rows.map((r) => ({ userId: r.user_id, orgId: r.org_id, chatId: r.chat_id }));
     },
     async memberByHandle(handleHash) {
       const r = await one(sql`select user_id, org_id from members where handle_hash = ${handleHash}`);

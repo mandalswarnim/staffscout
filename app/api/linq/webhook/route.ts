@@ -34,6 +34,7 @@ export async function POST(req: Request) {
   after(async () => {
     if (code) {
       const linked = await store.consumeLinkCode(code, handleHash);
+      if (linked) await store.setChat(linked.userId, linked.orgId, chatId);
       const org = linked && (await store.getOrg(linked.orgId));
       await sendToChat(
         chatId,
@@ -45,6 +46,8 @@ export async function POST(req: Request) {
     }
     const org = await store.getOrg(member!.orgId);
     if (!org) return;
+    // Keep the chat id current, so the morning message reaches the chat they use.
+    await store.setChat(member!.userId, member!.orgId, chatId);
     await typing(chatId, true);
     const reply = access(org).ok ? await handle({ org, userId: member!.userId }, msg.text) : blockedMessage(org);
     await sendToChat(chatId, reply);

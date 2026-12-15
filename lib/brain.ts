@@ -1,4 +1,5 @@
 import type { Contact, Lead, Org } from "./types.ts";
+import { markStatus } from "./followup.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
@@ -14,7 +15,7 @@ export type Ctx = { org: Org; userId: string; demo?: boolean };
 
 const HELP =
   `I'm StaffScout. I find London venues hiring right now and write the outreach for you.\n\n` +
-  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "pipeline" to see your deals`;
+  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "pipeline" to see your deals\n• "morning off" to stop the daily summary`;
 
 const ROLE_LABEL: Record<string, string> = {
   chef: "chefs",
@@ -72,6 +73,15 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     return `Done. I won't email ${block[2]} again from your agency.`;
   }
 
+  const morning = t.match(/^morning\s+(on|off)$/);
+  if (morning) {
+    if (ctx.demo) return "Morning messages work in your own account, not the demo.";
+    await db().setMorning(userId, orgId, morning[1] === "on");
+    return morning[1] === "on"
+      ? "Morning messages on. Each morning I'll text you the best new venues and any follow-ups due."
+      : `Morning messages off. Text "morning on" to start them again.`;
+  }
+
   if (/^(pipeline|deals|status|crm)\b/.test(t)) {
     const all = await db().pipeline(orgId);
     if (!all.length) return `Pipeline is empty. Find leads first, e.g. "hotels hiring housekeeping".`;
@@ -87,7 +97,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     const all = await db().pipeline(orgId);
     const l = all[parseInt(statusCmd[2], 10) - 1];
     if (!l) return `No deal #${statusCmd[2]}. Text "pipeline" to see the list.`;
-    l.status = statusCmd[1] as Lead["status"];
+    markStatus(l, statusCmd[1] as Lead["status"]);
     await db().saveLead(orgId, l);
     return `${l.company} marked as ${l.status}.${l.status === "won" ? " Nice one." : ""}`;
   }
@@ -140,7 +150,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       }
       if (!(await use(orgId, "email"))) return overLimitMessage("email");
       const res = await sendEmail(contact.email, emailFor(lead, org), org);
-      if (res.ok) lead.status = "contacted";
+      if (res.ok) markStatus(lead, "contacted");
       else if (lead.status === "new") lead.status = "drafted";
       await save();
       if (!res.ok) return `Not sent: ${res.error}`;
@@ -169,7 +179,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
   const selected = /^(sent|done|ok sent)\b/.test(t) && s.selected ? await db().getLead(orgId, s.selected) : null;
   if (selected) {
     const l = selected;
-    l.status = "contacted";
+    markStatus(l, "contacted");
     await db().saveLead(orgId, l);
     return `Logged ${l.company} as contacted. I'll keep it in your pipeline. Text "pipeline" anytime.`;
   }

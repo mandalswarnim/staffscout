@@ -36,6 +36,8 @@ export type Lead = {
   people?: Person[]; // who to ask for, with where the name came from
   known?: Contact; // contact details a source already gave; merged into `contact` on lookup
   limitedCompany?: boolean;
+  contactedAt?: string; // ISO: when it was last marked contacted, for follow-up reminders
+  followUps?: number; // reminders sent since then (one at 3 days, one at 7)
 };
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.

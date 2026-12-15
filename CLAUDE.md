@@ -24,6 +24,7 @@ TEST_DATABASE_URL=... npm test   # also runs tests/postgres.test.ts against a re
 - **`lib/stripe.ts`:** Checkout (keeps remaining trial days), customer portal, `syncSubscription`. Stripe is the source of truth; the webhook copies status onto `orgs`.
 - **`lib/limits.ts`:** per-agency fair-use caps via `use(orgId, kind)`. Demo traffic is exempt; it has its own daily cap.
 - **iMessage linking:** members text `LINK ABCD-EFGH` (code from Settings) to the shared Linq number. Unlinked senders get no reply. Handles are stored only as `hashUser()` HMACs.
+- **Morning message** (`lib/morning.ts`, `/api/cron/morning`): new venues plus follow-ups due (`lib/followup.ts`: 3 and 7 days after `markStatus(lead, "contacted")`; always change status through `markStatus`). Sent to the Linq `chat_id` saved on the member (opaque, not a handle), once a day via `firstTime`, only with `access()`. "morning off/on" in the brain.
 - **Webhooks** (`/api/linq/webhook`, `/api/stripe/webhook`, `/api/clerk/webhook`) verify signatures and dedupe with `db().firstTime(id)`; on a failed handler call `db().forget(id)` so the retry runs.
 
 ## Conventions
