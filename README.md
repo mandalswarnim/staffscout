@@ -21,8 +21,13 @@ Bot:  Logged Riverside Grand Hotel as contacted.
 Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`, `more`, `pipeline`, `won 1`, `meeting 2`.
 
 ## How it works
-- **Demand signals:** live job ads from the Adzuna API (last 14 days). Recruiters/agencies are filtered out, and the ads are grouped by venue.
-- **Scoring:** number of open roles, how many departments are short, freshness, and sector fit (hotels/events/security).
+- **Venue store, filled nightly** (`lib/collect.ts`, `lib/sources.ts`, Vercel Cron in `vercel.json`). One source per run, each skipped when its key is missing:
+  - *Hiring:* job ads from Adzuna and Reed (last 14–30 days). Recruiters, job boards and rival staffing or guarding firms are filtered out.
+  - *New venues:* the food hygiene register (FSA, no key): premises awaiting their first inspection, usually just opened or about to. Companies House: hotel, restaurant, pub and event companies from the last 60 days, with their directors as people to ask for.
+  - *Events:* Skiddle listings for the next 30 days, so busy venues show up.
+  - Finds are matched across sources by normalised name and place (postcodes.io, free) and merged into one venue (`lib/venues.ts`). Stale signals are pruned nightly. A Companies House record alone never becomes a lead, because a registered office may be an accountant's address.
+- **Search:** `lib/leads.ts` answers from the venue store (within 2km of a named area), and tops up from a live Adzuna search when it has fewer than 5 venues. The demo uses sample data only.
+- **Scoring:** open roles, how many departments are short, freshness, newly opened, upcoming events, known contact, sector fit; chains score low.
 - **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`lib/llm.ts`), with a template fallback. The agency's name, sender, offer and proof point come from its profile in Settings.
 - **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend as "Sender at Agency" with replies going to the agency's inbox. Until an agency switches on live outreach in Settings, every email goes to its own inbox. Every email names the sender and offers an opt-out; `block someone@venue.com` adds an address to the agency's do-not-email list.
 - **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`. Only handles linked to a member get a reply.
@@ -43,6 +48,7 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`,
 | `POST /api/clerk/webhook` | Clerk (signed) | Agencies and members |
 | `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, profile, iMessage link, checkout, portal |
 | `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo |
+| `GET /api/cron/collect?source=…` | Vercel Cron (`CRON_SECRET`) | Nightly venue collection: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `prune` |
 | `GET /api/health` | Public | Health check |
 
 ## Web

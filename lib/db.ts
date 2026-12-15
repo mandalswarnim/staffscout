@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
-import type { Lead, Org, Profile, Turn } from "./types.ts";
+import type { Lead, Org, Profile, Turn, Venue } from "./types.ts";
+import { km, type Point } from "./geo.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
@@ -42,7 +43,23 @@ export interface Db {
   firstTime(eventId: string): Promise<boolean>;
   /** Undoes firstTime, so a webhook that failed half way is handled again on retry. */
   forget(eventId: string): Promise<void>;
+
+  // The venue store: public business data collected nightly and shared by every agency (not
+  // tenant data, so not scoped by org). An agency's own copy lives in `leads` once they pitch it.
+  venuesByKeys(nameKeys: string[]): Promise<Venue[]>;
+  saveVenues(venues: Venue[]): Promise<void>;
+  /** Venues within `radiusKm` of a point, best score first. Venues with no known place are left out. */
+  venuesNear(p: Point, radiusKm: number, limit: number): Promise<Venue[]>;
+  /** Every venue, `limit` at a time, in id order after `afterId`. */
+  venuePage(afterId: string, limit: number): Promise<Venue[]>;
+  deleteVenues(ids: string[]): Promise<void>;
 }
+
+const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
+  list
+    .filter((v) => v.lat != null && v.lon != null && km(p, { lat: v.lat, lon: v.lon }) <= radiusKm)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
+    .slice(0, limit);
 
 const TRIAL_DAYS = 14;
 const LINK_TTL_MS = 15 * 60_000;
@@ -78,6 +95,7 @@ export function memoryDb(): Db {
   const usage: { orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
   const seen = new Set<string>();
+  const venues = new Map<string, Venue>();
   const key = (a: string, b: string) => `${a}|${b}`;
   const clone = <T>(v: T): T => structuredClone(v);
 
@@ -201,6 +219,23 @@ export function memoryDb(): Db {
     },
     async forget(eventId) {
       seen.delete(eventId);
+    },
+
+    async venuesByKeys(nameKeys) {
+      const want = new Set(nameKeys);
+      return clone([...venues.values()].filter((v) => want.has(v.nameKey)));
+    },
+    async saveVenues(list) {
+      for (const v of list) venues.set(v.id, clone(v));
+    },
+    async venuesNear(p, radiusKm, limit) {
+      return clone(near([...venues.values()], p, radiusKm, limit));
+    },
+    async venuePage(afterId, limit) {
+      return clone([...venues.values()].filter((v) => v.id > afterId).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit));
+    },
+    async deleteVenues(ids) {
+      for (const id of ids) venues.delete(id);
     },
   };
 }
@@ -350,6 +385,38 @@ export function postgresDb(url: string): Db {
     },
     async forget(eventId) {
       await sql`delete from processed_events where id = ${eventId}`;
+    },
+
+    async venuesByKeys(nameKeys) {
+      if (!nameKeys.length) return [];
+      return (await sql`select data from venues where name_key = any(${nameKeys})`).map((r) => r.data);
+    },
+    async saveVenues(list) {
+      // 50 rows per round trip: the nightly collector writes hundreds within one function run.
+      for (let i = 0; i < list.length; i += 50) {
+        await sql.transaction(
+          list.slice(i, i + 50).map(
+            (v) => sql`insert into venues (id, name_key, lat, lon, score, data, updated_at)
+              values (${v.id}, ${v.nameKey}, ${v.lat ?? null}, ${v.lon ?? null}, ${v.score ?? 0}, ${JSON.stringify(v)}, now())
+              on conflict (id) do update set name_key = excluded.name_key, lat = excluded.lat, lon = excluded.lon,
+                score = excluded.score, data = excluded.data, updated_at = now()`,
+          ),
+        );
+      }
+    },
+    async venuesNear(p, radiusKm, limit) {
+      const dLat = radiusKm / 111;
+      const dLon = radiusKm / (111 * Math.cos((p.lat * Math.PI) / 180));
+      const rows = await sql`select data from venues
+        where lat between ${p.lat - dLat} and ${p.lat + dLat} and lon between ${p.lon - dLon} and ${p.lon + dLon}
+        order by score desc, id limit ${limit * 2}`;
+      return near(rows.map((r) => r.data), p, radiusKm, limit);
+    },
+    async venuePage(afterId, limit) {
+      return (await sql`select data from venues where id > ${afterId} order by id limit ${limit}`).map((r) => r.data);
+    },
+    async deleteVenues(ids) {
+      if (ids.length) await sql`delete from venues where id = any(${ids})`;
     },
   };
 }

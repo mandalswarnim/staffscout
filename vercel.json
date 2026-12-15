@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/api/cron/collect?source=adzuna", "schedule": "0 2 * * *" },
+    { "path": "/api/cron/collect?source=reed", "schedule": "15 2 * * *" },
+    { "path": "/api/cron/collect?source=fsa", "schedule": "30 2 * * *" },
+    { "path": "/api/cron/collect?source=companies-house", "schedule": "45 2 * * *" },
+    { "path": "/api/cron/collect?source=skiddle", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/collect?source=prune", "schedule": "30 4 * * *" }
+  ]
+}

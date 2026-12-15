@@ -1,4 +1,5 @@
 import type { JobAd } from "./types.ts";
+import { AREAS } from "./geo.ts";
 
 // Role keywords a hospitality + security staffing agency can fill.
 export const ROLE_ALIASES: Record<string, string[]> = {
@@ -21,17 +22,10 @@ export function normaliseRole(text: string): string | null {
   return null;
 }
 
-function queryFor(role: string): string {
+export function queryFor(role: string): string {
   if (role === "any") return "hospitality";
   return ROLE_ALIASES[role]?.[0] ?? role;
 }
-
-// Adzuna returns nothing for most neighbourhood names, so search around the postcode instead.
-const AREAS: Record<string, string> = {
-  shoreditch: "EC2A", soho: "W1D", mayfair: "W1K", westminster: "SW1", kensington: "W8", camden: "NW1",
-  southwark: "SE1", "canary wharf": "E14", city: "EC2", islington: "N1", "covent garden": "WC2",
-  marylebone: "W1U", paddington: "W2", hackney: "E8", brixton: "SW9", greenwich: "SE10", stratford: "E15",
-};
 
 // Office IT roles that match "security officer" but are not venue staff.
 const NOT_VENUE_SECURITY = /information|cyber|\bit\b|data|cloud|network|chief|analyst|engineer|architect|compliance|consultant/i;
@@ -42,8 +36,9 @@ export function fitsRole(title: string, role: string): boolean {
   return normaliseRole(title) === role;
 }
 
-async function adzuna(what: string, where: string, timeoutMs: number): Promise<JobAd[] | null> {
-  const area = AREAS[where.split(",")[0].toLowerCase()];
+// Adzuna returns nothing for most neighbourhood names, so search around the postcode instead.
+export async function adzuna(what: string, where: string, timeoutMs: number, page = 1): Promise<JobAd[] | null> {
+  const area = AREAS[where.split(",")[0].toLowerCase()]?.outcode;
   const params = new URLSearchParams({
     app_id: process.env.ADZUNA_APP_ID!,
     app_key: process.env.ADZUNA_APP_KEY!,
@@ -56,7 +51,7 @@ async function adzuna(what: string, where: string, timeoutMs: number): Promise<J
     "content-type": "application/json",
   });
   try {
-    const res = await fetch(`https://api.adzuna.com/v1/api/jobs/gb/search/1?${params}`, {
+    const res = await fetch(`https://api.adzuna.com/v1/api/jobs/gb/search/${page}?${params}`, {
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
@@ -73,6 +68,8 @@ async function adzuna(what: string, where: string, timeoutMs: number): Promise<J
       url: r.redirect_url,
       salary: r.salary_min ? `£${Math.round(r.salary_min)}` : undefined,
       description: r.description,
+      lat: typeof r.latitude === "number" ? r.latitude : undefined,
+      lon: typeof r.longitude === "number" ? r.longitude : undefined,
     }));
   } catch (e) {
     console.warn("adzuna failed", (e as Error).message);

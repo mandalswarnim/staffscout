@@ -9,6 +9,7 @@ npm test             # node:test with --experimental-strip-types; no build step,
 npx tsc --noEmit     # type-check (run with tests before every commit)
 npm run build        # production build
 npm run db:migrate   # apply db/schema.sql to DATABASE_URL (idempotent)
+npm run collect -- fsa   # run one nightly source by hand (adzuna|reed|fsa|companies-house|skiddle|prune|all); in-memory without DATABASE_URL
 TEST_DATABASE_URL=... npm test   # also runs tests/postgres.test.ts against a real (non-prod) Neon branch
 ```
 
@@ -17,6 +18,7 @@ TEST_DATABASE_URL=... npm test   # also runs tests/postgres.test.ts against a re
 - **Tenancy:** an agency is a Clerk Organization (`org_...`). The pipeline (`leads`) is shared per org; the last search (`searches`) is per member. Every query is scoped by `org_id`. The landing-page demo is its own org, `demo`, with sample data only.
 - **`lib/brain.ts`:** `handle(ctx, text)` is the whole agent: one text in, one reply out, under 15s. `ctx = { org, userId, demo? }`. Used by the Linq webhook, the dashboard chat (`/api/app/brain`) and the demo (`/api/brain`).
 - **`lib/db.ts`:** the only data access. `db()` returns Postgres (Neon HTTP driver) when `DATABASE_URL` is set, otherwise an in-memory store (dev and tests). Production throws without `DATABASE_URL`. Schema in `db/schema.sql`; add columns there with `if not exists` so migration stays idempotent. Keep `memoryDb` and `postgresDb` behaviour identical; `tests/postgres.test.ts` checks the Postgres side.
+- **Venue store** (`lib/collect.ts`, `lib/sources.ts`, `lib/venues.ts`, `lib/leads.ts`): a nightly Vercel Cron (`/api/cron/collect?source=…`, guarded by `CRON_SECRET`) collects venues from job boards, the food hygiene register, Companies House and Skiddle into `venues`, merged by name and place. This table is public business data shared by all agencies: the one deliberate exception to org scoping. Searches read it first and fall back to a live Adzuna search. Add a source as a pure parser plus a fetcher that returns null without its key; test parsers on fixtures.
 - **`lib/session.ts`:** `session()` gives `{ userId, org, isAdmin }` for signed-in routes and lazily creates the org/member rows (so a lost Clerk webhook never locks anyone out). Return `unauthorized()` when it is null.
 - **`lib/billing.ts`:** `access(org)` is the single rule for who may use the app (active/trialing sub, 14-day trial, 7-day grace after a failed payment). Check it in every entry point that runs the agent.
 - **`lib/stripe.ts`:** Checkout (keeps remaining trial days), customer portal, `syncSubscription`. Stripe is the source of truth; the webhook copies status onto `orgs`.

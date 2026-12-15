@@ -79,6 +79,21 @@ create table if not exists processed_events (
   at timestamptz not null default now()
 );
 
+-- Venue store, filled nightly by /api/cron/collect from job boards, the food hygiene register,
+-- Companies House and event listings. Public business data shared by every agency, so no org_id;
+-- an agency's own copy of a venue lives in leads once they pitch it.
+create table if not exists venues (
+  id text primary key,
+  name_key text not null,                      -- normalised name, to match the same venue across sources
+  lat double precision,
+  lon double precision,
+  score int not null default 0,                -- as of the last save, for ordering
+  data jsonb not null,                         -- the Venue: place, signals, contact, people
+  updated_at timestamptz not null default now()
+);
+create index if not exists venues_name_key on venues (name_key);
+create index if not exists venues_place on venues (lat, lon);
+
 -- The public demo on the landing page. It never expires and only ever sees sample data.
 insert into orgs (id, name, sender_name, pitch, trial_ends_at)
 values ('demo', 'Demo Staffing', 'Sam', 'London hospitality and security staffing', 'infinity')
