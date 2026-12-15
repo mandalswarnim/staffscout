@@ -1,7 +1,7 @@
 import type { Venue } from "./types.ts";
 import { db } from "./db.ts";
 import { districts, geocode, outcodeOf } from "./geo.ts";
-import { placeAreas, SOURCES, type Found, type SourceName } from "./sources.ts";
+import { placeAreas, SOURCES, startBudget, type Found, type SourceName } from "./sources.ts";
 import { match, merge, nameKey, newVenue, prune, scoreVenue } from "./venues.ts";
 
 // The nightly collector (/api/cron/collect). One source per run, so each fits in a function's time limit.
@@ -54,6 +54,7 @@ export async function absorb(found: Found[], outcodes: (string | undefined)[], n
 
 export async function collect(source: SourceName, now = new Date()): Promise<Summary> {
   const start = Date.now();
+  startBudget();
   const found = await SOURCES[source]();
   if (!found) return { source, found: 0, created: 0, updated: 0, skipped: "no API key, or the source did not answer", ms: Date.now() - start };
   const outcodes = await place(found);

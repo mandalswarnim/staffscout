@@ -70,6 +70,7 @@ export function merge(v: Venue, f: Found, outcode: string | undefined, now: Date
     if (!v.people.some((q) => q.name === p.name)) v.people.push(p);
   }
   v.companyNumber ??= f.companyNumber;
+  if (f.companyNumber) v.limitedCompany = true;
   if (v.sector === "other" && f.sector) v.sector = f.sector;
   // A register's capitals lose to a job board's "Cafe Joie".
   if (v.name === v.name.toUpperCase() && f.name !== f.name.toUpperCase()) v.name = f.name;
@@ -178,5 +179,6 @@ export function venueToLead(v: Venue, now = Date.now()): Lead {
     signals: v.signals.slice(-10),
     people: v.people,
     known: v.contact,
+    limitedCompany: v.limitedCompany,
   };
 }

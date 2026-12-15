@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { collect, pruneAll } from "@/lib/collect.ts";
+import { enrichAll } from "@/lib/enrich.ts";
 import { SOURCES, type SourceName } from "@/lib/sources.ts";
 
 // Nightly venue collection, called by Vercel Cron (see vercel.json) with
@@ -20,7 +21,8 @@ export async function GET(req: Request) {
   const source = new URL(req.url).searchParams.get("source") ?? "";
   try {
     if (source === "prune") return Response.json(await pruneAll());
-    if (!(source in SOURCES)) return Response.json({ error: `Unknown source. Use one of: ${Object.keys(SOURCES).join(", ")}, prune` }, { status: 400 });
+    if (source === "enrich") return Response.json(await enrichAll());
+    if (!(source in SOURCES)) return Response.json({ error: `Unknown source. Use one of: ${Object.keys(SOURCES).join(", ")}, enrich, prune` }, { status: 400 });
     const summary = await collect(source as SourceName);
     console.log("collect", JSON.stringify(summary));
     return Response.json(summary);

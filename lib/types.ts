@@ -35,6 +35,7 @@ export type Lead = {
   signals?: Signal[];
   people?: Person[]; // who to ask for, with where the name came from
   known?: Contact; // contact details a source already gave; merged into `contact` on lookup
+  limitedCompany?: boolean;
 };
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
@@ -64,6 +65,8 @@ export type Venue = {
   /** "premises" when a source gave the venue's own address; "office" for a company's registered office. */
   placeFrom?: "premises" | "office" | "area";
   companyNumber?: string;
+  /** Matched to an active company at Companies House. Emailing a sole trader or partnership needs consent (PECR). */
+  limitedCompany?: boolean;
   contact?: Contact;
   people?: Person[];
   signals: Signal[];
@@ -72,7 +75,13 @@ export type Venue = {
   score?: number; // as of the last save, for ordering
 };
 
-export type Contact = { website?: string; email?: string; phone?: string };
+export type Contact = {
+  website?: string;
+  email?: string;
+  phone?: string;
+  instagram?: string;
+  checkedAt?: string; // when the nightly job last researched it; a lookup in chat is then skipped
+};
 
 export type Turn = {
   at: string;

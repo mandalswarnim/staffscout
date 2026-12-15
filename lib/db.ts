@@ -53,6 +53,8 @@ export interface Db {
   /** Every venue, `limit` at a time, in id order after `afterId`. */
   venuePage(afterId: string, limit: number): Promise<Venue[]>;
   deleteVenues(ids: string[]): Promise<void>;
+  /** Best-scored venues whose contact was never researched, or not since `checkedBefore` (ISO). */
+  venuesToEnrich(checkedBefore: string, limit: number): Promise<Venue[]>;
 }
 
 const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
@@ -237,6 +239,14 @@ export function memoryDb(): Db {
     async deleteVenues(ids) {
       for (const id of ids) venues.delete(id);
     },
+    async venuesToEnrich(checkedBefore, limit) {
+      return clone(
+        [...venues.values()]
+          .filter((v) => (v.contact?.checkedAt ?? "") < checkedBefore)
+          .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
+          .slice(0, limit),
+      );
+    },
   };
 }
 
@@ -417,6 +427,11 @@ export function postgresDb(url: string): Db {
     },
     async deleteVenues(ids) {
       if (ids.length) await sql`delete from venues where id = any(${ids})`;
+    },
+    async venuesToEnrich(checkedBefore, limit) {
+      const rows = await sql`select data from venues where coalesce(data->'contact'->>'checkedAt', '') < ${checkedBefore}
+        order by score desc, id limit ${limit}`;
+      return rows.map((r) => r.data);
     },
   };
 }

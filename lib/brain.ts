@@ -42,6 +42,10 @@ function pickIndex(t: string): number | null {
   return m ? parseInt(m[1], 10) - 1 : null;
 }
 
+// UK PECR: limited companies can be emailed about business services; sole traders and partnerships need consent.
+const SOLE_TRADER_NOTE =
+  "\n\nI couldn't confirm this venue is a limited company. If it's a sole trader or partnership, you need their consent before emailing them again.";
+
 const defined = <T extends object>(o: T): Partial<T> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
@@ -54,8 +58,9 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
   const orgId = org.id;
   const s = await db().getSearch(orgId, userId);
   // Contact details a source already gave (phone, website) come first; the website lookup fills the rest.
+  // Venues researched overnight answer straight away.
   const lookup = async (lead: Lead): Promise<Contact> =>
-    ctx.demo ? {} : { ...lead.known, ...defined(await findContact(lead.company, 6000, lead.known?.website)) };
+    ctx.demo ? {} : lead.known?.checkedAt ? lead.known : { ...lead.known, ...defined(await findContact(lead.company, 6000, lead.known?.website)) };
 
   if (!t || /^(start|hi|hello|hey|help|\?)\b/.test(t)) return HELP;
 
@@ -141,7 +146,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       if (!res.ok) return `Not sent: ${res.error}`;
       return !live
         ? `Test mode: sent the ${lead.company} email to your own inbox, not to the venue. Marked as contacted. Switch on live outreach in Settings when you're ready.`
-        : `Sent to ${contact.email}. ${lead.company} marked as contacted.`;
+        : `Sent to ${contact.email}. ${lead.company} marked as contacted.${lead.limitedCompany ? "" : SOLE_TRADER_NOTE}`;
     }
 
     const [d, contact] = await Promise.all([draft(), lead.contact ?? lookup(lead)]);
