@@ -1,7 +1,4 @@
-import { handle } from "@/lib/brain.ts";
-import { db } from "@/lib/db.ts";
-import { access, blockedMessage } from "@/lib/billing.ts";
-import { redact } from "@/lib/privacy.ts";
+import { converse } from "@/lib/converse.ts";
 import { session, unauthorized } from "@/lib/session.ts";
 
 export const dynamic = "force-dynamic";
@@ -14,9 +11,6 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const text = String(body.text ?? "").slice(0, 500);
   const t0 = Date.now();
-  const reply = access(me.org).ok ? await handle({ org: me.org, userId: me.userId }, text) : blockedMessage(me.org);
-  const at = new Date().toISOString();
-  await db().addTurn(me.org.id, { at, user: me.userId, role: "user", text: redact(text) });
-  await db().addTurn(me.org.id, { at, user: me.userId, role: "agent", text: redact(reply) });
+  const reply = await converse(me, text);
   return Response.json({ reply, ms: Date.now() - t0 });
 }

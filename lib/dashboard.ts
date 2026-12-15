@@ -1,0 +1,45 @@
+import { db } from "./db.ts";
+import { access, type Access } from "./billing.ts";
+import { LONDON } from "./geo.ts";
+import { isLead, venueToLead } from "./venues.ts";
+import type { Contact, Lead, Org } from "./types.ts";
+
+// What the dashboard shows a member: today's best venues from the nightly store, their own last
+// search and the agency's pipeline. Contacts and people are included only while the agency has
+// access (trial or paid), and only for signed-in members of that agency.
+
+export type LeadView = Omit<Lead, "known" | "contact"> & { contact?: Contact };
+export type Dash = {
+  access: Access;
+  today: LeadView[];
+  venues: LeadView[];
+  pipeline: LeadView[];
+  draft: { company: string; text: string; by: string } | null;
+};
+
+export async function dashboard(me: { org: Org; userId: string }, now = Date.now()): Promise<Dash> {
+  const a = access(me.org, now);
+  const [s, pipeline, near] = await Promise.all([
+    db().getSearch(me.org.id, me.userId),
+    db().pipeline(me.org.id),
+    db().venuesNear(LONDON, 25, 120),
+  ]);
+  const byId = new Map(pipeline.map((l) => [l.id, l]));
+  const view = ({ known, contact, ...l }: Lead): LeadView => {
+    const merged = { ...known, ...contact };
+    const { checkedAt: _c, ...shown } = merged;
+    return a.ok
+      ? { ...l, status: byId.get(l.id)?.status ?? l.status, contact: Object.keys(shown).length ? shown : undefined }
+      : { ...l, status: byId.get(l.id)?.status ?? l.status, people: undefined };
+  };
+  const today = near.filter(isLead).map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
+  const selected = s.selected ? byId.get(s.selected) : undefined;
+  const latest = selected?.draft ? selected : [...pipeline].reverse().find((l) => l.draft);
+  return {
+    access: a,
+    today: today.map(view),
+    venues: s.leads.map(view),
+    pipeline: pipeline.map(view),
+    draft: latest ? { company: latest.company, text: latest.draft!, by: latest.draftedBy ?? "" } : null,
+  };
+}

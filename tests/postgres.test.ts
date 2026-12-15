@@ -85,6 +85,8 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.deepEqual((await db.venuesByKeys([`key${run}`])).map((v) => v.id).sort(), [near.id, far.id]);
     assert.deepEqual((await db.venuesNear({ lat: 51.5137, lon: -0.13 }, 3, 10)).filter((v) => v.nameKey === `key${run}`).map((v) => [v.id, v.score]), [[near.id, 60]]);
     assert.ok((await db.venuePage(`v_${run}_a`, 5)).some((v) => v.id === far.id), "pages run in id order");
+    assert.equal((await db.getVenue(near.id))?.score, 60);
+    assert.equal(await db.getVenue(`v_${run}_none`), null);
     await db.optOut("person", `Test Person ${run}`);
     assert.ok((await db.optOuts("person")).has(`test person ${run}`));
   } finally {

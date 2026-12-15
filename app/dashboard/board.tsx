@@ -1,27 +1,53 @@
 "use client";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Mirror from "../mirror.tsx";
-import Venues from "./venues.tsx";
+import Leads from "./leads.tsx";
 import Pipeline from "./pipeline.tsx";
 import DraftCard from "./draft.tsx";
-import type { DashData } from "./types.ts";
+import LeadCard from "./lead-card.tsx";
+import { LeadMap } from "./map.tsx";
+import { km } from "@/lib/geo.ts";
+import type { Pt } from "@/lib/tiles.ts";
+import type { DashData, VenueRow, Verb } from "./types.ts";
 
-export const SECTORS = [
-  ["all", "All"],
-  ["hotel", "Hotels"],
-  ["restaurant", "Restaurants"],
-  ["events", "Events"],
-  ["security", "Security"],
+const TABS = [
+  ["leads", "Leads"],
+  ["map", "Map"],
+  ["pipeline", "Pipeline"],
+  ["chat", "Chat"],
 ] as const;
+type Tab = (typeof TABS)[number][0];
+
+/** Wide screens show the conversation beside the board; phones get it as a tab. */
+function useWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 68rem)");
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
 
 export default function Board() {
+  const wide = useWide();
   const [data, setData] = useState<DashData | null>(null);
   const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<{ id: string; verb: Verb } | null>(null);
+  const [reply, setReply] = useState<string | null>(null);
+  const [me, setMe] = useState<Pt | null>(null);
+  const [locating, setLocating] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
   const params = useSearchParams();
   const router = useRouter();
   const path = usePathname();
+  const asked = (TABS.find(([t]) => t === params.get("tab"))?.[0] ?? "leads") as Tab;
+  const tab: Tab = wide && asked === "chat" ? "leads" : asked;
   const sector = params.get("sector") ?? "all";
+  const list = params.get("list") === "search" ? "search" : "today";
 
   const load = useCallback(
     () =>
@@ -33,59 +59,118 @@ export default function Board() {
   );
   useEffect(() => {
     load();
-    const id = setInterval(load, 4000);
+    const id = setInterval(load, 8000);
     return () => clearInterval(id);
   }, [load]);
 
-  const setSector = (s: string) => router.replace(s === "all" ? path : `${path}?sector=${s}`, { scroll: false });
+  const setParam = (k: string, v: string, fallback: string) => {
+    const next = new URLSearchParams(params);
+    if (v === fallback) next.delete(k);
+    else next.set(k, v);
+    router.replace(next.size ? `${path}?${next}` : path, { scroll: false });
+  };
 
-  const venues = data?.venues ?? [];
+  const source = list === "search" ? data?.venues ?? [] : data?.today ?? [];
+  const rows = sector === "all" ? source : source.filter((v) => v.sector === sector);
+  const distance = (l: VenueRow) => (me && l.lat != null && l.lon != null ? km(me, { lat: l.lat, lon: l.lon }) : undefined);
+  const markers = useMemo(
+    () => rows.filter((l) => l.lat != null && l.lon != null).map((l) => ({ id: l.id, lat: l.lat!, lon: l.lon!, label: l.company, score: l.score, selected: l.id === picked })),
+    [rows, picked],
+  );
+  const pickedLead = rows.find((l) => l.id === picked);
+
+  async function onAct(id: string, verb: Verb) {
+    setBusy({ id, verb });
+    try {
+      const r = await fetch("/api/app/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, verb }) });
+      const j = await r.json().catch(() => ({}));
+      setReply(j.reply ?? "That did not go through. Try again in a moment.");
+    } catch {
+      setReply("That did not go through. Try again in a moment.");
+    }
+    setBusy(null);
+    load();
+  }
+  async function onStage(id: string, status: VenueRow["status"]) {
+    setData((d) => d && { ...d, pipeline: d.pipeline.map((l) => (l.id === id ? { ...l, status } : l)) });
+    await fetch("/api/app/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, status }) }).catch(() => {});
+    load();
+  }
+  function locate() {
+    if (!navigator.geolocation) return setLocating("Your browser can't share your location.");
+    setLocating("Finding you…");
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setMe({ lat: p.coords.latitude, lon: p.coords.longitude }); setLocating(""); },
+      () => setLocating("Location is off. Allow it in your browser to see distances."),
+      { maximumAge: 300_000, timeout: 10_000 },
+    );
+  }
+
   const pipeline = data?.pipeline ?? [];
-  const openRoles = venues.reduce((n, v) => n + v.adCount, 0);
-  const won = pipeline.filter((l) => l.status === "won").length;
-  const shown = sector === "all" ? venues : venues.filter((v) => v.sector === sector);
+  const withContact = (data?.today ?? []).filter((l) => l.contact?.email || l.contact?.phone || l.people?.length).length;
 
   return (
-    <>
+    <div className="dash">
       <div className="head">
         <div>
           <h1>Today</h1>
-          <p>London venues hiring now, ranked by how badly they need staff.</p>
+          <p>London venues that need staff now, best first.</p>
         </div>
+        <button type="button" className="btn btn--card" onClick={locate}>{me ? "Update my location" : "Near me"}</button>
       </div>
+      {locating && <p className="note" role="status">{locating}</p>}
 
       <dl className="stats">
-        <div><dt>Venues found</dt><dd className="fig">{data ? venues.length : "–"}</dd></div>
-        <div><dt>Open roles</dt><dd className="fig">{data ? openRoles : "–"}</dd></div>
+        <div><dt>Best today</dt><dd className="fig">{data ? data.today.length : "–"}</dd></div>
+        <div><dt>With a contact</dt><dd className="fig">{data ? withContact : "–"}</dd></div>
         <div><dt>In pipeline</dt><dd className="fig">{data ? pipeline.length : "–"}</dd></div>
-        <div><dt>Won</dt><dd className="fig">{data ? won : "–"}</dd></div>
+        <div><dt>Won</dt><dd className="fig">{data ? pipeline.filter((l) => l.status === "won").length : "–"}</dd></div>
       </dl>
+
+      <nav className="tabs" aria-label="Dashboard">
+        {TABS.map(([t, label]) => (
+          <button key={t} type="button" className={`tabs__tab tabs__tab--${t}`} aria-current={tab === t ? "page" : undefined} onClick={() => setParam("tab", t, "leads")}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {reply && (
+        <div className="reply" role="status">
+          <p>{reply}</p>
+          <button type="button" className="btn btn--card" onClick={() => setReply(null)}>Close</button>
+        </div>
+      )}
 
       <div className="board">
         <div className="board__main">
-          <section aria-labelledby="venues-h">
-            <div className="section-head">
-              <h2 id="venues-h">Venues</h2>
-              <fieldset className="seg">
-                <legend>Sector</legend>
-                {SECTORS.map(([v, label]) => (
-                  <Fragment key={v}>
-                    <input type="radio" name="sector" id={`sector-${v}`} value={v} checked={sector === v} onChange={() => setSector(v)} />
-                    <label htmlFor={`sector-${v}`}>{label}</label>
-                  </Fragment>
-                ))}
-              </fieldset>
-            </div>
-            <Venues data={data} failed={failed} rows={shown} filtered={sector !== "all"} onRetry={load} />
-          </section>
-
-          <section aria-labelledby="pipe-h">
-            <div className="section-head"><h2 id="pipe-h">Pipeline</h2></div>
-            <Pipeline data={data} failed={failed} onRetry={load} />
-          </section>
+          {tab === "leads" && (
+            <Leads
+              data={data} failed={failed} rows={rows} list={list} sector={sector} distance={distance} busy={busy} onRetry={load}
+              setList={(l) => setParam("list", l, "today")} setSector={(s) => setParam("sector", s, "all")} onAct={onAct}
+            />
+          )}
+          {tab === "map" && (
+            <section aria-label="Map">
+              <LeadMap markers={markers} me={me} onPick={setPicked} />
+              {pickedLead ? (
+                <LeadCard lead={pickedLead} distance={distance(pickedLead)} busy={busy?.id === pickedLead.id ? busy.verb : null} onAct={(v) => onAct(pickedLead.id, v)} />
+              ) : (
+                <p className="note">{markers.length ? "Tap a pin to see the venue." : "No venues with a known place in this list yet."}</p>
+              )}
+            </section>
+          )}
+          {tab === "pipeline" && <Pipeline data={data} failed={failed} onRetry={load} onStage={onStage} />}
+          {tab === "chat" && (
+            <section aria-label="Chat" className="chat-tab">
+              <Mirror onSent={load} turnsUrl="/api/app/turns" brainUrl="/api/app/brain" />
+              <h2 className="chat-tab__h">Latest draft</h2>
+              <DraftCard data={data} failed={failed} />
+            </section>
+          )}
         </div>
 
-        <aside className="board__aside">
+        {wide && <aside className="board__aside">
           <section aria-labelledby="conv-h">
             <div className="section-head"><h2 id="conv-h">Conversation</h2></div>
             <Mirror onSent={load} turnsUrl="/api/app/turns" brainUrl="/api/app/brain" />
@@ -94,8 +179,8 @@ export default function Board() {
             <div className="section-head"><h2 id="draft-h">Latest draft</h2></div>
             <DraftCard data={data} failed={failed} />
           </section>
-        </aside>
+        </aside>}
       </div>
-    </>
+    </div>
   );
 }

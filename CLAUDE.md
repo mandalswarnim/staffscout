@@ -29,8 +29,9 @@ TEST_DATABASE_URL=... npm test   # also runs tests/postgres.test.ts against a re
 ## Conventions
 - Import local files with the `.ts`/`.tsx` extension (`./db.ts`, `@/lib/db.ts`); the test runner needs it.
 - Agency-specific text (name, sender, pitch, proof, reply-to) comes from the org profile, never env vars.
-- Privacy: a privacy objection is `npm run optout -- venue "Name"` (or `person "Full Name"`); the collector and nightly research must keep honouring `optouts`, and `app/privacy/page.tsx` must match what the venue store collects. Never store or log raw phone numbers or iMessage handles; `redact()` text before storing turns; venue contact details stay out of `/api/dashboard`.
+- Privacy: a privacy objection is `npm run optout -- venue "Name"` (or `person "Full Name"`); the collector and nightly research must keep honouring `optouts`, and `app/privacy/page.tsx` must match what the venue store collects. Never store or log raw phone numbers or iMessage handles; `redact()` text before storing turns; `/api/dashboard` (built in `lib/dashboard.ts`) shows venue contacts and people only to signed-in members whose agency passes `access()`.
 - Outreach: test mode (email to the agency's own inbox) unless the org switched live outreach on. Keep the opt-out line in `emailFor` and the suppression check before live sends (UK PECR).
+- Dashboard: phone first (`app/dashboard/`): Leads, Map, Pipeline and Chat tabs (a bottom bar on phones), lead cards with one-tap buttons that call `/api/app/act` (`lib/act.ts`, which runs the same agent command as a text), and a lead page at `/dashboard/lead/[id]`. Maps are SVG over map tiles (`lib/tiles.ts`), no map library.
 - Styles: Hallmark Coral theme in `app/tokens.css`, `app/base.css`, `app/globals.css`. No inline styles; reuse existing classes and tokens. A visual redesign is planned separately, so keep UI changes functional and minimal unless asked.
 - UI and reply copy: plain, short, British English, no jargon.
 - Tests go in `tests/*.test.ts`; use `tests/helpers.ts` `ctx()` to get a member of an in-memory agency. Add a test for any change to access, billing, tenancy or outreach rules.

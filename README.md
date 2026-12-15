@@ -43,13 +43,16 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`,
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
 - **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day.
 
+## Dashboard
+Phone first. **Leads** (best venues today from the store, or your last search) as cards: score, why now, who to ask for, contact details, a small map, and one-tap **Call**, **Email** and **Pitch**. **Map** shows the same list as pins (drag, zoom, "Near me" for distances). **Pipeline** columns with a stage picker on each card (they swipe sideways on a phone). **Chat** is a tab on a phone and a sidebar on a computer. Each venue has its own page with every signal, contact, person and a map. Buttons run the same agent commands as texts (`/api/app/act`), so limits, test mode and opt-outs apply. Contacts show only while the agency has access. Maps use OpenStreetMap tiles; set `NEXT_PUBLIC_MAP_TILES` to a paid provider when traffic grows.
+
 ## Endpoints
 | Route | Who | What |
 |---|---|---|
 | `POST /api/linq/webhook` | Linq (signed) | iMessage in, reply out |
 | `POST /api/stripe/webhook` | Stripe (signed) | Subscription status |
 | `POST /api/clerk/webhook` | Clerk (signed) | Agencies and members |
-| `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, profile, iMessage link, checkout, portal |
+| `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, dashboard buttons (`/api/app/act`), profile, iMessage link, checkout, portal |
 | `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo |
 | `GET /api/cron/collect?source=…` | Vercel Cron (`CRON_SECRET`) | Nightly venue collection: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `enrich`, `prune` |
 | `GET /api/health` | Public | Health check |

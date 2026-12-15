@@ -47,6 +47,7 @@ export interface Db {
   // The venue store: public business data collected nightly and shared by every agency (not
   // tenant data, so not scoped by org). An agency's own copy lives in `leads` once they pitch it.
   venuesByKeys(nameKeys: string[]): Promise<Venue[]>;
+  getVenue(id: string): Promise<Venue | null>;
   saveVenues(venues: Venue[]): Promise<void>;
   /** Venues within `radiusKm` of a point, best score first. Venues with no known place are left out. */
   venuesNear(p: Point, radiusKm: number, limit: number): Promise<Venue[]>;
@@ -234,6 +235,9 @@ export function memoryDb(): Db {
       const want = new Set(nameKeys);
       return clone([...venues.values()].filter((v) => want.has(v.nameKey)));
     },
+    async getVenue(id) {
+      return venues.has(id) ? clone(venues.get(id)!) : null;
+    },
     async saveVenues(list) {
       for (const v of list) venues.set(v.id, clone(v));
     },
@@ -413,6 +417,9 @@ export function postgresDb(url: string): Db {
     async venuesByKeys(nameKeys) {
       if (!nameKeys.length) return [];
       return (await sql`select data from venues where name_key = any(${nameKeys})`).map((r) => r.data);
+    },
+    async getVenue(id) {
+      return (await one(sql`select data from venues where id = ${id}`))?.data ?? null;
     },
     async saveVenues(list) {
       // 50 rows per round trip: the nightly collector writes hundreds within one function run.
