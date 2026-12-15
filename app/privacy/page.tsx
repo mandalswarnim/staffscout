@@ -11,7 +11,12 @@ const PROCESSORS: [string, string, string][] = [
   ["Linq", "iMessage delivery", "USA"],
   ["Resend", "Email delivery", "USA"],
   ["Nebius", "AI drafting of outreach messages", "EU"],
-  ["Adzuna", "Public job ads (no personal data is sent to them)", "UK"],
+  ["Adzuna and Reed", "Public job ads (we send only search words)", "UK"],
+  ["Companies House", "Public company register (we send only venue names)", "UK"],
+  ["Food Standards Agency", "Public food hygiene register (we send only map areas)", "UK"],
+  ["Skiddle", "Public event listings (we send only map areas)", "UK"],
+  ["postcodes.io", "Postcode and map lookups (we send only postcodes and places)", "UK"],
+  ["Brave Search", "Finding a venue's own website (we send only venue names)", "USA"],
 ];
 
 export default function Privacy() {
@@ -31,8 +36,18 @@ export default function Privacy() {
       </ul>
       <p>We use this to provide the service, take payment, keep it secure and support you. The legal bases are performing our contract with your agency and our legitimate interest in running and protecting the service. We keep account data while your agency is a customer and delete it within 30 days of closure, except invoices and payment records, which we keep for 6 years as UK tax law requires.</p>
 
-      <h2>Venue contacts</h2>
-      <p>StaffScout looks up business contact details that venues publish on their own websites, such as a general or HR email address and phone number, and stores them in your agency&rsquo;s pipeline. For this data your agency is the controller and we are its processor. Agencies use it for business-to-business outreach under their legitimate interests, and every email names the agency and offers an opt-out. If you are a venue and want to stop hearing from an agency, reply &ldquo;unsubscribe&rdquo; to its email or contact us and we will pass it on.</p>
+      <h2>Venues and the people who run them</h2>
+      <p>To help agencies find hospitality and security venues that need staff, StaffScout keeps a directory of London venues. We are the controller of this directory. It holds:</p>
+      <ul>
+        <li><strong>Business details</strong>: the venue&rsquo;s name, address, location on a map, website, phone number, Instagram page and a business email address published on its own website (such as info@ or jobs@). We only keep email addresses on the venue&rsquo;s own web address, never personal addresses such as Gmail.</li>
+        <li><strong>Names and job titles</strong> of people who run venues: company directors listed at Companies House, and managers named on the venue&rsquo;s own website (for example a General Manager or Head Chef).</li>
+        <li><strong>Why the venue may need staff</strong>: its job adverts, that it has newly registered or opened, or that it has events coming up.</li>
+      </ul>
+      <p>We collect this only from public sources: the Food Standards Agency&rsquo;s food hygiene register, the Companies House register, job adverts on Adzuna and Reed, event listings on Skiddle, the venue&rsquo;s own website, and web search results that lead to it. We do not collect home addresses, dates of birth, personal phone numbers or personal email addresses.</p>
+      <p>Our legal basis is legitimate interests: helping staffing agencies offer their services to businesses that are hiring. We have weighed this against the privacy of the people concerned. The data is limited to business contact details that venues or public registers already publish, it is used only for business-to-business contact, and anyone can object at any time. Because we collect it from public sources rather than from each person, we publish this notice instead of contacting everyone individually.</p>
+      <p>We keep a venue only while it shows a recent reason to need staff: job adverts drop off after 30 days, new openings after 120 days and events once they have happened. Contact details are checked again every 30 days. A venue with nothing recent is deleted.</p>
+      <p>When an agency researches, pitches or emails a venue, a copy goes into that agency&rsquo;s own pipeline. For that copy the agency is the controller and we are its processor. Agencies must follow UK direct marketing rules: every email names the agency and offers an opt-out, and limited companies can be emailed about business services, but sole traders and partnerships need to have agreed first.</p>
+      <p><strong>To be removed:</strong> if you run a venue, or your name appears in StaffScout, contact us ({contact()}) with the venue or your name. We will delete it from the directory and make sure it is not collected again, and ask any agency that holds a copy to delete it. To stop emails from one agency, reply &ldquo;unsubscribe&rdquo; to its email.</p>
 
       <h2>The public demo</h2>
       <p>The demo on our home page uses sample venues only. What you type is stored with numbers and emails masked and shown to other visitors in the demo conversation, so please don&rsquo;t enter personal information. We use your IP address briefly to limit abuse and do not store it.</p>
@@ -41,7 +56,7 @@ export default function Privacy() {
       <p>We use only the cookies needed to keep you signed in (set by Clerk) and to take payment (set by Stripe on its checkout pages). We do not use advertising or analytics cookies.</p>
 
       <h2>Who we share data with</h2>
-      <p>We use these sub-processors, each under a contract that protects your data. Where data leaves the UK it is covered by UK adequacy regulations or the International Data Transfer Addendum.</p>
+      <p>We use these providers. Those that hold your data (hosting, database, sign-in, payments, messaging, email and AI drafting) work under contracts that protect it. The public data sources receive only search words, venue names, postcodes or map areas, never information about you or your agency. Where data leaves the UK it is covered by UK adequacy regulations or the International Data Transfer Addendum.</p>
       <table className="table">
         <thead><tr><th scope="col">Provider</th><th scope="col">Purpose</th><th scope="col">Location</th></tr></thead>
         <tbody>{PROCESSORS.map(([n, p, l]) => <tr key={n}><td>{n}</td><td>{p}</td><td>{l}</td></tr>)}</tbody>

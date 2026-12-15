@@ -85,8 +85,12 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.deepEqual((await db.venuesByKeys([`key${run}`])).map((v) => v.id).sort(), [near.id, far.id]);
     assert.deepEqual((await db.venuesNear({ lat: 51.5137, lon: -0.13 }, 3, 10)).filter((v) => v.nameKey === `key${run}`).map((v) => [v.id, v.score]), [[near.id, 60]]);
     assert.ok((await db.venuePage(`v_${run}_a`, 5)).some((v) => v.id === far.id), "pages run in id order");
+    await db.optOut("person", `Test Person ${run}`);
+    assert.ok((await db.optOuts("person")).has(`test person ${run}`));
   } finally {
     await db.deleteVenues([`v_${run}_a`, `v_${run}_b`]);
+    // Opt-outs are kept forever in production; remove only this test's row.
+    await (await import("@neondatabase/serverless")).neon(url!)`delete from optouts where value = ${`test person ${run}`}`;
     await db.deleteOrg(org);
     await db.deleteOrg(other);
   }

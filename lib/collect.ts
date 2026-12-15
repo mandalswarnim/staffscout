@@ -26,6 +26,14 @@ async function place(found: Found[]): Promise<(string | undefined)[]> {
 
 /** Merges finds into the store: the same venue from any source, any night, becomes one record. */
 export async function absorb(found: Found[], outcodes: (string | undefined)[], now = new Date()): Promise<{ created: number; updated: number }> {
+  // Venues and people who objected are never collected again.
+  const [noVenues, noPeople] = await Promise.all([db().optOuts("venue"), db().optOuts("person")]);
+  const kept = found
+    .map((f, i) => ({ f, outcode: outcodes[i] }))
+    .filter(({ f }) => !noVenues.has(nameKey(f.name)))
+    .map(({ f, outcode }) => ({ f: f.people ? { ...f, people: f.people.filter((p) => !noPeople.has(p.name.toLowerCase())) } : f, outcode }));
+  found = kept.map((k) => k.f);
+  outcodes = kept.map((k) => k.outcode);
   const keys = [...new Set(found.map((f) => nameKey(f.name)).filter((k) => k.length >= 3))];
   const stored = await db().venuesByKeys(keys);
   const byKey = new Map<string, Venue[]>();

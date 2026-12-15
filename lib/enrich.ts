@@ -11,9 +11,15 @@ import type { Summary } from "./collect.ts";
 const RECHECK_DAYS = 30;
 
 /** Adds what research found to a venue. Website managers come before Companies House directors. */
-export function applyResearch(v: Venue, r: Awaited<ReturnType<typeof research>>, company: Awaited<ReturnType<typeof companyByName>>, now: Date): Venue {
+export function applyResearch(
+  v: Venue,
+  r: Awaited<ReturnType<typeof research>>,
+  company: Awaited<ReturnType<typeof companyByName>>,
+  now: Date,
+  noPeople = new Set<string>(),
+): Venue {
   v.contact = { ...v.contact, ...r.contact, checkedAt: now.toISOString() };
-  const people = [...r.people, ...(v.people ?? []), ...(company?.people ?? [])];
+  const people = [...r.people, ...(v.people ?? []), ...(company?.people ?? [])].filter((p) => !noPeople.has(p.name.toLowerCase()));
   v.people = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i).slice(0, 4);
   if (company) {
     v.companyNumber ??= company.number;
@@ -27,7 +33,8 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
   const start = Date.now();
   startBudget(budgetMs + 8000);
   const before = new Date(now.getTime() - RECHECK_DAYS * 864e5).toISOString();
-  const venues = (await db().venuesToEnrich(before, limit * 2)).filter(isLead).slice(0, limit);
+  const [candidates, noVenues, noPeople] = await Promise.all([db().venuesToEnrich(before, limit * 2), db().optOuts("venue"), db().optOuts("person")]);
+  const venues = candidates.filter((v) => isLead(v) && !noVenues.has(v.nameKey)).slice(0, limit);
   const done: Venue[] = [];
   await pool(venues, 6, async (v) => {
     if (Date.now() - start > budgetMs) return; // leave the rest for the next run
@@ -35,7 +42,7 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
       research(v.name, { timeoutMs: 8000, website: v.contact?.website, deep: true, near: v.postcode ?? "London" }),
       v.companyNumber ? Promise.resolve(null) : companyByName(v.name),
     ]);
-    done.push(applyResearch(v, r, company, now));
+    done.push(applyResearch(v, r, company, now, noPeople));
   });
   await db().saveVenues(done);
   const found = done.filter((v) => v.contact?.email || v.contact?.phone).length;
