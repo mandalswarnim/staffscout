@@ -10,3 +10,6 @@ next-env.d.ts
 docs/stripe.txt
 *.key
 *-secret*.txt
+
+# Claude Code project instructions (kept local)
+/CLAUDE.md
