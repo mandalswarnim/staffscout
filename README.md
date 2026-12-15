@@ -43,6 +43,9 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`,
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
 - **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day.
 
+## Morning message and follow-ups
+Every morning (`/api/cron/morning`, 07:00 UTC) each linked member gets one iMessage: up to 5 venues that are new since yesterday (first seen, or a fresh job ad) and not already in the pipeline, plus follow-ups due on leads they contacted: one nudge at 3 days and one at 7, stopping once the lead moves on. The list becomes their "pitch 1" list. Members text "morning off" / "morning on". It goes only to agencies with access, at most once a day (a failed send is retried by the next run). The member's Linq chat id (an opaque id, not a phone number) is saved when they link or text.
+
 ## Dashboard
 Phone first. **Leads** (best venues today from the store, or your last search) as cards: score, why now, who to ask for, contact details, a small map, and one-tap **Call**, **Email** and **Pitch**. **Map** shows the same list as pins (drag, zoom, "Near me" for distances). **Pipeline** columns with a stage picker on each card (they swipe sideways on a phone). **Chat** is a tab on a phone and a sidebar on a computer. Each venue has its own page with every signal, contact, person and a map. Buttons run the same agent commands as texts (`/api/app/act`), so limits, test mode and opt-outs apply. Contacts show only while the agency has access. Maps use OpenStreetMap tiles; set `NEXT_PUBLIC_MAP_TILES` to a paid provider when traffic grows.
 
@@ -54,6 +57,7 @@ Phone first. **Leads** (best venues today from the store, or your last search) a
 | `POST /api/clerk/webhook` | Clerk (signed) | Agencies and members |
 | `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, dashboard buttons (`/api/app/act`), profile, iMessage link, checkout, portal |
 | `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo |
+| `GET /api/cron/morning` | Vercel Cron (`CRON_SECRET`) | The morning iMessage and follow-ups |
 | `GET /api/cron/collect?source=…` | Vercel Cron (`CRON_SECRET`) | Nightly venue collection: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `enrich`, `prune` |
 | `GET /api/health` | Public | Health check |
 

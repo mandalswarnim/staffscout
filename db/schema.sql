@@ -25,6 +25,9 @@ create table if not exists members (
   handle_hash text unique,                     -- HMAC of the iMessage handle; the handle itself is never stored
   primary key (user_id, org_id)
 );
+-- Linq's id for the member's chat (opaque, not a phone number), so the morning message can be sent.
+alter table members add column if not exists chat_id text;
+alter table members add column if not exists morning boolean not null default true;
 
 create table if not exists link_codes (
   code text primary key,

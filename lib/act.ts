@@ -3,6 +3,7 @@ import { converse } from "./converse.ts";
 import { access, blockedMessage } from "./billing.ts";
 import { venueToLead } from "./venues.ts";
 import type { Lead, Org } from "./types.ts";
+import { markStatus } from "./followup.ts";
 
 // Buttons on the dashboard. "Pitch", "Email" and "Call" run the same agent command as a text, so every
 // rule (fair use, test mode, opt-outs, PECR note) applies, and the result shows in the conversation.
@@ -41,6 +42,6 @@ export async function setStage(me: Me, id: string, status: Lead["status"]): Prom
   if (!access(me.org).ok || !STAGES.includes(status)) return false;
   const lead = await db().getLead(me.org.id, id);
   if (!lead) return false;
-  await db().saveLead(me.org.id, { ...lead, status });
+  await db().saveLead(me.org.id, markStatus({ ...lead }, status));
   return true;
 }

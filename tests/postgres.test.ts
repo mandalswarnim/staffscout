@@ -42,6 +42,11 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.consumeLinkCode(code, `h_${run}`), null, "a code works once");
     assert.equal(await db.isLinked("user_1", org), true);
     assert.deepEqual(await db.memberByHandle(`h_${run}`), { userId: "user_1", orgId: org });
+    await db.setChat("user_1", org, `chat_${run}`);
+    assert.ok((await db.morningMembers()).some((m) => m.chatId === `chat_${run}` && m.orgId === org));
+    await db.setMorning("user_1", org, false);
+    assert.equal((await db.morningMembers()).some((m) => m.chatId === `chat_${run}`), false, "morning off");
+    await db.setMorning("user_1", org, true);
 
     await db.saveSearch(org, "user_1", { leads: [lead("a"), lead("b")], selected: "a" });
     assert.deepEqual((await db.getSearch(org, "user_1")).leads.map((l) => l.id), ["a", "b"]);
