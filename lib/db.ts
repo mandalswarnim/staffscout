@@ -509,5 +509,7 @@ export function db(): Db {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_MEMORY_DB !== "true") {
     throw new Error("DATABASE_URL is not set. StaffScout needs Postgres in production.");
   }
-  return (instance = memoryDb());
+  // Next.js dev loads each route on its own, so keep one in-memory store for the whole process.
+  const g = globalThis as { __staffscoutMemoryDb?: Db };
+  return (instance = g.__staffscoutMemoryDb ??= memoryDb());
 }
