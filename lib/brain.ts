@@ -5,7 +5,8 @@ import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
-import { bounced } from "./bounce.ts";
+import { bounced, retire } from "./bounce.ts";
+import { verifyBeforeSend } from "./hunter.ts";
 import { db } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
 
@@ -157,6 +158,28 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
         if (lead.known) lead.known = rest;
         await save();
         return `Not sent: ${dead} bounced before, so it doesn't exist any more. I'll look for a better address tonight. Try "call ${n}" meanwhile.`;
+      }
+      // Live only: Hunter checks the address first (free plan, cached 90 days, shared via the venue).
+      // A clear "invalid" stops it; catch-all, unknown or no answer still sends.
+      if (live && contact.email) {
+        const venue = lead.venueId ? await db().getVenue(lead.venueId) : null;
+        const check = await verifyBeforeSend(contact.email, [contact.verified, lead.known?.verified, venue?.contact?.verified]);
+        if (check === "invalid") {
+          const dead = contact.email;
+          await retire(dead, orgId);
+          const { email: _gone, verified: _check, ...rest } = lead.known ?? {};
+          lead.contact = undefined;
+          if (lead.known) lead.known = rest;
+          await save();
+          return `Not sent: ${dead} doesn't exist (Hunter's email check), so I've retired it. I'll look for a better address tonight. Try "call ${n}" meanwhile.`;
+        }
+        if (check) {
+          contact.verified = check;
+          if (venue?.contact?.email?.toLowerCase() === check.email && venue.contact.verified?.at !== check.at) {
+            venue.contact.verified = check;
+            await db().saveVenues([venue]);
+          }
+        }
       }
       if (!(await use(orgId, "email"))) return overLimitMessage("email");
       const res = await sendEmail(contact.email, emailFor(lead, org), org);

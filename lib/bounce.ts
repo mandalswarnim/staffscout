@@ -45,12 +45,21 @@ export async function handleResendEvent(event: ResendEvent): Promise<BounceResul
   // "Transient" is a soft bounce: try again another day. Permanent or unknown: the address is dead.
   if (/transient/i.test(event.data?.bounce?.type ?? "")) return none;
   let venues = 0;
-  for (const e of emails) {
-    await store.optOut("email", e);
-    if (org) await store.suppress(org, e);
-    venues += await store.dropEmail(e);
-  }
+  for (const e of emails) venues += await retire(e, org);
   return { action: "bounced", emails, venues };
+}
+
+/**
+ * An address that doesn't exist (a hard bounce, or Hunter's check said invalid): never collected or
+ * emailed again by any agency, taken off every venue that has it (they are researched again the
+ * next night), and added to the sending agency's do-not-email list. Returns the venues changed.
+ */
+export async function retire(email: string, org?: string): Promise<number> {
+  const store = db();
+  const e = email.trim().toLowerCase();
+  await store.optOut("email", e);
+  if (org) await store.suppress(org, e);
+  return store.dropEmail(e);
 }
 
 /** True when the address bounced before (for any agency) and must not be emailed. */
