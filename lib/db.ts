@@ -8,7 +8,7 @@ import { km, type Point } from "./geo.ts";
 
 export type Member = { userId: string; orgId: string };
 export type Search = { leads: Lead[]; selected?: string };
-export type Billing = { customerId?: string; subscriptionId?: string; status?: string; periodEnd?: string | null };
+export type Billing = { customerId?: string; subscriptionId?: string; status?: string; periodStart?: string | null; periodEnd?: string | null };
 
 export interface Db {
   ensureOrg(id: string, name?: string): Promise<Org>;
@@ -137,6 +137,7 @@ export function memoryDb(): Db {
       if (b.customerId !== undefined) o.stripeCustomerId = b.customerId;
       if (b.subscriptionId !== undefined) o.stripeSubscriptionId = b.subscriptionId;
       if (b.status !== undefined) o.subStatus = b.status;
+      if (b.periodStart !== undefined) o.periodStart = b.periodStart ?? undefined;
       if (b.periodEnd !== undefined) o.periodEnd = b.periodEnd ?? undefined;
     },
     async deleteOrg(id) {
@@ -318,6 +319,7 @@ function toOrg(r: any): Org {
     stripeCustomerId: r.stripe_customer_id ?? undefined,
     stripeSubscriptionId: r.stripe_subscription_id ?? undefined,
     subStatus: r.sub_status ?? undefined,
+    periodStart: iso(r.period_start),
     periodEnd: iso(r.period_end),
   };
 }
@@ -352,6 +354,7 @@ export function postgresDb(url: string): Db {
         stripe_customer_id = coalesce(${b.customerId ?? null}, stripe_customer_id),
         stripe_subscription_id = coalesce(${b.subscriptionId ?? null}, stripe_subscription_id),
         sub_status = coalesce(${b.status ?? null}, sub_status),
+        period_start = case when ${b.periodStart === undefined}::boolean then period_start else ${b.periodStart ?? null}::timestamptz end,
         period_end = case when ${b.periodEnd === undefined}::boolean then period_end else ${b.periodEnd ?? null}::timestamptz end
         where id = ${id}`;
     },

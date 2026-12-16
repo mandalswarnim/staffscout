@@ -13,9 +13,12 @@ const DAY = 86_400_000;
 export function access(org: Org, now = Date.now()): Access {
   const status = org.subStatus;
   if (status === "active" || status === "trialing") return { ok: true, state: "active" };
-  // A failed renewal keeps working for a week while Stripe retries the card.
-  if ((status === "past_due" || status === "unpaid") && org.periodEnd) {
-    const until = Date.parse(org.periodEnd) + GRACE_DAYS * DAY;
+  // A failed renewal keeps working for a week while Stripe retries the card. The week counts from
+  // the start of the period that failed to renew: by then Stripe has already moved the period end a
+  // month ahead. (Rows synced before period_start existed fall back to the period end.)
+  const since = org.periodStart ?? org.periodEnd;
+  if ((status === "past_due" || status === "unpaid") && since) {
+    const until = Date.parse(since) + GRACE_DAYS * DAY;
     if (until > now) return { ok: true, state: "grace", daysLeft: Math.ceil((until - now) / DAY) };
   }
   const trialEnd = Date.parse(org.trialEndsAt);

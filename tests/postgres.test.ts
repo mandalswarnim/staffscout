@@ -25,14 +25,16 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     await db.updateProfile(org, { senderName: "Sam", replyTo: "a@b.co", outreachLive: true });
     assert.equal((await db.getOrg(org))?.outreachLive, true);
 
-    await db.setBilling(org, { customerId: `cus_${run}`, subscriptionId: "sub_1", status: "active", periodEnd: "2027-02-01T00:00:00.000Z" });
+    await db.setBilling(org, { customerId: `cus_${run}`, subscriptionId: "sub_1", status: "active", periodStart: "2027-01-01T00:00:00.000Z", periodEnd: "2027-02-01T00:00:00.000Z" });
     await db.setBilling(org, { status: "past_due" });
     const billed = (await db.orgByCustomer(`cus_${run}`))!;
     assert.equal(billed.id, org);
     assert.equal(billed.subStatus, "past_due");
     assert.equal(billed.periodEnd, "2027-02-01T00:00:00.000Z", "an unchanged period end is kept");
-    await db.setBilling(org, { periodEnd: null });
+    assert.equal(billed.periodStart, "2027-01-01T00:00:00.000Z", "an unchanged period start is kept");
+    await db.setBilling(org, { periodStart: null, periodEnd: null });
     assert.equal((await db.getOrg(org))?.periodEnd, undefined);
+    assert.equal((await db.getOrg(org))?.periodStart, undefined);
 
     await db.upsertMember("user_1", org, "org:admin");
     await db.upsertMember("user_1", org, "org:member");

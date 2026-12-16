@@ -110,5 +110,6 @@ export type Org = Profile & {
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   subStatus?: string; // Stripe subscription status
+  periodStart?: string; // ISO date: start of the current billing period
   periodEnd?: string; // ISO date
 };

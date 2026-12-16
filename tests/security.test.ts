@@ -48,6 +48,18 @@ test("access: subscription, trial, grace period, then blocked", () => {
   assert.deepEqual(access({ ...base, trialEndsAt: new Date(now + 3 * day).toISOString() }, now), { ok: true, state: "trial", daysLeft: 3 });
   assert.equal(access({ ...base, subStatus: "active" }, now).state, "active");
   assert.equal(access({ ...base, subStatus: "trialing" }, now).state, "active");
+  // A failed renewal: Stripe has started the new period (and moved its end a month ahead) but the
+  // card was declined. The grace week counts from the period start, not the far-off period end.
+  const renewal = (startedDaysAgo: number) => ({
+    ...base,
+    subStatus: "past_due",
+    periodStart: new Date(now - startedDaysAgo * day).toISOString(),
+    periodEnd: new Date(now + (30 - startedDaysAgo) * day).toISOString(),
+  });
+  assert.deepEqual(access(renewal(2), now), { ok: true, state: "grace", daysLeft: 5 });
+  assert.equal(access({ ...renewal(2), subStatus: "unpaid" }, now).state, "grace");
+  assert.equal(access(renewal(8), now).ok, false, "a week after a failed renewal, access stops even though the period runs on");
+  // Rows synced before period_start existed fall back to the period end.
   assert.equal(access({ ...base, subStatus: "past_due", periodEnd: new Date(now - 2 * day).toISOString() }, now).state, "grace");
   assert.equal(access({ ...base, subStatus: "past_due", periodEnd: new Date(now - 8 * day).toISOString() }, now).ok, false);
   assert.equal(access({ ...base, subStatus: "canceled" }, now).ok, false);
