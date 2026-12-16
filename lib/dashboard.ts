@@ -1,7 +1,8 @@
 import { db } from "./db.ts";
 import { access, type Access } from "./billing.ts";
 import { LONDON } from "./geo.ts";
-import { reachable, venueToLead } from "./venues.ts";
+import { isLead, reachable, venueToLead } from "./venues.ts";
+import { foundSince, progressOf, trendOf, type Day, type Progress } from "./overview.ts";
 import type { Contact, Lead, Org } from "./types.ts";
 
 // What the dashboard shows a member: today's best venues from the nightly store, their own last
@@ -17,6 +18,10 @@ export type Dash = {
   draft: { company: string; text: string; by: string } | null;
   /** Whether this member has connected iMessage, and the shared StaffScout number to text. */
   imessage: { linked: boolean; number: string };
+  /** Venues needing staff per day, last 14 days; venues found in the last day; pipeline progress. */
+  trend: Day[];
+  found: number;
+  progress: Progress;
 };
 
 export async function dashboard(me: { org: Org; userId: string }, now = Date.now()): Promise<Dash> {
@@ -24,7 +29,7 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
   const [s, pipeline, near, linked] = await Promise.all([
     db().getSearch(me.org.id, me.userId),
     db().pipeline(me.org.id),
-    db().venuesNear(LONDON, 25, 400),
+    db().venuesNear(LONDON, 25, 2000),
     db().isLinked(me.userId, me.org.id),
   ]);
   const byId = new Map(pipeline.map((l) => [l.id, l]));
@@ -35,8 +40,10 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
       ? { ...l, status: byId.get(l.id)?.status ?? l.status, contact: Object.keys(shown).length ? shown : undefined }
       : { ...l, status: byId.get(l.id)?.status ?? l.status, people: undefined };
   };
-  // Only venues with an email: anything shown can be pitched straight away.
-  const today = near.filter(reachable).map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
+  // The chart counts every venue that needs staff; the list shows only venues with an email,
+  // so anything there can be pitched straight away.
+  const leads = near.filter(isLead);
+  const today = leads.filter(reachable).map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
   const selected = s.selected ? byId.get(s.selected) : undefined;
   const latest = selected?.draft ? selected : [...pipeline].reverse().find((l) => l.draft);
   return {
@@ -46,5 +53,8 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
     pipeline: pipeline.map(view),
     draft: latest ? { company: latest.company, text: latest.draft!, by: latest.draftedBy ?? "" } : null,
     imessage: { linked, number: process.env.LINQ_PHONE_NUMBER ?? "" },
+    trend: trendOf(leads, now),
+    found: foundSince(leads, now),
+    progress: progressOf(pipeline, now),
   };
 }

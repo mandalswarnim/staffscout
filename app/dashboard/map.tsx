@@ -35,7 +35,8 @@ export function MiniMap({ at, label, w = 320, h = 128, zoom = 15 }: { at: Pt; la
   );
 }
 
-export type Marker = Pt & { id: string; label: string; score: number; selected?: boolean };
+/** `tag` replaces the score on the pin (the spotlight shows 1, 2, 3). */
+export type Marker = Pt & { id: string; label: string; score: number; selected?: boolean; tag?: string };
 
 /** The Map tab: drag to move, buttons to zoom, tap a pin to pick a venue. */
 export function LeadMap({ markers, me, onPick }: { markers: Marker[]; me: Pt | null; onPick: (id: string) => void }) {
@@ -102,7 +103,7 @@ export function LeadMap({ markers, me, onPick }: { markers: Marker[]; me: Pt | n
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onPick(m.id)}
               >
                 <circle r={m.selected ? 15 : 12} />
-                <text dy="4">{m.score}</text>
+                <text dy="4">{m.tag ?? m.score}</text>
               </g>
             );
           })}
