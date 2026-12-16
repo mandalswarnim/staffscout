@@ -1,5 +1,6 @@
 import type { Venue } from "./types.ts";
 import { db } from "./db.ts";
+import { outcodeOf } from "./geo.ts";
 import { research, ukPhone } from "./contacts.ts";
 import { companyByName, pool, startBudget } from "./sources.ts";
 import { isLead, scoreVenue } from "./venues.ts";
@@ -26,6 +27,11 @@ export function applyResearch(
   v.contact = { ...r.contact, ...(phone ? { phone } : {}), checkedAt: now.toISOString(), v: RESEARCH_VERSION };
   const people = [...r.people, ...(v.people ?? []), ...(company?.people ?? [])].filter((p) => !noPeople.has(p.name.toLowerCase()));
   v.people = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i).slice(0, 4);
+  // Google Maps' address is the venue's own: better than a job board's area or a registered office.
+  if (r.place && v.placeFrom !== "premises") {
+    Object.assign(v, { address: r.place.address, postcode: r.place.postcode ?? v.postcode, lat: r.place.lat, lon: r.place.lon, placeFrom: "premises" });
+    if (r.place.postcode) v.outcode = outcodeOf(r.place.postcode);
+  }
   if (company) {
     v.companyNumber ??= company.number;
     v.limitedCompany = true;

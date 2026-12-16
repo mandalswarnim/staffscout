@@ -2,7 +2,7 @@ import type { JobAd, Lead } from "./types.ts";
 import { normaliseRole } from "./jobs.ts";
 
 // Job boards and agencies post on behalf of others; they are competitors, not clients.
-const RECRUITER = /(recruit|staffing|personnel|resourcing|agency|talent|appointments|jobs?\b|careers|search ltd|people ltd)/i;
+const RECRUITER = /(recruit|staffing|personnel|resourc(ing|e solutions)|agency|talent|appointments|jobs?\b|careers|search ltd|people ltd|employment|workforce|selection)/i;
 
 // Guarding firms, caterers-for-hire and recruiters sell the same thing we do.
 const COMPETITOR =
@@ -31,10 +31,10 @@ export function sectorOf(company: string, titles: string[]): Lead["sector"] {
 
 // Hospitality staffing agencies seen in London job ads: they sell what our agencies sell.
 const RIVAL_AGENCIES =
-  /\b(berkeley scott|constellation|houston (and|&) hawkes|change hospitality|fitzrovia private staff|forbes nannies|bardwood|private staff|nannies|domestic staff|silver service staff|event staff|temp(orary)? staff|smyth (and|&) co|hrtech\w*|staff (bank|solutions))\b/i;
+  /\b(berkeley scott|constellation|houston (and|&) hawkes|change hospitality|fitzrovia private staff|forbes nannies|bardwood|private staff|nannies|domestic staff|office angels|awd online|silver service staff|event staff|temp(orary)? staff|smyth (and|&) co|hrtech\w*|staff (bank|solutions))\b/i;
 // Employers that post kitchen or cleaning jobs but are not hospitality venues: care, health, offices.
 const NOT_HOSPITALITY =
-  /\b(health ?care|care homes?|care group|nursing|bupa|barchester|agincare|avery|aria healthcare|hospital|nhs|clinic|aviation advisors|sopra steria|insights|network group|housing|council|school|academy|university|housekeep limited)\b/i;
+  /\b(health ?care|care homes?|care group|nursing|bupa|barchester|agincare|avery|aria healthcare|hospital|nhs|clinic|aviation advisors|sopra steria|insights|network group|housing|council|school|academy|university|college|teaching|nurser(y|ies)|childcare|bright horizons|cygnet|caring homes|age uk|the army|royal navy|raf|police|prison|rendall (and|&) rittner|housekeep limited)\b/i;
 
 /** Recruiters, job boards, rival staffing or guarding firms and non-hospitality employers: never a client. */
 export const notAClient = (company: string) =>

@@ -1,4 +1,5 @@
 import type { Contact, Person } from "./types.ts";
+import { cleanPostcode } from "./geo.ts";
 
 // Finds a venue's website, then reads its own pages for an email, phone and the people who run it.
 // No search API: the domain is guessed from the name and accepted only if the site names the venue.
@@ -372,7 +373,7 @@ const USEFUL = /contact|about|careers|jobs|vacanc|recruit|work-with-us|work-for-
 const FALLBACK = ["/contact", "/contact-us", "/about", "/about-us", "/careers", "/jobs"];
 const DEEP_ONLY = /privacy|legal|terms/i;
 
-export type Research = { contact: Contact; people: Person[] };
+export type Research = { contact: Contact; people: Person[]; place?: Place };
 
 // Listing, booking and social sites: they name the venue but are not its own website.
 const DIRECTORY =
@@ -407,6 +408,56 @@ async function webSearch(q: string, timeoutMs = 5000): Promise<Hit[]> {
 export async function searchWebsite(company: string, near = "London", timeoutMs = 5000): Promise<string[]> {
   const hits = await webSearch(`"${company}" ${near}`, timeoutMs);
   return hits.map((h) => h.url).filter((u) => safeUrl(u) && !DIRECTORY.test(new URL(u).hostname)).slice(0, 3);
+}
+
+// Google Places (Text Search, New): optional (GOOGLE_PLACES_API_KEY), nightly only. Asking for the
+// website and phone bills each search at Google's Enterprise rate, whose free allowance is about
+// 1,000 a month, so it is capped at GOOGLE_PLACES_DAILY_LIMIT (default 30) a day.
+export type Place = { name: string; address: string; postcode?: string; lat: number; lon: number; website?: string; phone?: string };
+const placeCalls = { day: "", used: 0 };
+
+/** The venue on Google Maps: its own website, phone and exact London address. */
+export async function findPlace(company: string, near = "London", timeoutMs = 5000): Promise<Place | undefined> {
+  const key = process.env.GOOGLE_PLACES_API_KEY;
+  if (!key || timeoutMs < 500) return undefined;
+  const today = new Date().toISOString().slice(0, 10);
+  if (placeCalls.day !== today) Object.assign(placeCalls, { day: today, used: 0 });
+  if (placeCalls.used >= Number(process.env.GOOGLE_PLACES_DAILY_LIMIT ?? 30)) return undefined;
+  placeCalls.used++;
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.websiteUri,places.nationalPhoneNumber,places.location,places.businessStatus",
+      },
+      body: JSON.stringify({
+        textQuery: `${company}, ${near}`,
+        regionCode: "GB",
+        pageSize: 5,
+        locationBias: { circle: { center: { latitude: 51.5072, longitude: -0.1276 }, radius: 30000 } },
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as { places?: any[] };
+    const forms = nameForms(company).map(squash);
+    for (const p of json.places ?? []) {
+      const name = squash(String(p.displayName?.text ?? ""));
+      const address = String(p.formattedAddress ?? "");
+      const postcode = cleanPostcode(address);
+      // The same name, open, and in London: a namesake elsewhere is skipped.
+      if (!forms.some((f) => name.includes(f) || (name.length >= 5 && f.includes(name)))) continue;
+      if (p.businessStatus === "CLOSED_PERMANENTLY" || !(postcode ? /^(EC|WC|E|N|NW|SE|SW|W)\d/.test(postcode) : /\bLondon\b/.test(address))) continue;
+      if (p.location?.latitude == null) continue;
+      const website = typeof p.websiteUri === "string" && safeUrl(p.websiteUri) && !DIRECTORY.test(new URL(p.websiteUri).hostname) ? p.websiteUri : undefined;
+      return { name: p.displayName.text, address, postcode, lat: p.location.latitude, lon: p.location.longitude, website, phone: ukPhone(p.nationalPhoneNumber) };
+    }
+  } catch {
+    // Off for tonight: the guesses and the search still run.
+  }
+  return undefined;
 }
 
 /** Addresses search snippets show for the venue's domain, when its pages only have a contact form. */
@@ -467,18 +518,36 @@ export async function research(
     const urls = await searchWebsite(company, near, Math.min(5000, deadline - Date.now()));
     return (await Promise.all(urls.map((u) => page(u, deadline)))).filter(ours);
   };
+  // Nightly, when guessing found nothing usable: Google Maps knows the venue's website and address.
+  // Asked at most once per venue, as each search counts against a small free allowance.
+  let place: Place | undefined;
+  let askedMaps = false;
+  const trusted = new Set<string>();
+  const fromMaps = async () => {
+    if (!deep || askedMaps) return [];
+    askedMaps = true;
+    place = await findPlace(company, near, Math.min(5000, deadline - Date.now()));
+    const p = place?.website ? await page(place.website, deadline) : null;
+    if (!p || homes.some((h) => h.url === p.url)) return [];
+    trusted.add(p.url);
+    return [p];
+  };
+  if (!homes.length) homes.push(...(await fromMaps()));
   if (!homes.length && deep) homes.push(...(await searched()));
 
   let usedSearch = !homes.length;
-  for (let i = 0; i < Math.min(homes.length, 3); i++) {
+  for (let i = 0; i < Math.min(homes.length, 5); i++) {
     const home = homes[i];
     const more = await inTurn(usefulLinks(home, deep), 3, (p) => page(p, deadline));
     const html = [home, ...more].map((p) => p?.html ?? "").join("\n");
     // A namesake abroad or elsewhere in the UK (The Claridges in Delhi, The Imperial in Llandudno).
-    if (!inLondon(textOf(html), multiSite(company))) {
-      if (i === homes.length - 1 && deep && !usedSearch) {
-        usedSearch = true;
-        homes.push(...(await searched()).filter((p) => !homes.some((h) => h.url === p.url)));
+    if (!trusted.has(home.url) && !inLondon(textOf(html), multiSite(company))) {
+      if (i === homes.length - 1 && deep) {
+        homes.push(...(await fromMaps()));
+        if (i === homes.length - 1 && !usedSearch) {
+          usedSearch = true;
+          homes.push(...(await searched()).filter((p) => !homes.some((h) => h.url === p.url)));
+        }
       }
       continue;
     }
@@ -493,11 +562,13 @@ export async function research(
     }
     const site = at.pathname.length > 1 ? at.origin + at.pathname : at.origin;
     return {
-      contact: Object.fromEntries(Object.entries({ website: site, email, phone: found.phone, instagram }).filter(([, v]) => v)) as Contact,
+      contact: Object.fromEntries(Object.entries({ website: site, email, phone: found.phone ?? place?.phone, instagram }).filter(([, v]) => v)) as Contact,
       people,
+      place,
     };
   }
-  return none;
+  // No usable website, but Maps still gives the phone and the address.
+  return place ? { contact: Object.fromEntries(Object.entries({ website: place.website, phone: place.phone }).filter(([, v]) => v)) as Contact, people: [], place } : none;
 }
 
 /** The quick lookup used by the chat. */

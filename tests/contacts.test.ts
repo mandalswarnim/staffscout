@@ -199,3 +199,30 @@ test("an American namesake is not the venue, and investor or press inboxes are n
   assert.equal(inLondon("Hotel Clermont, 789 Ponce de Leon Ave, Atlanta. (404) 874-8611"), false);
   assert.equal(extract("<p>investor@pizzaexpress.com press@pizzaexpress.com</p>", "www.pizzaexpress.com", "Pizza Express").email, undefined);
 });
+
+test("Google Maps gives the venue's own site and London address; a namesake elsewhere is skipped", async (t) => {
+  const { findPlace } = await import("../lib/contacts.ts");
+  process.env.GOOGLE_PLACES_API_KEY = "test";
+  let body: any;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body));
+    return Response.json({
+      places: [
+        { displayName: { text: "The Clermont" }, formattedAddress: "Hagley Rd, Birmingham B16 8LB, UK", location: { latitude: 52.4, longitude: -1.9 }, websiteUri: "https://brum.example.co.uk" },
+        { displayName: { text: "The Clermont, Victoria" }, formattedAddress: "Terminus Pl, London SW1V 1JR, UK", location: { latitude: 51.4955, longitude: -0.1441 },
+          websiteUri: "https://www.theclermont.co.uk/victoria?utm_source=gmb", nationalPhoneNumber: "020 7834 8123", businessStatus: "OPERATIONAL" },
+      ],
+    });
+  });
+  const p = await findPlace("The Clermont Victoria");
+  assert.equal(body.regionCode, "GB");
+  assert.equal(p?.postcode, "SW1V 1JR");
+  assert.equal(p?.website, "https://www.theclermont.co.uk/victoria?utm_source=gmb");
+  assert.equal(p?.phone, "020 7834 8123");
+
+  const v: Venue = { id: "cl", name: "The Clermont Victoria", nameKey: "clermontvictoria", sector: "hotel", signals: [], firstSeen: "", updatedAt: "", placeFrom: "area" };
+  applyResearch(v, { contact: { email: "victoria@theclermont.co.uk" }, people: [], place: p }, null, new Date());
+  assert.deepEqual([v.postcode, v.outcode, v.placeFrom], ["SW1V 1JR", "SW1V", "premises"], "Maps' address replaces the job board's area");
+  delete process.env.GOOGLE_PLACES_API_KEY;
+  assert.equal(await findPlace("The Clermont Victoria"), undefined, "off without a key");
+});

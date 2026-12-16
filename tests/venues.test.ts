@@ -169,3 +169,34 @@ test("a privacy objection removes a venue or a person and they are never collect
   await absorb([{ ...fsa("Open Door", "o2"), people: director }], ["W1F"], now);
   assert.deepEqual((await stored("opendoor"))[0].people, [], "the name is not added back");
 });
+
+test("Reed ads: the workplace postcode, the brand a group advertises for, and no agency ads", async () => {
+  const { brandOf, agencyAd } = await import("../lib/sources.ts");
+  const ads = parseReed({
+    results: [
+      { jobId: 1, jobTitle: "Chef", employerName: "The Big Table", locationName: "SE100DX", date: "03/12/2026", jobUrl: "u1",
+        jobDescription: "Join Our South American Adventure as a Chef At Las Iguanas, our food brings the party to life." },
+      { jobId: 2, jobTitle: "Bartender", employerName: "The Fox", locationName: "Camden", date: "03/12/2026", jobUrl: "u2",
+        jobDescription: "At our pub, we pour a great pint." },
+      { jobId: 3, jobTitle: "Head Chef", employerName: "Hospitality Hires", locationName: "W1F 8JB", date: "03/12/2026", jobUrl: "u3",
+        jobDescription: "Our client, a 5* hotel in Mayfair, is looking for a Head Chef." },
+    ],
+  });
+  const found = fromAds(ads, "reed");
+  assert.deepEqual(found.map((f) => f.name), ["Las Iguanas", "The Fox"], "the brand, not the group; the agency's ad is dropped");
+  assert.equal(found[0].postcode, "SE10 0DX");
+  assert.equal(found[0].placeFrom, "premises");
+  assert.equal(found[1].placeFrom, "area");
+  assert.equal(brandOf("At The Big Table, we run many brands.", "The Big Table"), undefined, "the employer itself");
+  assert.equal(brandOf("At our hotel, guests come first.", "X"), undefined);
+  assert.equal(agencyAd("We are recruiting for a busy restaurant"), true);
+  assert.equal(agencyAd("Our kitchen team is growing"), false);
+});
+
+test("care, schools and other agencies seen on Reed are not leads", async () => {
+  const { notAClient } = await import("../lib/score.ts");
+  for (const n of ["Bright Horizons", "Cygnet", "Age UK Sutton", "The Army", "Prospero Teaching", "Office Angels", "Trinity Resource Solutions", "Capital City College Group"]) {
+    assert.equal(notAClient(n), true, n);
+  }
+  for (const n of ["Bella Italia", "Las Iguanas", "Benugo", "The Ned", "Caravan Restaurants"]) assert.equal(notAClient(n), false, n);
+});
