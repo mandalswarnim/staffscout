@@ -10,7 +10,9 @@
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs --required",
     "vercel-build": "node scripts/migrate.mjs && next build",
     "collect": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/collect.ts",
-    "optout": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/optout.ts"
+    "optout": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/optout.ts",
+    "rivals": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/rivals.ts",
+    "report": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/report.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.0",

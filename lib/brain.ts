@@ -3,6 +3,7 @@ import { markStatus } from "./followup.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
+import { whoToAsk } from "./people.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
 import { bounced, retire } from "./bounce.ts";
@@ -17,7 +18,7 @@ export type Ctx = { org: Org; userId: string; demo?: boolean };
 
 const HELP =
   `I'm StaffScout. I find London venues hiring right now and write the outreach for you.\n\n` +
-  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "pipeline" to see your deals\n• "morning off" to stop the daily summary`;
+  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "wrong 1" if a contact is wrong, and I'll research it again\n• "pipeline" to see your deals\n• "morning off" to stop the daily summary`;
 
 const ROLE_LABEL: Record<string, string> = {
   chef: "chefs",
@@ -92,6 +93,29 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       all.map((l, i) => `${i + 1}. ${l.company}: ${l.status}`).join("\n") +
       `\n\nUpdate with e.g. "won 1", "meeting 2", "lost 3".`
     );
+  }
+
+  // "wrong 2": the contact for a venue is wrong (left, bounced, a different venue). Its research is
+  // redone tonight, before the others, and the agency's saved copy is cleared so the next pitch
+  // uses what tonight finds.
+  const wrong = t.match(/^wrong(?: contact| person| email| number)?\s*#?(\d{1,2})$/);
+  if (wrong) {
+    const found = s.leads[parseInt(wrong[1], 10) - 1];
+    if (!found) return `No venue #${wrong[1]} in your last list. Search first, then say "wrong 1".`;
+    if (ctx.demo) return "Thanks! In your own account that sends the venue back for research.";
+    const venue = found.venueId ? await db().getVenue(found.venueId) : null;
+    if (venue?.contact) {
+      const { checkedAt: _c, v: _v, ...rest } = venue.contact;
+      venue.contact = rest;
+      await db().saveVenues([venue]);
+    }
+    const lead = await db().getLead(orgId, found.id);
+    if (lead) {
+      lead.contact = undefined;
+      lead.known = undefined;
+      await db().saveLead(orgId, lead);
+    }
+    return `Thanks, I'll research ${found.company} again tonight and look for the right person. Text "pitch ${wrong[1]}" tomorrow for the update.`;
   }
 
   const statusCmd = t.match(/^(replied|meeting|won|lost|contacted)\s*#?(\d{1,2})$/);
@@ -204,8 +228,10 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       : contact.website
         ? `No email or phone found. Their website: ${contact.website}`
         : "I couldn't find their website.";
-    const person = lead.people?.[0];
-    const ask = person ? `\nAsk for: ${person.name} (${person.role}, from ${person.source})` : "";
+    const person = whoToAsk(lead.people)[0];
+    const ask = person
+      ? `\nAsk for: ${person.name} (${person.role}${person.email ? `, ${person.email}` : ""}, from ${person.source})`
+      : "\nAsk for: the General Manager";
     return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}${ask}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 

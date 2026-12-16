@@ -100,7 +100,7 @@ test("pruning drops old ads and venues with nothing left", async () => {
   assert.deepEqual((await stored("busybistro"))[0].signals.map((s) => s.ref), ["new2"]);
 });
 
-test("a text search uses the venue store, and the pitch names who to ask for", async () => {
+test("a text search uses the venue store, and the pitch asks for the GM, never a Companies House director", async () => {
   const people = [{ name: "Priya Shah", role: "Director", source: "Companies House" }];
   const found: Found[] = ["Saffron Rooms", "Ember House", "Nightjar Kitchen", "Olive Yard", "Copper Pot"].map((n, i) => ({
     ...fsa(n, `s${i}`), people: i === 0 ? people : undefined, contact: i === 0 ? { phone: "020 7946 0000" } : undefined,
@@ -109,7 +109,7 @@ test("a text search uses the venue store, and the pitch names who to ask for", a
 
   const { leads, live } = await findLeads("chef", "Soho, London", false);
   assert.equal(live, true);
-  assert.ok(leads.some((l) => l.company === "Saffron Rooms" && l.people?.[0].name === "Priya Shah"));
+  assert.ok(leads.some((l) => l.company === "Saffron Rooms" && !l.people?.length), "the director is not offered");
   assert.equal((await findLeads("housekeeping", "Soho, London", false)).leads.some((l) => l.company === "Saffron Rooms"), false,
     "restaurants don't need housekeepers");
 
@@ -118,7 +118,8 @@ test("a text search uses the venue store, and the pitch names who to ask for", a
   assert.match(reply, /newly opened/);
   const i = (await db().getSearch("org_store", "user_store")).leads.findIndex((l) => l.company === "Saffron Rooms");
   const pitch = await handle(u, `pitch ${i + 1}`);
-  assert.match(pitch, /Ask for: Priya Shah \(Director, from Companies House\)/);
+  assert.match(pitch, /Ask for: the General Manager/);
+  assert.doesNotMatch(pitch, /Priya Shah/);
   assert.match(pitch, /020 7946 0000/);
 });
 

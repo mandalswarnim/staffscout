@@ -3,7 +3,7 @@ import { MiniMap } from "./map.tsx";
 import { kms, SECTOR, telHref } from "./format.ts";
 import type { VenueRow, Verb } from "./types.ts";
 
-const SIGNAL: Record<string, string> = { hiring: "Hiring", new: "New", event: "Events" };
+const SIGNAL: Record<string, string> = { hiring: "Hiring", new: "New", event: "Events", venue: "Event venue" };
 
 type Props = { lead: VenueRow; rank?: number; distance?: number; busy?: Verb | null; onAct: (verb: Verb) => void };
 

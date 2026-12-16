@@ -8,14 +8,15 @@ import { access } from "@/lib/billing.ts";
 import { session } from "@/lib/session.ts";
 import { findLead } from "@/lib/act.ts";
 import { db } from "@/lib/db.ts";
+import { whoToAsk } from "@/lib/people.ts";
 import type { Signal } from "@/lib/types.ts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Venue: StaffScout" };
 
-const KIND: Record<Signal["kind"], string> = { hiring: "Job advert", new: "Newly opened", event: "Event" };
+const KIND: Record<Signal["kind"], string> = { hiring: "Job advert", new: "Newly opened", event: "Event", venue: "Event venue" };
 const SOURCE: Record<Signal["source"], string> = {
-  adzuna: "Adzuna", reed: "Reed", fsa: "Food hygiene register", "companies-house": "Companies House", skiddle: "Skiddle",
+  adzuna: "Adzuna", reed: "Reed", fsa: "Food hygiene register", "companies-house": "Companies House", skiddle: "Skiddle", osm: "OpenStreetMap", ticketmaster: "Ticketmaster",
 };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -28,7 +29,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   if (!lead) notFound();
   const a = access(me.org);
   const c = a.ok ? { ...venue?.contact, ...lead.known, ...lead.contact } : {};
-  const people = a.ok ? (venue?.people ?? lead.people ?? []) : [];
+  const people = a.ok ? whoToAsk(venue?.people ?? lead.people ?? []) : [];
+  const others = (c.emails ?? []).filter((e) => e !== c.email && !people.some((p) => p.email === e));
   const signals = [...(venue?.signals ?? lead.signals ?? [])].sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   const place = lead.lat != null && lead.lon != null ? { lat: lead.lat, lon: lead.lon } : null;
   const address = venue?.placeFrom === "office" ? undefined : venue?.address;
@@ -81,10 +83,16 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <h2 id="who-h">Who to ask for</h2>
               {people.length ? (
                 <ul className="people">
-                  {people.map((p) => <li key={p.name}><b>{p.name}</b>, {p.role} <span className="muted">· from {p.source}</span></li>)}
+                  {people.map((p) => (
+                    <li key={p.name}>
+                      <b>{p.name}</b>, {p.role}
+                      {p.email && <> · <a className="textlink fig" href={`mailto:${p.email}`}>{p.email}</a></>}{" "}
+                      <span className="muted">· from {p.url ? <a className="textlink" href={p.url} target="_blank" rel="noreferrer">{p.source}</a> : p.source}</span>
+                    </li>
+                  ))}
                 </ul>
               ) : (
-                <p className="muted">{a.ok ? "No names found yet. Ask for the general manager." : "Shown with an active plan."}</p>
+                <p className="muted">{a.ok ? "No names found yet. Ask for the General Manager or whoever looks after hiring." : "Shown with an active plan."}</p>
               )}
             </section>
 
@@ -94,9 +102,12 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                 <dl className="facts">
                   {c.phone && <div><dt>Phone</dt><dd><a className="textlink" href={telHref(c.phone)}>{c.phone}</a></dd></div>}
                   {c.email && <div><dt>Email</dt><dd className="fig">{c.email}</dd></div>}
+                  {others.length > 0 && <div><dt>Also</dt><dd className="fig">{others.join(", ")}</dd></div>}
                   {c.website && <div><dt>Website</dt><dd><a className="textlink" href={c.website} target="_blank" rel="noreferrer">{c.website.replace(/^https?:\/\/(www\.)?/, "")}</a></dd></div>}
+                  {c.linkedin && <div><dt>LinkedIn</dt><dd><a className="textlink" href={c.linkedin} target="_blank" rel="noreferrer">Company page</a></dd></div>}
                   {c.instagram && <div><dt>Instagram</dt><dd><a className="textlink" href={c.instagram} target="_blank" rel="noreferrer">{c.instagram.replace(/^https?:\/\/(www\.)?/, "")}</a></dd></div>}
-                  {venue?.limitedCompany && <div><dt>Company</dt><dd>Limited company{venue.companyNumber ? ` (${venue.companyNumber})` : ""}</dd></div>}
+                  {venue?.limitedCompany && <div><dt>Company</dt><dd>{venue.business === "hospitality" ? "Confirmed hospitality business" : "Limited company"}{venue.companyNumber ? ` (${venue.companyNumber})` : ""}</dd></div>}
+                  {venue?.subcontract && <div><dt>Type</dt><dd>Event staffing firm: supply them as a subcontractor</dd></div>}
                 </dl>
               ) : (
                 <p className="muted">{a.ok ? "Nothing found yet. Press Pitch and I'll look it up." : "Shown with an active plan."}</p>

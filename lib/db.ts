@@ -69,7 +69,7 @@ export interface Db {
   dropEmail(email: string): Promise<number>;
 }
 
-export type OptOut = "venue" | "person" | "email";
+export type OptOut = "venue" | "person" | "email" | "rival"; // rival: a staffing or guarding firm's name_key
 const optKey = (value: string) => value.trim().toLowerCase();
 
 const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>

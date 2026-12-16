@@ -36,21 +36,26 @@ export type Lead = {
   people?: Person[]; // who to ask for, with where the name came from
   known?: Contact; // contact details a source already gave; merged into `contact` on lookup
   limitedCompany?: boolean;
+  /** Confirmed at Companies House as a hospitality business. */
+  verified?: boolean;
+  /** An event staffing firm that is hiring: the agency would supply it as a subcontractor. */
+  subcontract?: boolean;
   contactedAt?: string; // ISO: when it was last marked contacted, for follow-up reminders
   followUps?: number; // reminders sent since then (one at 3 days, one at 7)
 };
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
 export type Signal = {
-  kind: "hiring" | "new" | "event";
-  source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle";
+  kind: "hiring" | "new" | "event" | "venue"; // venue: a standing event place (conference centre, nightclub...)
+  source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle" | "osm" | "ticketmaster";
   ref: string;
   title: string; // job title, "Awaiting first hygiene inspection", event name...
   at: string; // ISO: when posted / registered / when the event happens
   url?: string;
 };
 
-export type Person = { name: string; role: string; source: string };
+/** Someone to ask for. `email` is their own work address when the page shows it; `url` the page they were found on. */
+export type Person = { name: string; role: string; source: string; email?: string; url?: string };
 
 // One real venue, merged from every source that mentions it. Public business data shared by
 // all agencies (not tenant data): it only becomes an agency's lead when they pitch it.
@@ -69,6 +74,13 @@ export type Venue = {
   companyNumber?: string;
   /** Matched to an active company at Companies House. Emailing a sole trader or partnership needs consent (PECR). */
   limitedCompany?: boolean;
+  /** The company's SIC codes at Companies House, and what they say it does (lib/rivals.ts). */
+  sic?: string[];
+  business?: "hospitality" | "agency" | "other";
+  /** Another staffing, recruitment or guarding business: never a lead. */
+  rival?: boolean;
+  /** An event staffing firm: a lead only while it advertises for staff, to supply as a subcontractor. */
+  subcontract?: boolean;
   contact?: Contact;
   people?: Person[];
   signals: Signal[];
@@ -80,9 +92,13 @@ export type Venue = {
 
 export type Contact = {
   website?: string;
-  email?: string;
+  email?: string; // the best address for offering staff
+  /** Every usable address found, best first (hiring inbox, named managers, the venue's own inbox), at most 5. */
+  emails?: string[];
   phone?: string;
   instagram?: string;
+  /** The venue's LinkedIn company page, when its own website links to it. */
+  linkedin?: string;
   checkedAt?: string; // when the nightly job last researched it; a lookup in chat is then skipped
   v?: number; // the research version that found it (lib/enrich.ts RESEARCH_VERSION)
   /** Where the email came from when not the venue's own pages: published under its domain and found

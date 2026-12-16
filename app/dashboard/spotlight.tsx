@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { LeadMap } from "./map.tsx";
 import { SECTOR, telHref } from "./format.ts";
+import { whoToAsk } from "@/lib/people.ts";
 import type { VenueRow, Verb } from "./types.ts";
 
 // Today's best three, larger, with one map showing where they are.
@@ -20,7 +21,7 @@ export default function Spotlight({ leads, busy, onAct }: { leads: VenueRow[]; b
       <div className="spot__grid">
         <ol className="spot__list">
           {top.map((l, i) => {
-            const who = l.people?.[0];
+            const who = whoToAsk(l.people)[0];
             const area = l.location.split(",")[0];
             return (
               <li key={l.id} className={`spot__card${picked === l.id ? " spot__card--on" : ""}`}>
@@ -33,7 +34,7 @@ export default function Spotlight({ leads, busy, onAct }: { leads: VenueRow[]; b
                   <span className={`score-badge${l.score >= 60 ? " score-badge--hot" : ""} fig`}>{l.score}</span>
                 </div>
                 <p className="spot__why">{l.why}</p>
-                {who && <p className="spot__who">Ask for <b>{who.name}</b>, {who.role}</p>}
+                <p className="spot__who">{who ? <>Ask for <b>{who.name}</b>, {who.role}</> : <>Ask for the <b>General Manager</b></>}</p>
                 <div className="spot__actions">
                   {l.contact?.phone
                     ? <a className="btn btn--card" href={telHref(l.contact.phone)}>Call</a>

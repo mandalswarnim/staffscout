@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import TrendChart from "./trend-chart.tsx";
 import type { DashData } from "./types.ts";
+import { whoToAsk } from "@/lib/people.ts";
 
 // The top of the dashboard: a greeting with what's new, four figures, the trend chart and the
 // agency's progress this week.
@@ -34,7 +35,7 @@ export default function Overview({ data, name, onLocate, located }: { data: Dash
   const today = data?.today ?? [];
   const pipeline = data?.pipeline ?? [];
   // Every venue listed has an email; a named person to ask for is the extra step.
-  const withContact = today.filter((l) => l.people?.length).length;
+  const withContact = today.filter((l) => whoToAsk(l.people).length).length;
   const totals = (data?.trend ?? []).map((d) => d.hiring + d.new + d.event);
   const p = data?.progress;
   const found = data?.found ?? 0;
@@ -49,6 +50,7 @@ export default function Overview({ data, name, onLocate, located }: { data: Dash
             {!data ? "Getting today's venues…"
               : found ? `${found} new venue${found === 1 ? "" : "s"} since yesterday. Best first below.`
               : "London venues that need staff now, best first."}
+            {data && data.researching > 0 ? ` Each one has an email, phone and address; ${data.researching} more ${data.researching === 1 ? "is" : "are"} still being researched.` : ""}
           </p>
         </div>
         <button type="button" className="btn btn--card" onClick={onLocate}>{located ? "Update my location" : "Near me"}</button>
