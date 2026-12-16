@@ -20,12 +20,23 @@ export function dropClaims(body: string): string {
   return (body.match(/[^.!?]+[.!?]*/g) ?? []).filter((s) => !UNBACKED.test(s)).join("").trim();
 }
 
-export function templatePitch(lead: Lead, p: Who): string {
+// Why we're getting in touch: their job ads if they have any, otherwise the newest signal.
+// Most venues in the store have no ads (a new opening or upcoming events), so never assume roles.
+export function reasonFor(lead: Lead): string {
   const roles = lead.roles.slice(0, 2).join(" and ").toLowerCase();
+  if (roles) return `I saw ${lead.company} is hiring for ${roles}.`;
+  const kinds = new Set((lead.signals ?? []).map((s) => s.kind));
+  if (kinds.has("new")) return `I saw ${lead.company} has just opened, or is about to.`;
+  if (kinds.has("event")) return `I saw ${lead.company} has events coming up.`;
+  return `I came across ${lead.company}.`;
+}
+
+export function templatePitch(lead: Lead, p: Who): string {
+  const cover = lead.roles.length ? "so you're covered while you recruit permanently" : "for busy nights or while you build your team";
   return frame(
     p,
-    `I saw ${lead.company} is hiring for ${roles}. ` +
-      `We supply vetted hospitality and security staff across London, often within 24 hours, so you're covered while you recruit permanently. ` +
+    `${reasonFor(lead)} ` +
+      `We supply hospitality and security staff across London, ${cover}. ` +
       `Could I send over rates, or would a quick 10-minute call this week work?`,
   );
 }
@@ -37,11 +48,13 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
     `You write cold outreach for ${agency(p)}: ${offer(p)}. ` +
       `Write only the body of a message to the General Manager or HR lead: under 45 words, plain text, no links, no emojis, no subject line. ` +
       `No greeting, introduction or sign-off, because those are added separately. Never use bracketed placeholders. ` +
-      `Reference their specific open roles, offer temp cover while they hire, end with a low-friction question. ` +
+      (lead.roles.length
+        ? `Reference their specific open roles, offer temp cover while they hire, end with a low-friction question. `
+        : `They have no job ads: reference the signal instead (a new opening or upcoming events), offer cover for busy periods or while they build their team, end with a low-friction question. Do not say they are hiring. `) +
       `Only mention staff types relevant to those roles; SIA licences apply only to security staff. Do not name clients or claim a track record. ` +
       `Do not promise availability, dates or timing: never say anyone is ready now or can start today or tomorrow. ` +
       `Do not describe the experience, qualifications or vetting of staff beyond what is stated above.`,
-    `Venue: ${lead.company} (${lead.location}). Sector: ${lead.sector}. Open roles: ${lead.roles.join(", ")}. Signal: ${lead.why}.` +
+    `Venue: ${lead.company} (${lead.location}). Sector: ${lead.sector}. Open roles: ${lead.roles.join(", ") || "none advertised"}. Signal: ${lead.why}.` +
       (instruction ? ` The agency owner asks for this change: ${instruction}. Current draft: ${lead.draft ?? "none"}` : ""),
   );
   const body = raw ? dropClaims(raw) : "";
@@ -68,9 +81,10 @@ export function emailFor(lead: Lead, p: Who): { subject: string; text: string } 
 
 export function callScript(lead: Lead, p: Who): string {
   const role = lead.roles[0];
+  const line2 = role ? `"I saw you're hiring a ${role}. We can cover shifts while you recruit."` : `"${reasonFor(lead)} We can cover busy shifts while you build your team."`;
   return (
     `1. "Hi, it's ${sender(p)} from ${agency(p)}. Who looks after temporary staffing?"\n` +
-    `2. "I saw you're hiring a ${role}. We can cover shifts while you recruit."\n` +
+    `2. ${line2}\n` +
     `3. "Could I email our rates, or book 10 minutes this week?"`
   );
 }
