@@ -97,7 +97,7 @@ test("a venue's address on its group's domain counts; strangers' and free mailbo
   assert.equal(venueEmail("london@raffles.com", "www.raffles.com"), true);
   assert.equal(venueEmail("hello@webdesignco.co.uk", "www.lumen.co.uk", "lumen"), false, "the web designer");
   assert.equal(venueEmail("bob@gmail.com", "www.lumen.co.uk", "lumen"), false);
-  assert.equal(venueEmail("lumenbookings@gmail.com", "www.lumen.co.uk", "lumen"), true, "a free mailbox named after the venue");
+  assert.equal(venueEmail("lumenbookings@gmail.com", "www.lumen.co.uk", "lumen"), false, "never a free mailbox, even one named after the venue");
   assert.equal(venueEmail("noreply@lumen.co.uk", "www.lumen.co.uk", "lumen"), false);
   const html = `<p>Group office: info@firmdale.com. Press: press@firmdale.com. The Soho Hotel: soho@firmdale.com</p>`;
   assert.equal(extract(html, "www.firmdalehotels.com", "The Soho Hotel").email, "soho@firmdale.com", "this venue's inbox over the group's");

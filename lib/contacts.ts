@@ -126,11 +126,12 @@ function domainRoot(host: string): string {
   return (h.split(".").pop() ?? "").replace(/-/g, "");
 }
 
-/** May this address be the venue's? Its own domain, its group's (soho@firmdale.com on firmdalehotels.com), or a free mailbox named after it. */
+/** May this address be the venue's? Its own domain or its group's (soho@firmdale.com on firmdalehotels.com). */
 export function venueEmail(email: string, siteHost: string, wanted = ""): boolean {
   const [local, domain] = email.split("@");
   if (!local || !domain || NEVER.test(local.replace(/[._-]/g, "")) || /\.(png|jpe?g|gif|webp|svg|css|js)$/.test(domain)) return false;
-  if (FREEMAIL.test(domain)) return wanted.length >= 4 && local.replace(/[^a-z0-9]/g, "").includes(wanted);
+  // Never free mailboxes: one may be a sole trader's personal address (see app/privacy).
+  if (FREEMAIL.test(domain)) return false;
   const er = domainRoot(domain);
   const sr = domainRoot(siteHost);
   if (er === sr) return true;
