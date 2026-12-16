@@ -27,7 +27,9 @@ test("competitors are dropped, chain brands merged and ranked lower", () => {
 
 test("contacts: only the venue's own domain, preferred mailbox first", () => {
   const html = '<a href="tel:+44 20 7946 0000">x</a> info@olive.co.uk hr@olive.co.uk hr@other.com';
-  assert.deepEqual(extract(html, "www.olive.co.uk"), { email: "hr@olive.co.uk", phone: "+44 20 7946 0000" });
+  const found = extract(html, "www.olive.co.uk");
+  assert.equal(found.email, "hr@olive.co.uk");
+  assert.equal(found.phone, "+44 20 7946 0000");
   assert.ok(domainGuesses("The Olive Group Ltd").includes("olive.co.uk"));
 });
 
@@ -57,7 +59,8 @@ test("email: test mode goes to the agency inbox, live mode to the venue, blocked
   const lead = (await db().pipeline("org_mail"))[0];
   await db().saveLead("org_mail", { ...lead, contact: { email: "gm@venue.co.uk" } });
   await handle(live, "chefs");
-  assert.match(await handle(live, "email 1"), /Sent to gm@venue.co.uk/);
+  // Not confirmed as a limited company: the sender is reminded about consent (PECR).
+  assert.match(await handle(live, "email 1"), /Sent to gm@venue.co.uk[\s\S]*need their consent/);
   assert.deepEqual(sent[1].to, ["gm@venue.co.uk"]);
   assert.match(await handle(live, "block gm@venue.co.uk"), /won't email/);
   assert.match(await handle(live, "email 1"), /asked not to be emailed/);

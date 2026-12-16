@@ -7,6 +7,8 @@ export type JobAd = {
   url?: string;
   salary?: string;
   description?: string;
+  lat?: number;
+  lon?: number;
 };
 
 export type Lead = {
@@ -25,9 +27,63 @@ export type Lead = {
   contact?: Contact;
   draftedBy?: string; // model and latency of the last draft; empty for the template
   owner?: string; // Clerk user id of the team member who first worked the lead
+  // From the nightly venue store (absent on leads from a live search):
+  venueId?: string;
+  postcode?: string;
+  lat?: number;
+  lon?: number;
+  signals?: Signal[];
+  people?: Person[]; // who to ask for, with where the name came from
+  known?: Contact; // contact details a source already gave; merged into `contact` on lookup
+  limitedCompany?: boolean;
+  contactedAt?: string; // ISO: when it was last marked contacted, for follow-up reminders
+  followUps?: number; // reminders sent since then (one at 3 days, one at 7)
 };
 
-export type Contact = { website?: string; email?: string; phone?: string };
+// Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
+export type Signal = {
+  kind: "hiring" | "new" | "event";
+  source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle";
+  ref: string;
+  title: string; // job title, "Awaiting first hygiene inspection", event name...
+  at: string; // ISO: when posted / registered / when the event happens
+  url?: string;
+};
+
+export type Person = { name: string; role: string; source: string };
+
+// One real venue, merged from every source that mentions it. Public business data shared by
+// all agencies (not tenant data): it only becomes an agency's lead when they pitch it.
+export type Venue = {
+  id: string;
+  name: string;
+  nameKey: string; // normalised name used to match the same venue across sources
+  sector: Lead["sector"];
+  address?: string;
+  postcode?: string;
+  outcode?: string; // postcode district, e.g. "W1F"
+  lat?: number;
+  lon?: number;
+  /** "premises" when a source gave the venue's own address; "office" for a company's registered office. */
+  placeFrom?: "premises" | "office" | "area";
+  companyNumber?: string;
+  /** Matched to an active company at Companies House. Emailing a sole trader or partnership needs consent (PECR). */
+  limitedCompany?: boolean;
+  contact?: Contact;
+  people?: Person[];
+  signals: Signal[];
+  firstSeen: string;
+  updatedAt: string;
+  score?: number; // as of the last save, for ordering
+};
+
+export type Contact = {
+  website?: string;
+  email?: string;
+  phone?: string;
+  instagram?: string;
+  checkedAt?: string; // when the nightly job last researched it; a lookup in chat is then skipped
+};
 
 export type Turn = {
   at: string;

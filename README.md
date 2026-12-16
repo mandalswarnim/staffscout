@@ -21,8 +21,16 @@ Bot:  Logged Riverside Grand Hotel as contacted.
 Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`, `more`, `pipeline`, `won 1`, `meeting 2`.
 
 ## How it works
-- **Demand signals:** live job ads from the Adzuna API (last 14 days). Recruiters/agencies are filtered out, and the ads are grouped by venue.
-- **Scoring:** number of open roles, how many departments are short, freshness, and sector fit (hotels/events/security).
+- **Venue store, filled nightly** (`lib/nightly.ts`, one Vercel Cron job at 02:00 UTC, `/api/cron/nightly`). All sources are fetched at the same time, each skipped when its key is missing, then merged, researched and tidied in the same run (up to 5 minutes):
+  - *Hiring:* job ads from Adzuna and Reed (last 14–30 days). Recruiters, job boards and rival staffing or guarding firms are filtered out.
+  - *New venues:* the food hygiene register (FSA, no key): premises awaiting their first inspection, usually just opened or about to. Companies House: hotel, restaurant, pub and event companies from the last 60 days, with their directors as people to ask for.
+  - *Events:* Skiddle listings for the next 30 days, so busy venues show up.
+  - Finds are matched across sources by normalised name and place (postcodes.io, free) and merged into one venue (`lib/venues.ts`). Stale signals are pruned nightly. A Companies House record alone never becomes a lead, because a registered office may be an accountant's address.
+- **Contact research, nightly** (`lib/enrich.ts`, `lib/contacts.ts`, rounds of 40 venues while the nightly run has time): the best-scored venues get their website (guessed from the name, or found with Brave Search when `BRAVE_SEARCH_API_KEY` is set), then their own contact, careers and team pages are read for an email on their own domain (including Cloudflare-hidden and "[at]" addresses), phone, Instagram and named managers (General Manager, HR, Head Chef...). Companies House confirms the venue is a limited company and adds its directors. Rechecked every 30 days. A pitch for a researched venue answers without a live lookup.
+- **Privacy objections:** `npm run optout -- venue "Cafe Joie"` or `npm run optout -- person "Maria Rossi"` deletes them from the venue store and stops them being collected again (table `optouts`). The Privacy page explains the directory, its sources and this route.
+- **PECR:** a live email to a venue not confirmed as a limited company carries a reminder that sole traders and partnerships need consent.
+- **Search:** `lib/leads.ts` answers from the venue store (within 2km of a named area), and tops up from a live Adzuna search when it has fewer than 5 venues. The demo uses sample data only.
+- **Scoring:** open roles, how many departments are short, freshness, newly opened, upcoming events, known contact, sector fit; chains score low.
 - **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`lib/llm.ts`), with a template fallback. The agency's name, sender, offer and proof point come from its profile in Settings.
 - **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend as "Sender at Agency" with replies going to the agency's inbox. Until an agency switches on live outreach in Settings, every email goes to its own inbox. Every email names the sender and offers an opt-out; `block someone@venue.com` adds an address to the agency's do-not-email list.
 - **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`. Only handles linked to a member get a reply.
@@ -35,14 +43,23 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `security in Shoreditch`,
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
 - **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day.
 
+## Morning message and follow-ups
+Every morning (`/api/cron/morning`, 07:00 UTC) each linked member gets one iMessage: up to 5 venues that are new since yesterday (first seen, or a fresh job ad) and not already in the pipeline, plus follow-ups due on leads they contacted: one nudge at 3 days and one at 7, stopping once the lead moves on. The list becomes their "pitch 1" list. Members text "morning off" / "morning on". It goes only to agencies with access, at most once a day (a failed send is retried by the next run). The member's Linq chat id (an opaque id, not a phone number) is saved when they link or text.
+
+## Dashboard
+Phone first. **Leads** (best venues today from the store, or your last search) as cards: score, why now, who to ask for, contact details, a small map, and one-tap **Call**, **Email** and **Pitch**. **Map** shows the same list as pins (drag, zoom, "Near me" for distances). **Pipeline** columns with a stage picker on each card (they swipe sideways on a phone). **Chat** is a tab on a phone and a sidebar on a computer. Each venue has its own page with every signal, contact, person and a map. Buttons run the same agent commands as texts (`/api/app/act`), so limits, test mode and opt-outs apply. Contacts show only while the agency has access. Maps use OpenStreetMap tiles; set `NEXT_PUBLIC_MAP_TILES` to a paid provider when traffic grows.
+
 ## Endpoints
 | Route | Who | What |
 |---|---|---|
 | `POST /api/linq/webhook` | Linq (signed) | iMessage in, reply out |
 | `POST /api/stripe/webhook` | Stripe (signed) | Subscription status |
 | `POST /api/clerk/webhook` | Clerk (signed) | Agencies and members |
-| `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, profile, iMessage link, checkout, portal |
+| `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, dashboard buttons (`/api/app/act`), profile, iMessage link, checkout, portal |
 | `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo |
+| `GET /api/cron/morning` | Vercel Cron (`CRON_SECRET`) | The morning iMessage and follow-ups |
+| `GET /api/cron/nightly` | Vercel Cron (`CRON_SECRET`) | Nightly: every source, contact research, prune |
+| `GET /api/cron/collect?source=…` | `CRON_SECRET` | One nightly step by hand: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `enrich`, `prune` |
 | `GET /api/health` | Public | Health check |
 
 ## Web

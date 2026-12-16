@@ -14,13 +14,13 @@ const CHAINS = [
   "radisson", "wetherspoon", "mcdonald", "nando", "pret a manger", "greggs", "costa coffee", "starbucks",
   "greene king", "mitchells & butlers", "whitbread", "compass group", "sodexo", "aramark",
 ];
-const chainOf = (company: string) => CHAINS.find((c) => company.toLowerCase().includes(c));
+export const chainOf = (company: string) => CHAINS.find((c) => company.toLowerCase().includes(c));
 
 export function slug(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 40);
 }
 
-function sectorOf(company: string, titles: string[]): Lead["sector"] {
+export function sectorOf(company: string, titles: string[]): Lead["sector"] {
   const t = (company + " " + titles.join(" ")).toLowerCase();
   if (/hotel|suites|resort|inn\b|lodge|housekeep|room attendant/.test(t)) return "hotel";
   if (/security|door supervisor|sia/.test(t)) return "security";
@@ -29,11 +29,14 @@ function sectorOf(company: string, titles: string[]): Lead["sector"] {
   return "other";
 }
 
+/** Recruiters, job boards and rival staffing or guarding firms: never a client. */
+export const notAClient = (company: string) => !company || company === "Unknown" || RECRUITER.test(company) || COMPETITOR.test(company);
+
 // Rank companies by how badly they seem to need staff right now.
 export function toLeads(ads: JobAd[], now = Date.now()): Lead[] {
   const byCo = new Map<string, JobAd[]>();
   for (const a of ads) {
-    if (!a.company || a.company === "Unknown" || RECRUITER.test(a.company) || COMPETITOR.test(a.company)) continue;
+    if (notAClient(a.company)) continue;
     const k = slug(chainOf(a.company) ?? a.company);
     byCo.set(k, [...(byCo.get(k) ?? []), a]);
   }

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
-import type { Lead, Org, Profile, Turn } from "./types.ts";
+import type { Lead, Org, Profile, Turn, Venue } from "./types.ts";
+import { km, type Point } from "./geo.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
@@ -25,6 +26,11 @@ export interface Db {
   createLinkCode(userId: string, orgId: string): Promise<string>;
   consumeLinkCode(code: string, handleHash: string): Promise<Member | null>;
   memberByHandle(handleHash: string): Promise<Member | null>;
+  /** Linq's chat id for a linked member (opaque, not a phone number); needed to text them first. */
+  setChat(userId: string, orgId: string, chatId: string): Promise<void>;
+  setMorning(userId: string, orgId: string, on: boolean): Promise<void>;
+  /** Linked members with a known chat who want the morning message. */
+  morningMembers(): Promise<(Member & { chatId: string })[]>;
 
   getSearch(orgId: string, userId: string): Promise<Search>;
   saveSearch(orgId: string, userId: string, s: Search): Promise<void>;
@@ -42,7 +48,32 @@ export interface Db {
   firstTime(eventId: string): Promise<boolean>;
   /** Undoes firstTime, so a webhook that failed half way is handled again on retry. */
   forget(eventId: string): Promise<void>;
+
+  // The venue store: public business data collected nightly and shared by every agency (not
+  // tenant data, so not scoped by org). An agency's own copy lives in `leads` once they pitch it.
+  venuesByKeys(nameKeys: string[]): Promise<Venue[]>;
+  getVenue(id: string): Promise<Venue | null>;
+  saveVenues(venues: Venue[]): Promise<void>;
+  /** Venues within `radiusKm` of a point, best score first. Venues with no known place are left out. */
+  venuesNear(p: Point, radiusKm: number, limit: number): Promise<Venue[]>;
+  /** Every venue, `limit` at a time, in id order after `afterId`. */
+  venuePage(afterId: string, limit: number): Promise<Venue[]>;
+  deleteVenues(ids: string[]): Promise<void>;
+  /** Best-scored venues whose contact was never researched, or not since `checkedBefore` (ISO). */
+  venuesToEnrich(checkedBefore: string, limit: number): Promise<Venue[]>;
+  /** Privacy objections: a venue (by name key) or a person (by name) is never collected again. */
+  optOut(kind: OptOut, value: string): Promise<void>;
+  optOuts(kind: OptOut): Promise<Set<string>>;
 }
+
+export type OptOut = "venue" | "person";
+const optKey = (value: string) => value.trim().toLowerCase();
+
+const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
+  list
+    .filter((v) => v.lat != null && v.lon != null && km(p, { lat: v.lat, lon: v.lon }) <= radiusKm)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
+    .slice(0, limit);
 
 const TRIAL_DAYS = 14;
 const LINK_TTL_MS = 15 * 60_000;
@@ -70,7 +101,7 @@ const blankOrg = (id: string, name = ""): Org => ({
 // ---------- In memory ----------
 export function memoryDb(): Db {
   const orgs = new Map<string, Org>();
-  const members = new Map<string, { role: string; handle?: string }>(); // key `${userId}|${orgId}`
+  const members = new Map<string, { role: string; handle?: string; chat?: string; morning?: boolean }>(); // key `${userId}|${orgId}`
   const codes = new Map<string, Member & { expires: number }>();
   const leads = new Map<string, Map<string, Lead>>();
   const searches = new Map<string, Search>();
@@ -78,6 +109,8 @@ export function memoryDb(): Db {
   const usage: { orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
   const seen = new Set<string>();
+  const venues = new Map<string, Venue>();
+  const optouts = new Set<string>();
   const key = (a: string, b: string) => `${a}|${b}`;
   const clone = <T>(v: T): T => structuredClone(v);
 
@@ -129,7 +162,10 @@ export function memoryDb(): Db {
     },
     async unlink(userId, orgId) {
       const m = members.get(key(userId, orgId));
-      if (m) delete m.handle;
+      if (m) {
+        delete m.handle;
+        delete m.chat;
+      }
     },
     async createLinkCode(userId, orgId) {
       const code = newLinkCode();
@@ -142,9 +178,30 @@ export function memoryDb(): Db {
       if (!c || c.expires < Date.now()) return null;
       const m = members.get(key(c.userId, c.orgId));
       if (!m) return null;
-      for (const other of members.values()) if (other.handle === handleHash) delete other.handle;
+      for (const other of members.values()) {
+        if (other.handle === handleHash) {
+          delete other.handle;
+          delete other.chat;
+        }
+      }
       m.handle = handleHash;
       return { userId: c.userId, orgId: c.orgId };
+    },
+    async setChat(userId, orgId, chatId) {
+      const m = members.get(key(userId, orgId));
+      if (m?.handle) m.chat = chatId;
+    },
+    async setMorning(userId, orgId, on) {
+      const m = members.get(key(userId, orgId));
+      if (m) m.morning = on;
+    },
+    async morningMembers() {
+      return [...members]
+        .filter(([, m]) => m.handle && m.chat && m.morning !== false)
+        .map(([k, m]) => {
+          const [userId, orgId] = k.split("|");
+          return { userId, orgId, chatId: m.chat! };
+        });
     },
     async memberByHandle(handleHash) {
       for (const [k, m] of members) {
@@ -201,6 +258,40 @@ export function memoryDb(): Db {
     },
     async forget(eventId) {
       seen.delete(eventId);
+    },
+
+    async venuesByKeys(nameKeys) {
+      const want = new Set(nameKeys);
+      return clone([...venues.values()].filter((v) => want.has(v.nameKey)));
+    },
+    async getVenue(id) {
+      return venues.has(id) ? clone(venues.get(id)!) : null;
+    },
+    async saveVenues(list) {
+      for (const v of list) venues.set(v.id, clone(v));
+    },
+    async venuesNear(p, radiusKm, limit) {
+      return clone(near([...venues.values()], p, radiusKm, limit));
+    },
+    async venuePage(afterId, limit) {
+      return clone([...venues.values()].filter((v) => v.id > afterId).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit));
+    },
+    async deleteVenues(ids) {
+      for (const id of ids) venues.delete(id);
+    },
+    async venuesToEnrich(checkedBefore, limit) {
+      return clone(
+        [...venues.values()]
+          .filter((v) => (v.contact?.checkedAt ?? "") < checkedBefore)
+          .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
+          .slice(0, limit),
+      );
+    },
+    async optOut(kind, value) {
+      optouts.add(key(kind, optKey(value)));
+    },
+    async optOuts(kind) {
+      return new Set([...optouts].filter((k) => k.startsWith(`${kind}|`)).map((k) => k.slice(kind.length + 1)));
     },
   };
 }
@@ -282,7 +373,7 @@ export function postgresDb(url: string): Db {
       return !!(await one(sql`select 1 from members where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`));
     },
     async unlink(userId, orgId) {
-      await sql`update members set handle_hash = null where user_id = ${userId} and org_id = ${orgId}`;
+      await sql`update members set handle_hash = null, chat_id = null where user_id = ${userId} and org_id = ${orgId}`;
     },
     async createLinkCode(userId, orgId) {
       const code = newLinkCode();
@@ -296,10 +387,20 @@ export function postgresDb(url: string): Db {
       if (!c) return null;
       // A handle belongs to one member at a time, so linking it again moves it.
       const [, linked] = await sql.transaction([
-        sql`update members set handle_hash = null where handle_hash = ${handleHash}`,
+        sql`update members set handle_hash = null, chat_id = null where handle_hash = ${handleHash}`,
         sql`update members set handle_hash = ${handleHash} where user_id = ${c.user_id} and org_id = ${c.org_id} returning user_id`,
       ]);
       return linked.length ? { userId: c.user_id, orgId: c.org_id } : null;
+    },
+    async setChat(userId, orgId, chatId) {
+      await sql`update members set chat_id = ${chatId} where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`;
+    },
+    async setMorning(userId, orgId, on) {
+      await sql`update members set morning = ${on} where user_id = ${userId} and org_id = ${orgId}`;
+    },
+    async morningMembers() {
+      const rows = await sql`select user_id, org_id, chat_id from members where handle_hash is not null and chat_id is not null and morning`;
+      return rows.map((r) => ({ userId: r.user_id, orgId: r.org_id, chatId: r.chat_id }));
     },
     async memberByHandle(handleHash) {
       const r = await one(sql`select user_id, org_id from members where handle_hash = ${handleHash}`);
@@ -351,6 +452,52 @@ export function postgresDb(url: string): Db {
     async forget(eventId) {
       await sql`delete from processed_events where id = ${eventId}`;
     },
+
+    async venuesByKeys(nameKeys) {
+      if (!nameKeys.length) return [];
+      return (await sql`select data from venues where name_key = any(${nameKeys})`).map((r) => r.data);
+    },
+    async getVenue(id) {
+      return (await one(sql`select data from venues where id = ${id}`))?.data ?? null;
+    },
+    async saveVenues(list) {
+      // 50 rows per round trip: the nightly collector writes hundreds within one function run.
+      for (let i = 0; i < list.length; i += 50) {
+        await sql.transaction(
+          list.slice(i, i + 50).map(
+            (v) => sql`insert into venues (id, name_key, lat, lon, score, data, updated_at)
+              values (${v.id}, ${v.nameKey}, ${v.lat ?? null}, ${v.lon ?? null}, ${v.score ?? 0}, ${JSON.stringify(v)}, now())
+              on conflict (id) do update set name_key = excluded.name_key, lat = excluded.lat, lon = excluded.lon,
+                score = excluded.score, data = excluded.data, updated_at = now()`,
+          ),
+        );
+      }
+    },
+    async venuesNear(p, radiusKm, limit) {
+      const dLat = radiusKm / 111;
+      const dLon = radiusKm / (111 * Math.cos((p.lat * Math.PI) / 180));
+      const rows = await sql`select data from venues
+        where lat between ${p.lat - dLat} and ${p.lat + dLat} and lon between ${p.lon - dLon} and ${p.lon + dLon}
+        order by score desc, id limit ${limit * 2}`;
+      return near(rows.map((r) => r.data), p, radiusKm, limit);
+    },
+    async venuePage(afterId, limit) {
+      return (await sql`select data from venues where id > ${afterId} order by id limit ${limit}`).map((r) => r.data);
+    },
+    async deleteVenues(ids) {
+      if (ids.length) await sql`delete from venues where id = any(${ids})`;
+    },
+    async venuesToEnrich(checkedBefore, limit) {
+      const rows = await sql`select data from venues where coalesce(data->'contact'->>'checkedAt', '') < ${checkedBefore}
+        order by score desc, id limit ${limit}`;
+      return rows.map((r) => r.data);
+    },
+    async optOut(kind, value) {
+      await sql`insert into optouts (kind, value) values (${kind}, ${optKey(value)}) on conflict do nothing`;
+    },
+    async optOuts(kind) {
+      return new Set((await sql`select value from optouts where kind = ${kind}`).map((r) => r.value as string));
+    },
   };
 }
 
@@ -362,5 +509,7 @@ export function db(): Db {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_MEMORY_DB !== "true") {
     throw new Error("DATABASE_URL is not set. StaffScout needs Postgres in production.");
   }
-  return (instance = memoryDb());
+  // Next.js dev loads each route on its own, so keep one in-memory store for the whole process.
+  const g = globalThis as { __staffscoutMemoryDb?: Db };
+  return (instance = g.__staffscoutMemoryDb ??= memoryDb());
 }

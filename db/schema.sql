@@ -25,6 +25,9 @@ create table if not exists members (
   handle_hash text unique,                     -- HMAC of the iMessage handle; the handle itself is never stored
   primary key (user_id, org_id)
 );
+-- Linq's id for the member's chat (opaque, not a phone number), so the morning message can be sent.
+alter table members add column if not exists chat_id text;
+alter table members add column if not exists morning boolean not null default true;
 
 create table if not exists link_codes (
   code text primary key,
@@ -77,6 +80,30 @@ create table if not exists suppressions (
 create table if not exists processed_events (
   id text primary key,
   at timestamptz not null default now()
+);
+
+-- Venue store, filled nightly by /api/cron/collect from job boards, the food hygiene register,
+-- Companies House and event listings. Public business data shared by every agency, so no org_id;
+-- an agency's own copy of a venue lives in leads once they pitch it.
+create table if not exists venues (
+  id text primary key,
+  name_key text not null,                      -- normalised name, to match the same venue across sources
+  lat double precision,
+  lon double precision,
+  score int not null default 0,                -- as of the last save, for ordering
+  data jsonb not null,                         -- the Venue: place, signals, contact, people
+  updated_at timestamptz not null default now()
+);
+create index if not exists venues_name_key on venues (name_key);
+create index if not exists venues_place on venues (lat, lon);
+
+-- Venues and people who asked not to be collected (privacy objections). kind: 'venue' (a name_key)
+-- or 'person' (a lower-cased full name). The collector and the nightly research skip them.
+create table if not exists optouts (
+  kind text not null,
+  value text not null,
+  at timestamptz not null default now(),
+  primary key (kind, value)
 );
 
 -- The public demo on the landing page. It never expires and only ever sees sample data.

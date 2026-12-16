@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { postgresDb } from "../lib/db.ts";
-import type { Lead } from "../lib/types.ts";
+import type { Lead, Venue } from "../lib/types.ts";
 
 // Runs the real Postgres store end to end. Only with TEST_DATABASE_URL set (a Neon branch, not
 // production): `TEST_DATABASE_URL=... npm test`. Everything it writes is deleted at the end.
@@ -42,6 +42,11 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.consumeLinkCode(code, `h_${run}`), null, "a code works once");
     assert.equal(await db.isLinked("user_1", org), true);
     assert.deepEqual(await db.memberByHandle(`h_${run}`), { userId: "user_1", orgId: org });
+    await db.setChat("user_1", org, `chat_${run}`);
+    assert.ok((await db.morningMembers()).some((m) => m.chatId === `chat_${run}` && m.orgId === org));
+    await db.setMorning("user_1", org, false);
+    assert.equal((await db.morningMembers()).some((m) => m.chatId === `chat_${run}`), false, "morning off");
+    await db.setMorning("user_1", org, true);
 
     await db.saveSearch(org, "user_1", { leads: [lead("a"), lead("b")], selected: "a" });
     assert.deepEqual((await db.getSearch(org, "user_1")).leads.map((l) => l.id), ["a", "b"]);
@@ -73,7 +78,26 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
 
     await db.removeMember("user_1", org);
     assert.equal(await db.memberByHandle(`h_${run}`), null);
+
+    // Venue store (shared by all agencies).
+    const venue = (id: string, lat: number, score: number): Venue => ({
+      id, name: id, nameKey: `key${run}`, sector: "hotel", lat, lon: -0.13, score, signals: [], firstSeen: "", updatedAt: "",
+    });
+    const near = venue(`v_${run}_a`, 51.5137, 40);
+    const far = venue(`v_${run}_b`, 51.75, 90);
+    await db.saveVenues([near, far]);
+    await db.saveVenues([{ ...near, score: 60 }]);
+    assert.deepEqual((await db.venuesByKeys([`key${run}`])).map((v) => v.id).sort(), [near.id, far.id]);
+    assert.deepEqual((await db.venuesNear({ lat: 51.5137, lon: -0.13 }, 3, 10)).filter((v) => v.nameKey === `key${run}`).map((v) => [v.id, v.score]), [[near.id, 60]]);
+    assert.ok((await db.venuePage(`v_${run}_a`, 5)).some((v) => v.id === far.id), "pages run in id order");
+    assert.equal((await db.getVenue(near.id))?.score, 60);
+    assert.equal(await db.getVenue(`v_${run}_none`), null);
+    await db.optOut("person", `Test Person ${run}`);
+    assert.ok((await db.optOuts("person")).has(`test person ${run}`));
   } finally {
+    await db.deleteVenues([`v_${run}_a`, `v_${run}_b`]);
+    // Opt-outs are kept forever in production; remove only this test's row.
+    await (await import("@neondatabase/serverless")).neon(url!)`delete from optouts where value = ${`test person ${run}`}`;
     await db.deleteOrg(org);
     await db.deleteOrg(other);
   }

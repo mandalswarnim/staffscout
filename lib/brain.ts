@@ -1,6 +1,7 @@
 import type { Contact, Lead, Org } from "./types.ts";
-import { normaliseRole, searchJobs } from "./jobs.ts";
-import { toLeads } from "./score.ts";
+import { markStatus } from "./followup.ts";
+import { normaliseRole } from "./jobs.ts";
+import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
@@ -14,7 +15,7 @@ export type Ctx = { org: Org; userId: string; demo?: boolean };
 
 const HELP =
   `I'm StaffScout. I find London venues hiring right now and write the outreach for you.\n\n` +
-  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "pipeline" to see your deals`;
+  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "pipeline" to see your deals\n• "morning off" to stop the daily summary`;
 
 const ROLE_LABEL: Record<string, string> = {
   chef: "chefs",
@@ -42,6 +43,13 @@ function pickIndex(t: string): number | null {
   return m ? parseInt(m[1], 10) - 1 : null;
 }
 
+// UK PECR: limited companies can be emailed about business services; sole traders and partnerships need consent.
+const SOLE_TRADER_NOTE =
+  "\n\nI couldn't confirm this venue is a limited company. If it's a sole trader or partnership, you need their consent before emailing them again.";
+
+const defined = <T extends object>(o: T): Partial<T> =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 
 // One inbound text in, one reply out. Must finish well under 15s.
@@ -50,7 +58,10 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
   const { org, userId } = ctx;
   const orgId = org.id;
   const s = await db().getSearch(orgId, userId);
-  const lookup = (company: string): Promise<Contact> => (ctx.demo ? Promise.resolve({}) : findContact(company));
+  // Contact details a source already gave (phone, website) come first; the website lookup fills the rest.
+  // Venues researched overnight answer straight away.
+  const lookup = async (lead: Lead): Promise<Contact> =>
+    ctx.demo ? {} : lead.known?.checkedAt ? lead.known : { ...lead.known, ...defined(await findContact(lead.company, 6000, lead.known?.website)) };
 
   if (!t || /^(start|hi|hello|hey|help|\?)\b/.test(t)) return HELP;
 
@@ -60,6 +71,15 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     if (ctx.demo) return "Blocking works in your own account, not the demo.";
     await db().suppress(orgId, block[2]);
     return `Done. I won't email ${block[2]} again from your agency.`;
+  }
+
+  const morning = t.match(/^morning\s+(on|off)$/);
+  if (morning) {
+    if (ctx.demo) return "Morning messages work in your own account, not the demo.";
+    await db().setMorning(userId, orgId, morning[1] === "on");
+    return morning[1] === "on"
+      ? "Morning messages on. Each morning I'll text you the best new venues and any follow-ups due."
+      : `Morning messages off. Text "morning on" to start them again.`;
   }
 
   if (/^(pipeline|deals|status|crm)\b/.test(t)) {
@@ -77,7 +97,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     const all = await db().pipeline(orgId);
     const l = all[parseInt(statusCmd[2], 10) - 1];
     if (!l) return `No deal #${statusCmd[2]}. Text "pipeline" to see the list.`;
-    l.status = statusCmd[1] as Lead["status"];
+    markStatus(l, statusCmd[1] as Lead["status"]);
     await db().saveLead(orgId, l);
     return `${l.company} marked as ${l.status}.${l.status === "won" ? " Nice one." : ""}`;
   }
@@ -108,7 +128,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     }
 
     if (verb === "call") {
-      lead.contact ??= await lookup(lead.company);
+      lead.contact ??= await lookup(lead);
       await save();
       const { phone, website } = lead.contact;
       const how = phone
@@ -119,7 +139,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
 
     if (verb === "email") {
       if (ctx.demo) return "Sending email works in your own StaffScout account, not the demo. Start a free trial to try it.";
-      const [d, contact] = await Promise.all([lead.draft ?? draft(), lead.contact ?? lookup(lead.company)]);
+      const [d, contact] = await Promise.all([lead.draft ?? draft(), lead.contact ?? lookup(lead)]);
       if (!d) return overLimitMessage("draft");
       lead.draft = d;
       lead.contact = contact;
@@ -130,16 +150,16 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       }
       if (!(await use(orgId, "email"))) return overLimitMessage("email");
       const res = await sendEmail(contact.email, emailFor(lead, org), org);
-      if (res.ok) lead.status = "contacted";
+      if (res.ok) markStatus(lead, "contacted");
       else if (lead.status === "new") lead.status = "drafted";
       await save();
       if (!res.ok) return `Not sent: ${res.error}`;
       return !live
         ? `Test mode: sent the ${lead.company} email to your own inbox, not to the venue. Marked as contacted. Switch on live outreach in Settings when you're ready.`
-        : `Sent to ${contact.email}. ${lead.company} marked as contacted.`;
+        : `Sent to ${contact.email}. ${lead.company} marked as contacted.${lead.limitedCompany ? "" : SOLE_TRADER_NOTE}`;
     }
 
-    const [d, contact] = await Promise.all([draft(), lead.contact ?? lookup(lead.company)]);
+    const [d, contact] = await Promise.all([draft(), lead.contact ?? lookup(lead)]);
     if (!d) return overLimitMessage("draft");
     lead.draft = d;
     lead.contact = contact;
@@ -147,17 +167,19 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     await save();
     const bits = [contact.email, contact.phone].filter(Boolean).join(", ");
     const who = bits
-      ? `Contact (from ${contact.website}, please check): ${bits}`
+      ? `Contact${contact.website ? ` (from ${contact.website}` : " (from public listings"}, please check): ${bits}`
       : contact.website
         ? `No email or phone found. Their website: ${contact.website}`
         : "I couldn't find their website.";
-    return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
+    const person = lead.people?.[0];
+    const ask = person ? `\nAsk for: ${person.name} (${person.role}, from ${person.source})` : "";
+    return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}${ask}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 
   const selected = /^(sent|done|ok sent)\b/.test(t) && s.selected ? await db().getLead(orgId, s.selected) : null;
   if (selected) {
     const l = selected;
-    l.status = "contacted";
+    markStatus(l, "contacted");
     await db().saveLead(orgId, l);
     return `Logged ${l.company} as contacted. I'll keep it in your pipeline. Text "pipeline" anytime.`;
   }
@@ -171,16 +193,12 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     const area = parseArea(t);
     const hotels = /hotel/.test(t);
     if (!ctx.demo && !(await use(orgId, "search"))) return overLimitMessage("search");
-    const { ads, live } = await searchJobs(role, area, hotels, 6000, ctx.demo);
-    let leads = toLeads(ads);
-    // Show hotels only when there are enough of them; otherwise keep the pure score order.
-    const onlyHotels = leads.filter((l) => l.sector === "hotel");
-    if (hotels && onlyHotels.length >= 3) leads = onlyHotels;
+    const { leads, live } = await findLeads(role, area, hotels, { demo: ctx.demo });
     s.leads = leads.slice(0, 10);
     await db().saveSearch(orgId, userId, s);
     if (!leads.length) return `No fresh ads for ${ROLE_LABEL[role]} near ${area.split(",")[0]} right now. Try another role or "in Westminster".`;
     return (
-      `${leads.length} venue${leads.length > 1 ? "s" : ""} hiring ${ROLE_LABEL[role]} ${area === "London" ? "in" : "near"} ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
+      `${leads.length} venue${leads.length > 1 ? "s" : ""} ${leads.every((l) => l.adCount > 0) ? "hiring" : "that may need"} ${ROLE_LABEL[role]} ${area === "London" ? "in" : "near"} ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +
       leads.slice(0, 3).map(fmtLead).join("\n\n") +
       `\n\nSay "pitch 1" and I'll write the outreach.`
     );
