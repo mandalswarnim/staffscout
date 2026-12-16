@@ -323,6 +323,56 @@ async function resolves(host: string, ms: number): Promise<boolean> {
   }
 }
 
+// Mail servers per domain, kept for a day: one lookup covers every address on a group's domain.
+const mailCache = new Map<string, { ok: boolean | undefined; at: number }>();
+
+/**
+ * Can this domain receive email at all? Asked over DNS-over-HTTPS (free, no key). False when the
+ * domain doesn't exist, publishes a "null MX" (RFC 7505: no mail accepted), or has neither mail
+ * servers nor an address to fall back to. Undefined when the lookup itself failed: unsure is
+ * never treated as a no, so an address is only ever dropped on a clear answer.
+ */
+export async function acceptsMail(domain: string, ms = 3000): Promise<boolean | undefined> {
+  const host = domain.toLowerCase().replace(/^www\./, "");
+  const hit = mailCache.get(host);
+  if (hit && Date.now() - hit.at < 864e5) return hit.ok;
+  const ask = async (type: string) => {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?${new URLSearchParams({ name: host, type })}`, {
+      headers: { accept: "application/dns-json" },
+      signal: AbortSignal.timeout(Math.max(500, Math.min(ms, 3000))),
+    });
+    if (!res.ok) throw new Error(`dns ${res.status}`);
+    return (await res.json()) as { Status: number; Answer?: { type?: number; data?: string }[] };
+  };
+  let ok: boolean | undefined;
+  try {
+    const mx = await ask("MX");
+    if (mx.Status === 3) ok = false; // no such domain
+    else if (mx.Status !== 0) ok = undefined;
+    else {
+      const servers = (mx.Answer ?? []).filter((a) => a.type === 15).map((a) => String(a.data ?? "").trim());
+      if (servers.length) ok = !servers.every((d) => /^0\s+\.?$/.test(d));
+      // No MX record: mail goes to the domain's own address, if it has one (RFC 5321).
+      else ok = await resolves(host, ms);
+    }
+  } catch {
+    ok = undefined;
+  }
+  if (ok !== undefined) mailCache.set(host, { ok, at: Date.now() });
+  return ok;
+}
+
+/** The first address, best first, whose domain can receive email. One lookup per domain. */
+export async function firstDeliverable(emails: string[], deadline: number): Promise<string | undefined> {
+  const seen = new Map<string, boolean | undefined>();
+  for (const e of emails) {
+    const domain = e.split("@")[1] ?? "";
+    if (!seen.has(domain)) seen.set(domain, deadline - Date.now() < 500 ? undefined : await acceptsMail(domain, deadline - Date.now()));
+    if (seen.get(domain) !== false) return e;
+  }
+  return undefined;
+}
+
 /** Runs tasks `n` at a time. */
 async function inTurn<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
@@ -460,6 +510,58 @@ export async function findPlace(company: string, near = "London", timeoutMs = 50
   return undefined;
 }
 
+// OpenStreetMap through the Overpass API: free and keyless, nightly only. Mappers often record a
+// venue's website, phone and sometimes its email. Asked only around the venue's own address, and
+// capped (OSM_DAILY_LIMIT, default 200 a day) to stay well inside the public server's fair use.
+// OSM_LOOKUP=off turns it off; OVERPASS_URL points it at another Overpass server.
+export type OsmPlace = { name: string; website?: string; phone?: string; email?: string };
+const osmCalls = { day: "", used: 0 };
+const OSM_KINDS = {
+  amenity: "restaurant|bar|pub|cafe|nightclub|fast_food|biergarten|food_court|events_venue|conference_centre|casino",
+  tourism: "hotel|hostel|guest_house|apartment|motel",
+};
+
+/** The venue among OSM places near it: same name, with its own website, UK phone and email. */
+export function parseOverpass(json: unknown, company: string): OsmPlace | undefined {
+  const forms = nameForms(company).map(squash).filter((f, i, all) => f.length >= 5 || (i === 0 && f.length >= 4) || all.length === 1);
+  const elements = ((json as { elements?: { tags?: Record<string, string> }[] })?.elements ?? []).map((e) => e.tags ?? {});
+  for (const tags of elements) {
+    const name = squash(tags.name ?? "");
+    if (!name || !forms.some((f) => name === f || name.includes(f) || (name.length >= 5 && f.includes(name)))) continue;
+    const site = tags.website ?? tags["contact:website"] ?? tags.url;
+    const website = site && safeUrl(site) && !DIRECTORY.test(new URL(site).hostname) ? site : undefined;
+    const phone = ukPhone(tags.phone ?? tags["contact:phone"]);
+    const email = (tags.email ?? tags["contact:email"])?.split(/[;,\s]+/)[0]?.toLowerCase();
+    return { name: tags.name!, ...(website ? { website } : {}), ...(phone ? { phone } : {}), ...(email && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}) };
+  }
+  return undefined;
+}
+
+/** The venue on OpenStreetMap, looked for within 250m of where it is. */
+export async function findOsm(company: string, at: { lat: number; lon: number }, timeoutMs = 5000): Promise<OsmPlace | undefined> {
+  if (process.env.OSM_LOOKUP === "off" || timeoutMs < 500) return undefined;
+  const today = new Date().toISOString().slice(0, 10);
+  if (osmCalls.day !== today) Object.assign(osmCalls, { day: today, used: 0 });
+  if (osmCalls.used >= Number(process.env.OSM_DAILY_LIMIT ?? 200)) return undefined;
+  osmCalls.used++;
+  const around = `around:250,${at.lat.toFixed(6)},${at.lon.toFixed(6)}`;
+  const query = `[out:json][timeout:8];(${Object.entries(OSM_KINDS)
+    .map(([k, v]) => `nwr(${around})["name"]["${k}"~"^(${v})$"];`)
+    .join("")});out tags 100;`;
+  try {
+    const res = await fetch(process.env.OVERPASS_URL || "https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "venue-research/1.0" },
+      body: new URLSearchParams({ data: query }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return undefined;
+    return parseOverpass(await res.json(), company);
+  } catch {
+    return undefined; // Off for tonight: the other lookups still run.
+  }
+}
+
 /** Addresses search snippets show for the venue's domain, when its pages only have a contact form. */
 async function searchEmails(domain: string, company: string, timeoutMs = 5000): Promise<string[]> {
   const hits = await webSearch(`"@${domain.replace(/^www\./, "")}" ${company}`, timeoutMs);
@@ -494,7 +596,23 @@ function usefulLinks(home: Page, deep: boolean): string[] {
  */
 export async function research(
   company: string,
-  { timeoutMs = 6000, website, deep = false, near = "London" }: { timeoutMs?: number; website?: string; deep?: boolean; near?: string } = {},
+  {
+    timeoutMs = 6000,
+    website,
+    deep = false,
+    near = "London",
+    at,
+    skip,
+  }: {
+    timeoutMs?: number;
+    website?: string;
+    deep?: boolean;
+    near?: string;
+    /** The venue's own location, when known: OpenStreetMap is then asked what is there. */
+    at?: { lat: number; lon: number };
+    /** Addresses never to use (they bounced). Lower case. */
+    skip?: Set<string>;
+  } = {},
 ): Promise<Research> {
   const none = { contact: {}, people: [] };
   if (process.env.CONTACT_LOOKUP === "off") return none;
@@ -532,6 +650,25 @@ export async function research(
     trusted.add(p.url);
     return [p];
   };
+  // Nightly, before Google Maps (free, so Maps' small allowance goes further): OpenStreetMap around
+  // the venue's own address. Asked at most once per venue.
+  let osm: OsmPlace | undefined;
+  let askedOsm = false;
+  const askOsm = async () => {
+    if (deep && at && !askedOsm) {
+      askedOsm = true;
+      osm = await findOsm(company, at, Math.min(5000, deadline - Date.now()));
+    }
+    return osm;
+  };
+  const fromOsm = async () => {
+    const found = await askOsm();
+    const p = found?.website ? await page(found.website, deadline) : null;
+    if (!p || homes.some((h) => h.url === p.url)) return [];
+    trusted.add(p.url);
+    return [p];
+  };
+  if (!homes.length) homes.push(...(await fromOsm()));
   if (!homes.length) homes.push(...(await fromMaps()));
   if (!homes.length && deep) homes.push(...(await searched()));
 
@@ -543,7 +680,8 @@ export async function research(
     // A namesake abroad or elsewhere in the UK (The Claridges in Delhi, The Imperial in Llandudno).
     if (!trusted.has(home.url) && !inLondon(textOf(html), multiSite(company))) {
       if (i === homes.length - 1 && deep) {
-        homes.push(...(await fromMaps()));
+        homes.push(...(await fromOsm()));
+        if (i === homes.length - 1) homes.push(...(await fromMaps()));
         if (i === homes.length - 1 && !usedSearch) {
           usedSearch = true;
           homes.push(...(await searched()).filter((p) => !homes.some((h) => h.url === p.url)));
@@ -551,24 +689,31 @@ export async function research(
       }
       continue;
     }
-    const at = new URL(home.url);
-    const { people, instagram, emails, ...found } = extract(html, at.hostname, company);
-    let email = found.email;
-    if (!email && deep) {
-      const wantedKey = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
-      email = (await searchEmails(at.hostname, company))
-        .filter((e) => venueEmail(e, at.hostname, wantedKey) && rankEmail(e, company, people) < UNUSABLE)
-        .sort((a, b) => rankEmail(a, company, people) - rankEmail(b, company, people))[0];
-    }
-    const site = at.pathname.length > 1 ? at.origin + at.pathname : at.origin;
+    const here = new URL(home.url);
+    const { people, instagram, emails, ...found } = extract(html, here.hostname, company);
+    const usable = (list: string[]) => list.filter((e) => !skip?.has(e.toLowerCase()));
+    const wantedKey = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
+    const fits = (list: string[]) =>
+      usable(list)
+        .filter((e) => venueEmail(e, here.hostname, wantedKey) && rankEmail(e, company, people) < UNUSABLE)
+        .sort((a, b) => rankEmail(a, company, people) - rankEmail(b, company, people));
+    let candidates = usable(emails);
+    // Nothing on the site: the email mappers recorded on OpenStreetMap, then search snippets.
+    if (!candidates.length && deep) candidates = fits([(await askOsm())?.email ?? ""].filter(Boolean));
+    if (!candidates.length && deep) candidates = fits(await searchEmails(here.hostname, company));
+    // Drop addresses whose domain can't receive mail; the next best on a working domain is used.
+    const email = await firstDeliverable(candidates, deadline);
+    const site = here.pathname.length > 1 ? here.origin + here.pathname : here.origin;
     return {
-      contact: Object.fromEntries(Object.entries({ website: site, email, phone: found.phone ?? place?.phone, instagram }).filter(([, v]) => v)) as Contact,
+      contact: Object.fromEntries(Object.entries({ website: site, email, phone: found.phone ?? place?.phone ?? osm?.phone, instagram }).filter(([, v]) => v)) as Contact,
       people,
       place,
     };
   }
-  // No usable website, but Maps still gives the phone and the address.
-  return place ? { contact: Object.fromEntries(Object.entries({ website: place.website, phone: place.phone }).filter(([, v]) => v)) as Contact, people: [], place } : none;
+  // No usable website, but Maps (or OpenStreetMap) still gives the phone, and Maps the address.
+  const phone = place?.phone ?? osm?.phone;
+  if (!place && !phone) return none;
+  return { contact: Object.fromEntries(Object.entries({ website: place?.website, phone }).filter(([, v]) => v)) as Contact, people: [], ...(place ? { place } : {}) };
 }
 
 /** The quick lookup used by the chat. */

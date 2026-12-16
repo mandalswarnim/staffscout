@@ -1,7 +1,7 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 // Everything an agency sees or changes needs a signed-in member. The landing page, its demo,
-// health check and the three webhooks (which check their own signatures) stay public.
+// health check and the webhooks (which check their own signatures) stay public.
 const isPrivate = createRouteMatcher([
   "/dashboard(.*)",
   "/settings(.*)",

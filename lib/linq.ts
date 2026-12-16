@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { signedBy } from "./webhook.ts";
 
 const BASE = "https://api.linqapp.com/api/partner/v3";
 const headers = () => ({ Authorization: `Bearer ${process.env.LINQ_API_KEY}`, "Content-Type": "application/json" });
@@ -41,16 +41,5 @@ export function parseInbound(body: any): { eventId?: string; chatId?: string; fr
 export function verify(raw: string, headers: Headers, now = Date.now()): boolean {
   const secret = process.env.LINQ_WEBHOOK_SECRET;
   if (!secret) return process.env.NODE_ENV !== "production";
-  const id = headers.get("webhook-id");
-  const ts = headers.get("webhook-timestamp");
-  const sigs = headers.get("webhook-signature");
-  if (!id || !ts || !sigs) return false;
-  if (!(Math.abs(now / 1000 - Number(ts)) <= 300)) return false; // replay protection
-  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
-  const expected = createHmac("sha256", key).update(`${id}.${ts}.${raw}`).digest();
-  return sigs.split(" ").some((sig) => {
-    if (!sig.startsWith("v1,")) return false;
-    const given = Buffer.from(sig.slice(3), "base64");
-    return given.length === expected.length && timingSafeEqual(given, expected);
-  });
+  return signedBy(secret, raw, { id: headers.get("webhook-id"), ts: headers.get("webhook-timestamp"), sigs: headers.get("webhook-signature") }, now);
 }

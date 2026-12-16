@@ -9,7 +9,7 @@ export const testMode = (p: Pick<Profile, "outreachLive">) => process.env.OUTREA
 export async function sendEmail(
   to: string | undefined,
   mail: { subject: string; text: string },
-  p: Pick<Profile, "name" | "senderName" | "replyTo" | "outreachLive">,
+  p: Pick<Profile, "name" | "senderName" | "replyTo" | "outreachLive"> & { id?: string },
   timeoutMs = 6000,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const key = process.env.RESEND_API_KEY;
@@ -32,6 +32,12 @@ export async function sendEmail(
         ...(p.replyTo.trim() ? { reply_to: p.replyTo.trim() } : {}),
         subject: test ? `[TEST] ${mail.subject}` : mail.subject,
         text: mail.text,
+        // Read back by the bounce webhook (lib/bounce.ts): which agency sent it, and whether it went
+        // to a venue. Tag values may only hold letters, digits, _ and -.
+        tags: [
+          ...(p.id ? [{ name: "org", value: p.id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256) }] : []),
+          { name: "mode", value: test ? "test" : "live" },
+        ],
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
