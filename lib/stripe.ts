@@ -71,11 +71,14 @@ export async function syncSubscription(sub: Stripe.Subscription): Promise<void> 
     throw new Error(`subscription ${sub.id} is for ${customerId}, but agency ${org.id} has ${org.stripeCustomerId}`);
   }
   const orgId = org.id;
-  const end = sub.items?.data?.[0]?.current_period_end ?? (sub as unknown as { current_period_end?: number }).current_period_end;
+  const legacy = sub as unknown as { current_period_start?: number; current_period_end?: number };
+  const start = sub.items?.data?.[0]?.current_period_start ?? legacy.current_period_start;
+  const end = sub.items?.data?.[0]?.current_period_end ?? legacy.current_period_end;
   await db().setBilling(orgId, {
     customerId,
     subscriptionId: sub.id,
     status: sub.status,
+    periodStart: start ? new Date(start * 1000).toISOString() : null,
     periodEnd: end ? new Date(end * 1000).toISOString() : null,
   });
 }

@@ -11,7 +11,14 @@ const sub = (over: Partial<Record<string, unknown>>) =>
     customer: "cus_1",
     status: "active",
     metadata: {},
-    items: { data: [{ current_period_end: Math.floor(Date.parse("2027-02-01T00:00:00Z") / 1000) }] },
+    items: {
+      data: [
+        {
+          current_period_start: Math.floor(Date.parse("2027-01-01T00:00:00Z") / 1000),
+          current_period_end: Math.floor(Date.parse("2027-02-01T00:00:00Z") / 1000),
+        },
+      ],
+    },
     ...over,
   }) as unknown as Stripe.Subscription;
 
@@ -21,6 +28,7 @@ test("a Stripe subscription is copied onto its agency, found by metadata or cust
   let org = (await db().getOrg("org_bill"))!;
   assert.equal(org.stripeCustomerId, "cus_1");
   assert.equal(org.subStatus, "active");
+  assert.equal(org.periodStart, "2027-01-01T00:00:00.000Z");
   assert.equal(org.periodEnd, "2027-02-01T00:00:00.000Z");
   assert.equal(access(org).state, "active");
 

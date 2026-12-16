@@ -26,6 +26,8 @@ create table if not exists members (
   primary key (user_id, org_id)
 );
 -- Linq's id for the member's chat (opaque, not a phone number), so the morning message can be sent.
+-- Start of the current billing period: a failed renewal's grace week counts from here.
+alter table orgs add column if not exists period_start timestamptz;
 alter table members add column if not exists chat_id text;
 alter table members add column if not exists morning boolean not null default true;
 
