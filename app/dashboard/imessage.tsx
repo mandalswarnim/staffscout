@@ -2,34 +2,43 @@
 import { useEffect, useState } from "react";
 import type { DashData } from "./types.ts";
 
-// Sells the iMessage agent from the dashboard. Not connected: what it does, an example and one
-// button that opens Messages with the link code typed in. Connected: a short tip strip.
+// A quiet nudge to use StaffScout by text. One slim strip: connect (it opens in place to show
+// the code and an Open Messages button), or, once connected, a tip. Can be hidden for a week.
 
-const HIDE_KEY = "staffscout.imessage.later";
-const HIDE_MS = 3 * 864e5;
+const HIDE_KEY = "staffscout.imessage.hidden";
+const HIDE_MS = 7 * 864e5;
 const TIPS = [
-  `Text "hotels hiring chefs in Soho" to search from anywhere.`,
   `Text "pitch 1" and the draft lands in your messages.`,
+  `Text "hotels hiring chefs in Soho" to search from anywhere.`,
   `Text "pipeline" between shifts to see where every deal is.`,
-  `Each morning you get the best new venues by text. "morning off" stops it.`,
+  `Your morning message has the best new venues. "morning off" stops it.`,
 ];
 
 const smsHref = (number: string, body?: string) => `sms:${number}${body ? `?&body=${encodeURIComponent(body)}` : ""}`;
 
+function Bubble() {
+  return (
+    <svg className="imsg__icon" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect x="1" y="1" width="26" height="26" rx="8" />
+      <path d="M8 12.5c0-2.5 2.7-4.5 6-4.5s6 2 6 4.5-2.7 4.5-6 4.5c-.6 0-1.2-.1-1.8-.2L9.5 18.5l.6-2.6C8.8 15 8 13.8 8 12.5Z" />
+    </svg>
+  );
+}
+
 export default function Imessage({ data }: { data: DashData | null }) {
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [later, setLater] = useState(true); // start hidden until we've read the choice, to avoid a flash
+  const [hidden, setHidden] = useState(true); // until the saved choice is read, to avoid a flash
   const [justLinked, setJustLinked] = useState(false);
-  const [tip] = useState(() => TIPS[Math.floor(Math.random() * TIPS.length)]);
+  const [tip, setTip] = useState(TIPS[0]);
   const linked = data?.imessage.linked ?? false;
   const number = data?.imessage.number ?? "";
 
   useEffect(() => {
-    const at = Number(localStorage.getItem(HIDE_KEY) || 0);
-    setLater(Date.now() - at < HIDE_MS);
+    setHidden(Date.now() - Number(localStorage.getItem(HIDE_KEY) || 0) < HIDE_MS);
+    setTip(TIPS[Math.floor(Math.random() * TIPS.length)]);
   }, []);
-  // The dashboard refreshes every few seconds, so the card notices when the code has been texted.
+  // The dashboard refreshes every few seconds, so the strip notices when the code has been texted.
   useEffect(() => {
     if (linked && code) {
       setJustLinked(true);
@@ -37,84 +46,57 @@ export default function Imessage({ data }: { data: DashData | null }) {
     }
   }, [linked, code]);
 
-  if (!data) return null;
-
-  if (justLinked) {
-    return (
-      <section className="imsg imsg--done" aria-live="polite">
-        <h2 className="imsg__h">You're connected</h2>
-        <p>Try it now: text <b>hotels hiring chefs</b> to StaffScout. Tomorrow morning you'll get your first summary.</p>
-        <div className="imsg__actions">
-          {number && <a className="btn btn--ink" href={smsHref(number, "hotels hiring chefs")}>Send your first text</a>}
-          <button type="button" className="btn btn--card" onClick={() => setJustLinked(false)}>Done</button>
-        </div>
-      </section>
-    );
-  }
-
-  if (linked) {
-    return (
-      <p className="imsg-tip">
-        <span>{tip}</span>
-        {number && <a className="textlink" href={smsHref(number)}>Open Messages</a>}
-      </p>
-    );
-  }
+  if (!data || (hidden && !code && !justLinked)) return null;
 
   async function connect() {
     setError("");
     const r = await fetch("/api/app/link", { method: "POST" }).catch(() => null);
     if (!r?.ok) return setError("Couldn't create a code. Try again.");
-    const j = await r.json();
-    setCode(j.code);
+    setCode((await r.json()).code);
   }
   function hide() {
     localStorage.setItem(HIDE_KEY, String(Date.now()));
-    setLater(true);
+    setHidden(true);
+    setCode(null);
   }
+  const close = <button type="button" className="imsg__close" onClick={hide} aria-label="Hide for a week">×</button>;
 
-  if (later && !code) {
+  if (justLinked) {
     return (
-      <p className="imsg-tip">
-        <span>StaffScout works best by text: leads, pitches and follow-ups in iMessage.</span>
-        <button type="button" className="textlink imsg__link" onClick={() => { setLater(false); connect(); }}>Connect iMessage</button>
-      </p>
+      <div className="imsg imsg--done" role="status">
+        <Bubble />
+        <p className="imsg__text"><b>iMessage connected.</b> Try texting &ldquo;hotels hiring chefs&rdquo;.</p>
+        {number && <a className="btn btn--ink imsg__btn" href={smsHref(number, "hotels hiring chefs")}>Send it</a>}
+        <button type="button" className="imsg__close" onClick={() => setJustLinked(false)} aria-label="Close">×</button>
+      </div>
     );
   }
-
+  if (linked) {
+    return (
+      <div className="imsg">
+        <Bubble />
+        <p className="imsg__text">{tip}</p>
+        {number && <a className="textlink imsg__more" href={smsHref(number)}>Open Messages</a>}
+        {close}
+      </div>
+    );
+  }
   return (
-    <section className="imsg" aria-labelledby="imsg-h">
-      <div className="imsg__copy">
-        <h2 id="imsg-h" className="imsg__h">Run StaffScout from your iPhone</h2>
-        <p>Everything on this page works by text, so you can find and pitch venues between shifts.</p>
-        <ul className="imsg__list">
-          <li><b>Every morning</b>: the best new venues and who to follow up, in one message.</li>
-          <li><b>Pitch from anywhere</b>: text "pitch 2" and get a draft back in seconds.</li>
-          <li><b>Search by text</b>: "security in Shoreditch", "hotels hiring chefs".</li>
-        </ul>
-      </div>
-      <div className="imsg__demo" aria-hidden="true">
-        <p className="bubble bubble--user">hotels hiring chefs</p>
-        <p className="bubble bubble--agent">3 hotels hiring chefs near you. 1. Riverside Grand Hotel, score 71…</p>
-        <p className="bubble bubble--user">pitch 1</p>
-      </div>
-      {code ? (
+    <div className={`imsg${code ? " imsg--open" : ""}`}>
+      <Bubble />
+      <p className="imsg__text"><b>StaffScout works by text too.</b> Leads, pitches and follow-ups in iMessage, between shifts.</p>
+      {!code && <button type="button" className="btn btn--card imsg__btn" onClick={connect}>Connect iMessage</button>}
+      {close}
+      {code && (
         <div className="imsg__step">
-          <p>From your iPhone, text this to <span className="fig">{number || "the StaffScout number"}</span> within 15 minutes:</p>
-          <p className="code">LINK {code}</p>
+          <p>From your iPhone, text <span className="code imsg__code">LINK {code}</span> to <span className="fig">{number || "the StaffScout number"}</span> within 15 minutes.</p>
           <div className="imsg__actions">
             {number && <a className="btn btn--ink" href={smsHref(number, `LINK ${code}`)}>Open Messages</a>}
             <button type="button" className="btn btn--card" onClick={connect}>New code</button>
           </div>
-          <p className="note">This page updates by itself once it's connected.</p>
-        </div>
-      ) : (
-        <div className="imsg__actions">
-          <button type="button" className="btn btn--ink" onClick={connect}>Connect iMessage</button>
-          <button type="button" className="btn btn--card" onClick={hide}>Later</button>
         </div>
       )}
-      {error && <p className="note" role="alert">{error}</p>}
-    </section>
+      {error && <p className="note imsg__step" role="alert">{error}</p>}
+    </div>
   );
 }
