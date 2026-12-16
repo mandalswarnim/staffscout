@@ -3,7 +3,8 @@ import { db } from "./db.ts";
 import { outcodeOf } from "./geo.ts";
 import { research, ukPhone } from "./contacts.ts";
 import { isDirector, whoToAsk } from "./people.ts";
-import { companyByName, pool, startBudget } from "./sources.ts";
+import { companyByName, companyByNumber, pool, startBudget, type Company } from "./sources.ts";
+import { businessOf, EVENT_STAFFING } from "./rivals.ts";
 import { isLead, scoreVenue } from "./venues.ts";
 import type { Summary } from "./collect.ts";
 import { allowance, hunt, wantsHunter } from "./hunter.ts";
@@ -19,7 +20,7 @@ export const RESEARCH_VERSION = 3; // 3: GM and hiring contacts with their own a
 export function applyResearch(
   v: Venue,
   r: Awaited<ReturnType<typeof research>>,
-  company: Awaited<ReturnType<typeof companyByName>>,
+  company: Company | null,
   now: Date,
   noPeople = new Set<string>(),
 ): Venue {
@@ -45,7 +46,18 @@ export function applyResearch(
   if (company) {
     v.companyNumber ??= company.number;
     v.limitedCompany = true;
+    if (company.sic?.length) {
+      v.sic = company.sic;
+      v.business = businessOf(company.sic);
+    }
   }
+  // Another staffing, recruitment or guarding business, by its SIC codes or its own website. An
+  // event staffing firm is kept as a subcontract client (shown only while it advertises for staff).
+  if (v.business === "agency" || r.site?.agency) {
+    const events = v.subcontract || r.site?.eventStaffing || EVENT_STAFFING.test(v.name);
+    v.subcontract = events || undefined;
+    v.rival = !events || undefined;
+  } else v.rival = undefined;
   v.score = scoreVenue(v, now.getTime());
   return v;
 }
@@ -65,8 +77,7 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
   const done: Venue[] = [];
   await pool(venues, 6, async (v) => {
     if (Date.now() - start > budgetMs) return; // leave the rest for the next run
-    const [r, company] = await Promise.all([
-      research(v.name, {
+    const r = await research(v.name, {
         timeoutMs: 12_000,
         website: v.contact?.website,
         deep: true,
@@ -74,12 +85,16 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
         // Only the venue's own address is worth asking OpenStreetMap about, not a registered office.
         at: v.placeFrom === "premises" && v.lat != null && v.lon != null ? { lat: v.lat, lon: v.lon } : undefined,
         skip: bounced,
-      }),
-      v.companyNumber ? Promise.resolve(null) : companyByName(v.name),
-    ]);
+      });
+    // The company number on the venue's own site is the surest match; else the one a source gave,
+    // else an exact name match. Each is asked again only when its SIC codes are still unknown.
+    const number = r.site?.companyNumber ?? v.companyNumber;
+    const company = number && (r.site?.companyNumber || !v.sic) ? await companyByNumber(number) : !v.sic ? await companyByName(v.name) : null;
     done.push(applyResearch(v, r, company, now, noPeople));
   });
   await db().saveVenues(done);
+  // Rivals are never collected again, whichever source mentions them.
+  await Promise.all(done.filter((v) => v.rival).map((v) => db().optOut("rival", v.nameKey)));
   forHunter?.push(...done.filter((v) => wantsHunter(v, now)));
   const found = done.filter((v) => v.contact?.email || v.contact?.phone).length;
   return { source: "enrich", found, created: 0, updated: done.length, ms: Date.now() - start };

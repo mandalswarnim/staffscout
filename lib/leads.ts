@@ -3,6 +3,7 @@ import { db } from "./db.ts";
 import { LONDON, placeCentre } from "./geo.ts";
 import { searchJobs } from "./jobs.ts";
 import { toLeads } from "./score.ts";
+import { agencyAd } from "./sources.ts";
 import { fitsVenue, isLead, nameKey, venueToLead } from "./venues.ts";
 
 // Leads for a search ("hotels hiring chefs in Soho"): the nightly venue store first, which has
@@ -32,7 +33,9 @@ export async function findLeads(
   // Never mix the fictional sample (used when the job board is down) into real venues.
   if (!live && stored.length) return pick(stored, hotels, true);
   const seen = new Set(stored.map((l) => nameKey(l.company)));
-  const fresh = toLeads(ads).filter((l) => !seen.has(nameKey(l.company)));
+  // The same checks as the nightly collector: no ads for an unnamed client, no known rivals.
+  const rivals = await db().optOuts("rival");
+  const fresh = toLeads(ads.filter((a) => !agencyAd(a.description))).filter((l) => !seen.has(nameKey(l.company)) && !rivals.has(nameKey(l.company)));
   return pick([...stored, ...fresh].sort((a, b) => b.score - a.score), hotels, live || stored.length > 0);
 }
 

@@ -1,6 +1,7 @@
 import type { Contact, Person } from "./types.ts";
 import { cleanPostcode } from "./geo.ts";
 import { ROLES, roleOrder } from "./people.ts";
+import { agencySite, companyNumberIn, EVENT_STAFFING } from "./rivals.ts";
 
 // Finds a venue's website, then reads its own pages for an email, phone and the people who run it.
 // No search API: the domain is guessed from the name and accepted only if the site names the venue.
@@ -613,7 +614,13 @@ const USEFUL = /contact|about|careers|jobs|vacanc|recruit|work-with-us|work-for-
 const FALLBACK = ["/contact", "/contact-us", "/about", "/about-us", "/careers", "/jobs"];
 const DEEP_ONLY = /privacy|legal|terms/i;
 
-export type Research = { contact: Contact; people: Person[]; place?: Place };
+export type Research = {
+  contact: Contact;
+  people: Person[];
+  place?: Place;
+  /** The company number the site shows, and whether the site reads like a staffing, recruitment or guarding business. */
+  site?: { companyNumber?: string; agency: boolean; eventStaffing: boolean };
+};
 
 // Listing, booking and social sites: they name the venue but are not its own website.
 const DIRECTORY =
@@ -902,6 +909,8 @@ export async function research(
     if (!candidates.length && deep) candidates = fits(await searchEmails(here.hostname, company));
     // Drop addresses whose domain can't receive mail; the next best on a working domain is used.
     const working = (await allDeliverable(candidates, deadline)).slice(0, 5);
+    const plain = textOf(html);
+    const siteFacts = { companyNumber: companyNumberIn(plain), agency: agencySite(plain), eventStaffing: EVENT_STAFFING.test(plain.slice(0, 20_000)) && agencySite(plain) };
     const email = working[0];
     const site = here.pathname.length > 1 ? here.origin + here.pathname : here.origin;
     return {
@@ -910,6 +919,7 @@ export async function research(
       ) as Contact,
       people,
       place,
+      site: siteFacts,
     };
   }
   // No usable website, but Maps (or OpenStreetMap) still gives the phone, and Maps the address.

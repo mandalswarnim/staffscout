@@ -106,7 +106,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                   {c.website && <div><dt>Website</dt><dd><a className="textlink" href={c.website} target="_blank" rel="noreferrer">{c.website.replace(/^https?:\/\/(www\.)?/, "")}</a></dd></div>}
                   {c.linkedin && <div><dt>LinkedIn</dt><dd><a className="textlink" href={c.linkedin} target="_blank" rel="noreferrer">Company page</a></dd></div>}
                   {c.instagram && <div><dt>Instagram</dt><dd><a className="textlink" href={c.instagram} target="_blank" rel="noreferrer">{c.instagram.replace(/^https?:\/\/(www\.)?/, "")}</a></dd></div>}
-                  {venue?.limitedCompany && <div><dt>Company</dt><dd>Limited company{venue.companyNumber ? ` (${venue.companyNumber})` : ""}</dd></div>}
+                  {venue?.limitedCompany && <div><dt>Company</dt><dd>{venue.business === "hospitality" ? "Confirmed hospitality business" : "Limited company"}{venue.companyNumber ? ` (${venue.companyNumber})` : ""}</dd></div>}
+                  {venue?.subcontract && <div><dt>Type</dt><dd>Event staffing firm: supply them as a subcontractor</dd></div>}
                 </dl>
               ) : (
                 <p className="muted">{a.ok ? "Nothing found yet. Press Pitch and I'll look it up." : "Shown with an active plan."}</p>

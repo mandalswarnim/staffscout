@@ -3,6 +3,7 @@ import type { Found } from "./sources.ts";
 import { fitsRole, normaliseRole } from "./jobs.ts";
 import { chainOf, notAClient, slug } from "./score.ts";
 import { whoToAsk } from "./people.ts";
+import { businessOf } from "./rivals.ts";
 import { AREAS, km, type Point } from "./geo.ts";
 
 // The venue store: one record per real venue, merged from every source, scored on what it shows.
@@ -72,6 +73,8 @@ export function merge(v: Venue, f: Found, outcode: string | undefined, now: Date
   }
   v.companyNumber ??= f.companyNumber;
   if (f.companyNumber) v.limitedCompany = true;
+  if (f.sic?.length && !v.sic?.length) Object.assign(v, { sic: f.sic, business: businessOf(f.sic) });
+  if (f.subcontract) v.subcontract = true;
   if (v.sector === "other" && f.sector) v.sector = f.sector;
   // A register's capitals lose to a job board's "Cafe Joie".
   if (v.name === v.name.toUpperCase() && f.name !== f.name.toUpperCase()) v.name = f.name;
@@ -94,9 +97,19 @@ const hiring = (v: Venue) => v.signals.filter((s) => s.kind === "hiring");
 const upcoming = (v: Venue, now: number) => v.signals.filter((s) => s.kind === "event" && Date.parse(s.at) >= now - DAY);
 const opened = (v: Venue) => v.signals.filter((s) => s.kind === "new");
 
-/** A registered office alone could be an accountant's address: not a venue to visit or call. */
-/** Agencies and non-hospitality employers stored before the client filter knew them are never leads either. */
-export const isLead = (v: Venue) => v.signals.some((s) => s.source !== "companies-house") && !notAClient(v.name);
+/**
+ * Is this a workplace to offer staff to?
+ * - Never another staffing, recruitment or guarding business (by name, SIC codes or its website).
+ * - An event staffing firm only while it advertises for staff (supplied as a subcontractor).
+ * - A Companies House record alone only once research found the venue's own premises: a
+ *   registered office could be an accountant's address.
+ */
+export function isLead(v: Venue): boolean {
+  if (v.rival) return false;
+  if (v.subcontract) return hiring(v).length > 0;
+  if (notAClient(v.name) || v.business === "agency") return false;
+  return v.signals.some((s) => s.source !== "companies-house") || v.placeFrom === "premises";
+}
 
 /** Ready to pitch: research found an email for it. Only these are offered on the dashboard and in the morning. */
 export const reachable = (v: Venue) => isLead(v) && !!v.contact?.email;
@@ -136,6 +149,8 @@ export function scoreVenue(v: Venue, now = Date.now()): number {
   if (named.some((p) => p.email)) score += 6;
   else if (named.length) score += 3;
   if (chainOf(v.name)) score -= 25;
+  // Confirmed at Companies House as a hotel, restaurant, bar, club, caterer or event venue.
+  if (v.business === "hospitality") score += 8;
   return Math.max(0, Math.min(99, Math.round(score)));
 }
 
@@ -147,6 +162,7 @@ export function whyOf(v: Venue, now = Date.now()): string {
     const fresh = ads.some((s) => now - Date.parse(s.at) < 2 * DAY);
     parts.push(`${ads.length} open role${ads.length > 1 ? "s" : ""} (${titles.slice(0, 3).join(", ")})${fresh ? ", posted in the last 48h" : ""}`);
   }
+  if (v.subcontract) parts.unshift("event staffing firm hiring now: supply them as a subcontractor");
   if (opened(v).some((s) => s.source === "fsa")) parts.push("newly opened, awaiting its first hygiene inspection");
   else if (opened(v).length) parts.push("new company registered");
   const events = upcoming(v, now);
@@ -189,5 +205,7 @@ export function venueToLead(v: Venue, now = Date.now()): Lead {
     people: whoToAsk(v.people),
     known: v.contact,
     limitedCompany: v.limitedCompany,
+    ...(v.business === "hospitality" ? { verified: true } : {}),
+    ...(v.subcontract ? { subcontract: true } : {}),
   };
 }

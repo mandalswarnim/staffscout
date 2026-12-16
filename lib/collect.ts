@@ -27,10 +27,11 @@ export async function place(found: Found[]): Promise<(string | undefined)[]> {
 /** Merges finds into the store: the same venue from any source, any night, becomes one record. */
 export async function absorb(found: Found[], outcodes: (string | undefined)[], now = new Date()): Promise<{ created: number; updated: number }> {
   // Venues and people who objected are never collected again.
-  const [noVenues, noPeople] = await Promise.all([db().optOuts("venue"), db().optOuts("person")]);
+  // Rival staffing and guarding firms found by research are skipped the same way.
+  const [noVenues, noPeople, rivals] = await Promise.all([db().optOuts("venue"), db().optOuts("person"), db().optOuts("rival")]);
   const kept = found
     .map((f, i) => ({ f, outcode: outcodes[i] }))
-    .filter(({ f }) => !noVenues.has(nameKey(f.name)))
+    .filter(({ f }) => !noVenues.has(nameKey(f.name)) && !rivals.has(nameKey(f.name)))
     .map(({ f, outcode }) => ({ f: f.people ? { ...f, people: f.people.filter((p) => !noPeople.has(p.name.toLowerCase())) } : f, outcode }));
   found = kept.map((k) => k.f);
   outcodes = kept.map((k) => k.outcode);

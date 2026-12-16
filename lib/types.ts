@@ -36,6 +36,10 @@ export type Lead = {
   people?: Person[]; // who to ask for, with where the name came from
   known?: Contact; // contact details a source already gave; merged into `contact` on lookup
   limitedCompany?: boolean;
+  /** Confirmed at Companies House as a hospitality business. */
+  verified?: boolean;
+  /** An event staffing firm that is hiring: the agency would supply it as a subcontractor. */
+  subcontract?: boolean;
   contactedAt?: string; // ISO: when it was last marked contacted, for follow-up reminders
   followUps?: number; // reminders sent since then (one at 3 days, one at 7)
 };
@@ -70,6 +74,13 @@ export type Venue = {
   companyNumber?: string;
   /** Matched to an active company at Companies House. Emailing a sole trader or partnership needs consent (PECR). */
   limitedCompany?: boolean;
+  /** The company's SIC codes at Companies House, and what they say it does (lib/rivals.ts). */
+  sic?: string[];
+  business?: "hospitality" | "agency" | "other";
+  /** Another staffing, recruitment or guarding business: never a lead. */
+  rival?: boolean;
+  /** An event staffing firm: a lead only while it advertises for staff, to supply as a subcontractor. */
+  subcontract?: boolean;
   contact?: Contact;
   people?: Person[];
   signals: Signal[];

@@ -3,6 +3,7 @@ import { adzuna, fitsRole, normaliseRole, queryFor, ROLE_ALIASES } from "./jobs.
 import { notAClient, sectorOf } from "./score.ts";
 import { cleanPostcode, LONDON, placeCentre, type Point } from "./geo.ts";
 import { nameKey as nameKeyOf } from "./venues.ts";
+import { businessOf, EVENT_STAFFING } from "./rivals.ts";
 
 // The nightly collector's sources. Each returns what it found about venues, or null when its key
 // is missing (the source is then skipped). Parsers are separate pure functions so tests need no network.
@@ -17,6 +18,9 @@ export type Found = {
   placeFrom?: Venue["placeFrom"];
   area?: string; // free-text place ("Soho, Central London") to geocode when there is no point
   companyNumber?: string;
+  sic?: string[];
+  /** An event staffing firm advertising for staff (lib/rivals.ts). */
+  subcontract?: boolean;
   contact?: Contact;
   people?: Person[];
   signal: Signal;
@@ -93,9 +97,12 @@ export function brandOf(description = "", employer = ""): string | undefined {
   return key(brand) === key(employer) || key(employer).includes(key(brand)) ? undefined : brand;
 }
 
+/** An event staffing firm advertising for its own event staff: a subcontract client, not a rival. */
+export const eventStaffing = (company: string, description = "") => EVENT_STAFFING.test(company) || (EVENT_STAFFING.test(description.slice(0, 600)) && /\b(we are|we're|join) (a|an|our|the)? ?(leading |growing |busy |london'?s? )?(event|events|promo|hospitality events)/i.test(description));
+
 export function fromAds(ads: JobAd[], source: "adzuna" | "reed"): Found[] {
   return ads
-    .filter((a) => !notAClient(a.company) && !agencyAd(a.description) && normaliseRole(a.title) && normaliseRole(a.title) !== "any")
+    .filter((a) => (eventStaffing(a.company, a.description) || (!notAClient(a.company) && !agencyAd(a.description))) && normaliseRole(a.title) && normaliseRole(a.title) !== "any")
     .filter((a) => fitsRole(a.title, normaliseRole(a.title)!))
     .map((a) => {
       const name = (brandOf(a.description, a.company) ?? a.company).trim();
@@ -103,14 +110,15 @@ export function fromAds(ads: JobAd[], source: "adzuna" | "reed"): Found[] {
       const postcode = cleanPostcode(a.location);
       return {
         name,
-        sector: sectorOf(name, [a.title]),
+        sector: eventStaffing(a.company, a.description) ? ("events" as const) : sectorOf(name, [a.title]),
+        ...(eventStaffing(a.company, a.description) ? { subcontract: true } : {}),
         lat: a.lat,
         lon: a.lon,
         ...(postcode ? { postcode, placeFrom: "premises" as const } : { placeFrom: "area" as const, area: a.location }),
         signal: { kind: "hiring" as const, source, ref: a.id, title: a.title.trim(), at: a.created, url: a.url },
       };
     })
-    .filter((f) => !notAClient(f.name));
+    .filter((f) => f.subcontract || !notAClient(f.name));
 }
 
 export async function collectAdzuna(): Promise<Found[] | null> {
@@ -231,7 +239,14 @@ const SIC: Record<string, { label: string; sector: Lead["sector"] }> = {
   "56101": { label: "licensed restaurant", sector: "restaurant" },
   "56102": { label: "restaurant or cafe", sector: "restaurant" },
   "56210": { label: "event catering", sector: "events" },
+  "56301": { label: "nightclub or licensed club", sector: "security" },
   "56302": { label: "pub or bar", sector: "restaurant" },
+  "55201": { label: "hostel", sector: "hotel" },
+  "55900": { label: "serviced accommodation", sector: "hotel" },
+  "82301": { label: "exhibition or fair organiser", sector: "events" },
+  "82302": { label: "conference organiser", sector: "events" },
+  "90040": { label: "arts or music venue", sector: "events" },
+  "93110": { label: "stadium or sports venue", sector: "events" },
   "93290": { label: "leisure or nightlife venue", sector: "events" },
 };
 
@@ -244,7 +259,8 @@ export const officerName = (n: string) => {
 export function parseCompanies(json: any): Found[] {
   return (json?.items ?? []).flatMap((c: any): Found[] => {
     const sic = (c.sic_codes ?? []).map((x: string) => SIC[x]).find(Boolean);
-    if (!c.company_name || !sic || notAClient(c.company_name)) return [];
+    // A staffing or guarding firm that also lists a hospitality code is still a rival.
+    if (!c.company_name || !sic || notAClient(c.company_name) || businessOf(c.sic_codes) === "agency") return [];
     const a = c.registered_office_address ?? {};
     return [
       {
@@ -254,6 +270,7 @@ export function parseCompanies(json: any): Found[] {
         postcode: cleanPostcode(a.postal_code),
         placeFrom: "office",
         companyNumber: c.company_number,
+        sic: c.sic_codes,
         signal: {
           kind: "new",
           source: "companies-house",
@@ -296,16 +313,31 @@ export async function collectCompaniesHouse(now = new Date()): Promise<Found[] |
   return found;
 }
 
-/** An active company with the venue's exact (normalised) name, and its directors. */
-export async function companyByName(name: string, key = nameKeyOf(name)): Promise<{ number: string; people: Person[] } | null> {
+export type Company = { number: string; name?: string; sic?: string[]; people: Person[] };
+
+const chAuth = (key: string) => ({ headers: { Authorization: `Basic ${Buffer.from(`${key}:`).toString("base64")}` } });
+const CH = "https://api.company-information.service.gov.uk";
+
+/** An active company by its number (from the venue's own website), with its SIC codes and directors. */
+export async function companyByNumber(number: string): Promise<Company | null> {
+  const apiKey = process.env.COMPANIES_HOUSE_API_KEY;
+  if (!apiKey || !/^[A-Z0-9]{8}$/.test(number)) return null;
+  const auth = chAuth(apiKey);
+  const [profile, officers] = await Promise.all([
+    getJson(`${CH}/company/${number}`, auth, 6000),
+    getJson(`${CH}/company/${number}/officers?items_per_page=10`, auth, 6000),
+  ]);
+  if (!profile || profile.company_status !== "active") return null;
+  return { number, name: profile.company_name, sic: profile.sic_codes ?? [], people: parseOfficers(officers) };
+}
+
+/** An active company with the venue's exact (normalised) name, its SIC codes and directors. */
+export async function companyByName(name: string, key = nameKeyOf(name)): Promise<Company | null> {
   const apiKey = process.env.COMPANIES_HOUSE_API_KEY;
   if (!apiKey || key.length < 4) return null;
-  const auth = { headers: { Authorization: `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}` } };
-  const base = "https://api.company-information.service.gov.uk";
-  const json = await getJson(`${base}/search/companies?${new URLSearchParams({ q: name, items_per_page: "5" })}`, auth, 6000);
+  const json = await getJson(`${CH}/search/companies?${new URLSearchParams({ q: name, items_per_page: "5" })}`, chAuth(apiKey), 6000);
   const hit = (json?.items ?? []).find((c: any) => c.company_status === "active" && nameKeyOf(String(c.title ?? "")) === key);
-  if (!hit) return null;
-  return { number: hit.company_number, people: parseOfficers(await getJson(`${base}/company/${hit.company_number}/officers?items_per_page=10`, auth, 6000)) };
+  return hit ? companyByNumber(hit.company_number) : null;
 }
 
 // ---------- Events: Skiddle ----------
