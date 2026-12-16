@@ -5,6 +5,7 @@ import { research, ukPhone } from "./contacts.ts";
 import { companyByName, pool, startBudget } from "./sources.ts";
 import { isLead, scoreVenue } from "./venues.ts";
 import type { Summary } from "./collect.ts";
+import { allowance, hunt, wantsHunter } from "./hunter.ts";
 
 // Nightly contact research (/api/cron/collect?source=enrich): the best venues get their website,
 // email, phone and named managers looked up ahead of time, so a text "pitch 1" answers instantly.
@@ -24,7 +25,10 @@ export function applyResearch(
   // Research replaces what earlier research found (it may have been a namesake's site); a phone a
   // source gave is kept when research finds none, if it is a real UK number.
   const phone = r.contact.phone ?? ukPhone(v.contact?.phone);
-  v.contact = { ...r.contact, ...(phone ? { phone } : {}), checkedAt: now.toISOString(), v: RESEARCH_VERSION };
+  // An address Hunter found or verified is kept while the venue's own pages still show none
+  // (a bounce takes it off the venue, so a dead one never comes back this way).
+  const kept = !r.contact.email && v.contact?.email && v.contact.via ? { email: v.contact.email, via: v.contact.via } : {};
+  v.contact = { ...r.contact, ...kept, ...(phone ? { phone } : {}), checkedAt: now.toISOString(), v: RESEARCH_VERSION };
   const people = [...r.people, ...(v.people ?? []), ...(company?.people ?? [])].filter((p) => !noPeople.has(p.name.toLowerCase()));
   v.people = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i).slice(0, 4);
   // Google Maps' address is the venue's own: better than a job board's area or a registered office.
@@ -40,7 +44,8 @@ export function applyResearch(
   return v;
 }
 
-export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_000 } = {}): Promise<Summary> {
+/** `forHunter`, when given, collects researched venues still worth a Hunter search (see hunterRound). */
+export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_000, forHunter }: { limit?: number; budgetMs?: number; forHunter?: Venue[] } = {}): Promise<Summary> {
   const start = Date.now();
   startBudget(budgetMs + 8000);
   const before = new Date(now.getTime() - RECHECK_DAYS * 864e5).toISOString();
@@ -69,6 +74,36 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
     done.push(applyResearch(v, r, company, now, noPeople));
   });
   await db().saveVenues(done);
+  forHunter?.push(...done.filter((v) => wantsHunter(v, now)));
   const found = done.filter((v) => v.contact?.email || v.contact?.phone).length;
   return { source: "enrich", found, created: 0, updated: done.length, ms: Date.now() - start };
+}
+
+/**
+ * After the night's research: Hunter for the best venues still without an email, within tonight's
+ * share of the free allowance. `candidates` come from tonight's research rounds.
+ */
+export async function hunterRound(candidates: Venue[], now = new Date(), budgetMs = 30_000): Promise<Summary> {
+  const start = Date.now();
+  const none = (skipped: string): Summary => ({ source: "hunter", found: 0, created: 0, updated: 0, skipped, ms: Date.now() - start });
+  if (!process.env.HUNTER_API_KEY) return none("no API key");
+  const venues = candidates.filter((v) => wantsHunter(v, now)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  if (!venues.length) return none("no venue needs it");
+  const budget = await allowance(now);
+  if (!budget) return none("Hunter did not answer");
+  if (budget.searches < 1) return none("tonight's share of the free allowance is used");
+  const [bounced, noPeople] = await Promise.all([db().optOuts("email"), db().optOuts("person")]);
+  const done: Venue[] = [];
+  for (const v of venues) {
+    if (budget.searches < 1 || Date.now() - start > budgetMs) break;
+    const r = await hunt(v, budget, bounced, noPeople);
+    v.hunterAt = now.toISOString();
+    if (r.email) v.contact = { ...v.contact, email: r.email, via: r.via };
+    const people = [...(v.people ?? []), ...r.people];
+    v.people = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i).slice(0, 4);
+    v.score = scoreVenue(v, now.getTime());
+    done.push(v);
+  }
+  await db().saveVenues(done);
+  return { source: "hunter", found: done.filter((v) => v.contact?.email).length, created: 0, updated: done.length, ms: Date.now() - start };
 }

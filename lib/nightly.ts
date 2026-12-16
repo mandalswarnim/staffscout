@@ -1,12 +1,14 @@
 import { absorb, place, pruneAll, type Summary } from "./collect.ts";
-import { enrichAll } from "./enrich.ts";
+import { enrichAll, hunterRound } from "./enrich.ts";
+import type { Venue } from "./types.ts";
 import { SOURCES, startBudget, type SourceName } from "./sources.ts";
 
 // The whole night in one run (/api/cron/nightly), inside the function's 300s limit:
 // 1. every source fetched at once (one shared 45s deadline),
 // 2. merged into the store one source at a time, so two sources never overwrite the same venue,
 // 3. contact research in rounds of 40 while time is left,
-// 4. stale signals pruned.
+// 4. Hunter for the best venues still without an email (optional, free plan),
+// 5. stale signals pruned.
 
 export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 45_000 } = {}): Promise<Summary[]> {
   const start = Date.now();
@@ -35,11 +37,13 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
     out.push({ source: n, found: found.length, ...r, ms: ms + Date.now() - t });
   }
 
-  // Research while at least a minute is left for a round and the prune.
+  // Research while at least a minute is left for a round and the prune, plus 30s for Hunter if set.
+  const hunterMs = process.env.HUNTER_API_KEY ? 30_000 : 0;
   let rounds = 0;
   const enriched: Summary = { source: "enrich", found: 0, created: 0, updated: 0, ms: 0 };
-  while (left() > 75_000) {
-    const r = await enrichAll(now, { limit: 40, budgetMs: Math.min(45_000, left() - 60_000) });
+  const forHunter: Venue[] = [];
+  while (left() > 75_000 + hunterMs) {
+    const r = await enrichAll(now, { limit: 40, budgetMs: Math.min(45_000, left() - 60_000), forHunter });
     rounds++;
     enriched.found += r.found;
     enriched.updated += r.updated;
@@ -47,6 +51,12 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
     if (!r.updated) break;
   }
   out.push({ ...enriched, skipped: rounds ? undefined : "no time left" });
+  // Hunter (optional, free plan) for the best of tonight's venues still without an email.
+  out.push(
+    left() > 65_000
+      ? await hunterRound(forHunter, now, Math.min(30_000, left() - 60_000))
+      : { source: "hunter", found: 0, created: 0, updated: 0, skipped: "no time left", ms: 0 },
+  );
   out.push(await pruneAll(now));
   return out;
 }

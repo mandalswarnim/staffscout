@@ -75,6 +75,7 @@ export type Venue = {
   firstSeen: string;
   updatedAt: string;
   score?: number; // as of the last save, for ordering
+  hunterAt?: string; // ISO: when Hunter was last asked about this venue (lib/hunter.ts)
 };
 
 export type Contact = {
@@ -84,6 +85,9 @@ export type Contact = {
   instagram?: string;
   checkedAt?: string; // when the nightly job last researched it; a lookup in chat is then skipped
   v?: number; // the research version that found it (lib/enrich.ts RESEARCH_VERSION)
+  /** Where the email came from when not the venue's own pages: published under its domain and found
+   *  by Hunter, or a named manager's address that Hunter verified. */
+  via?: "hunter" | "verified-guess";
 };
 
 export type Turn = {
