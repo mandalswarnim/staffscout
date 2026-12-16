@@ -33,7 +33,8 @@ export default function Overview({ data, name, onLocate, located }: { data: Dash
 
   const today = data?.today ?? [];
   const pipeline = data?.pipeline ?? [];
-  const withContact = today.filter((l) => l.contact?.email || l.contact?.phone || l.people?.length).length;
+  // Every venue listed has an email; a named person to ask for is the extra step.
+  const withContact = today.filter((l) => l.people?.length).length;
   const totals = (data?.trend ?? []).map((d) => d.hiring + d.new + d.event);
   const p = data?.progress;
   const found = data?.found ?? 0;
@@ -60,9 +61,9 @@ export default function Overview({ data, name, onLocate, located }: { data: Dash
           <p className="tile__sub">Last 14 days</p>
         </div>
         <div className="tile">
-          <dt>With a contact</dt>
+          <dt>With a named person</dt>
           <dd><span className="fig tile__n">{fig(withContact)}</span><span className="tile__of">of {today.length}</span></dd>
-          <meter className="tile__meter" min={0} max={Math.max(1, today.length)} value={withContact} aria-label="Share of today's venues with a contact" />
+          <meter className="tile__meter" min={0} max={Math.max(1, today.length)} value={withContact} aria-label="Share of today's venues with a named person" />
         </div>
         <div className="tile">
           <dt>In pipeline</dt>
