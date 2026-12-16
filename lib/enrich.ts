@@ -44,13 +44,26 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
   const start = Date.now();
   startBudget(budgetMs + 8000);
   const before = new Date(now.getTime() - RECHECK_DAYS * 864e5).toISOString();
-  const [candidates, noVenues, noPeople] = await Promise.all([db().venuesToEnrich(before, limit * 2, RESEARCH_VERSION), db().optOuts("venue"), db().optOuts("person")]);
+  const [candidates, noVenues, noPeople, bounced] = await Promise.all([
+    db().venuesToEnrich(before, limit * 2, RESEARCH_VERSION),
+    db().optOuts("venue"),
+    db().optOuts("person"),
+    db().optOuts("email"),
+  ]);
   const venues = candidates.filter((v) => isLead(v) && !noVenues.has(v.nameKey)).slice(0, limit);
   const done: Venue[] = [];
   await pool(venues, 6, async (v) => {
     if (Date.now() - start > budgetMs) return; // leave the rest for the next run
     const [r, company] = await Promise.all([
-      research(v.name, { timeoutMs: 12_000, website: v.contact?.website, deep: true, near: v.postcode ?? "London" }),
+      research(v.name, {
+        timeoutMs: 12_000,
+        website: v.contact?.website,
+        deep: true,
+        near: v.postcode ?? "London",
+        // Only the venue's own address is worth asking OpenStreetMap about, not a registered office.
+        at: v.placeFrom === "premises" && v.lat != null && v.lon != null ? { lat: v.lat, lon: v.lon } : undefined,
+        skip: bounced,
+      }),
       v.companyNumber ? Promise.resolve(null) : companyByName(v.name),
     ]);
     done.push(applyResearch(v, r, company, now, noPeople));

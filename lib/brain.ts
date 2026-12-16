@@ -5,6 +5,7 @@ import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
+import { bounced } from "./bounce.ts";
 import { db } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
 
@@ -147,6 +148,15 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       if (live && contact.email && (await db().isSuppressed(orgId, contact.email))) {
         await save();
         return `Not sent: ${contact.email} asked not to be emailed again.`;
+      }
+      if (live && contact.email && (await bounced(contact.email))) {
+        // Forget the dead address, so the next lookup reads the venue's fresh research.
+        const dead = contact.email;
+        const { email: _gone, ...rest } = lead.known ?? {};
+        lead.contact = undefined;
+        if (lead.known) lead.known = rest;
+        await save();
+        return `Not sent: ${dead} bounced before, so it doesn't exist any more. I'll look for a better address tonight. Try "call ${n}" meanwhile.`;
       }
       if (!(await use(orgId, "email"))) return overLimitMessage("email");
       const res = await sendEmail(contact.email, emailFor(lead, org), org);

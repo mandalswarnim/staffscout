@@ -61,12 +61,15 @@ export interface Db {
   deleteVenues(ids: string[]): Promise<void>;
   /** Best-scored venues whose contact was never researched, not since `checkedBefore` (ISO), or by an older research `version`. */
   venuesToEnrich(checkedBefore: string, limit: number, version?: number): Promise<Venue[]>;
-  /** Privacy objections: a venue (by name key) or a person (by name) is never collected again. */
+  /** Privacy objections: a venue (by name key) or a person (by name) is never collected again.
+   *  Kind "email": an address that hard-bounced, never collected or emailed again. */
   optOut(kind: OptOut, value: string): Promise<void>;
   optOuts(kind: OptOut): Promise<Set<string>>;
+  /** Takes an address off every venue that has it and marks those venues for research again. */
+  dropEmail(email: string): Promise<number>;
 }
 
-export type OptOut = "venue" | "person";
+export type OptOut = "venue" | "person" | "email";
 const optKey = (value: string) => value.trim().toLowerCase();
 
 const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
@@ -294,6 +297,16 @@ export function memoryDb(): Db {
     async optOuts(kind) {
       return new Set([...optouts].filter((k) => k.startsWith(`${kind}|`)).map((k) => k.slice(kind.length + 1)));
     },
+    async dropEmail(email) {
+      let n = 0;
+      for (const v of venues.values()) {
+        if (!v.contact?.email || normEmail(v.contact.email) !== normEmail(email)) continue;
+        delete v.contact.email;
+        delete v.contact.checkedAt;
+        n++;
+      }
+      return n;
+    },
   };
 }
 
@@ -501,6 +514,12 @@ export function postgresDb(url: string): Db {
     },
     async optOuts(kind) {
       return new Set((await sql`select value from optouts where kind = ${kind}`).map((r) => r.value as string));
+    },
+    async dropEmail(email) {
+      // Without checkedAt the venue is first in line for the next nightly research.
+      const rows = await sql`update venues set data = jsonb_set(data, '{contact}', (data->'contact') - 'email' - 'checkedAt'), updated_at = now()
+        where lower(data->'contact'->>'email') = ${normEmail(email)} returning id`;
+      return rows.length;
     },
   };
 }
