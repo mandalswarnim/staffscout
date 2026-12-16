@@ -15,14 +15,17 @@ export type Dash = {
   venues: LeadView[];
   pipeline: LeadView[];
   draft: { company: string; text: string; by: string } | null;
+  /** Whether this member has connected iMessage, and the shared StaffScout number to text. */
+  imessage: { linked: boolean; number: string };
 };
 
 export async function dashboard(me: { org: Org; userId: string }, now = Date.now()): Promise<Dash> {
   const a = access(me.org, now);
-  const [s, pipeline, near] = await Promise.all([
+  const [s, pipeline, near, linked] = await Promise.all([
     db().getSearch(me.org.id, me.userId),
     db().pipeline(me.org.id),
     db().venuesNear(LONDON, 25, 120),
+    db().isLinked(me.userId, me.org.id),
   ]);
   const byId = new Map(pipeline.map((l) => [l.id, l]));
   const view = ({ known, contact, ...l }: Lead): LeadView => {
@@ -41,5 +44,6 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
     venues: s.leads.map(view),
     pipeline: pipeline.map(view),
     draft: latest ? { company: latest.company, text: latest.draft!, by: latest.draftedBy ?? "" } : null,
+    imessage: { linked, number: process.env.LINQ_PHONE_NUMBER ?? "" },
   };
 }
