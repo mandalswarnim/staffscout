@@ -1,3 +1,4 @@
+import { whoToAsk } from "./people.ts";
 import type { Contact, Person, Venue } from "./types.ts";
 import { rankEmail, UNUSABLE, venueEmail } from "./contacts.ts";
 
@@ -135,7 +136,8 @@ export async function hunt(v: Venue, budget: Allowance, skip = new Set<string>()
   if (ok) return { email: ok.value, via: "hunter", people };
 
   // No published address: try the best-placed named manager, at most two verifications.
-  const person = known.find((p) => !noPeople.has(p.name.toLowerCase()));
+  // Never a Companies House director: only a manager the agency would actually ask for.
+  const person = whoToAsk(known).find((p) => !noPeople.has(p.name.toLowerCase()));
   if (!person) return { people };
   for (const guess of guesses(person.name, domain, pattern).slice(0, 2)) {
     if (budget.verifications < 1 || skip.has(guess)) break;

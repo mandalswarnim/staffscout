@@ -2,6 +2,7 @@ import type { Venue } from "./types.ts";
 import { db } from "./db.ts";
 import { outcodeOf } from "./geo.ts";
 import { research, ukPhone } from "./contacts.ts";
+import { isDirector, whoToAsk } from "./people.ts";
 import { companyByName, pool, startBudget } from "./sources.ts";
 import { isLead, scoreVenue } from "./venues.ts";
 import type { Summary } from "./collect.ts";
@@ -12,7 +13,7 @@ import { allowance, hunt, wantsHunter } from "./hunter.ts";
 
 const RECHECK_DAYS = 30;
 // Raise when research gets better: venues researched by an older version are redone first.
-export const RESEARCH_VERSION = 2;
+export const RESEARCH_VERSION = 3; // 3: GM and hiring contacts with their own address, every usable email
 
 /** Adds what research found to a venue. Website managers come before Companies House directors. */
 export function applyResearch(
@@ -33,7 +34,9 @@ export function applyResearch(
   const verified = v.contact?.verified && email && v.contact.verified.email === email.toLowerCase() ? { verified: v.contact.verified } : {};
   v.contact = { ...r.contact, ...kept, ...verified, ...(phone ? { phone } : {}), checkedAt: now.toISOString(), v: RESEARCH_VERSION };
   const people = [...r.people, ...(v.people ?? []), ...(company?.people ?? [])].filter((p) => !noPeople.has(p.name.toLowerCase()));
-  v.people = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i).slice(0, 4);
+  // Managers first (best role first), Companies House directors last: they are kept for checks only.
+  const unique = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i);
+  v.people = [...whoToAsk(unique), ...unique.filter(isDirector)].slice(0, 5);
   // Google Maps' address is the venue's own: better than a job board's area or a registered office.
   if (r.place && v.placeFrom !== "premises") {
     Object.assign(v, { address: r.place.address, postcode: r.place.postcode ?? v.postcode, lat: r.place.lat, lon: r.place.lon, placeFrom: "premises" });

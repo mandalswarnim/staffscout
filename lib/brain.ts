@@ -3,6 +3,7 @@ import { markStatus } from "./followup.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor } from "./pitch.ts";
+import { whoToAsk } from "./people.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
 import { bounced, retire } from "./bounce.ts";
@@ -204,8 +205,10 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       : contact.website
         ? `No email or phone found. Their website: ${contact.website}`
         : "I couldn't find their website.";
-    const person = lead.people?.[0];
-    const ask = person ? `\nAsk for: ${person.name} (${person.role}, from ${person.source})` : "";
+    const person = whoToAsk(lead.people)[0];
+    const ask = person
+      ? `\nAsk for: ${person.name} (${person.role}${person.email ? `, ${person.email}` : ""}, from ${person.source})`
+      : "\nAsk for: the General Manager";
     return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}${ask}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 

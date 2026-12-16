@@ -2,6 +2,7 @@ import type { Lead, Signal, Venue } from "./types.ts";
 import type { Found } from "./sources.ts";
 import { fitsRole, normaliseRole } from "./jobs.ts";
 import { chainOf, notAClient, slug } from "./score.ts";
+import { whoToAsk } from "./people.ts";
 import { AREAS, km, type Point } from "./geo.ts";
 
 // The venue store: one record per real venue, merged from every source, scored on what it shows.
@@ -129,7 +130,11 @@ export function scoreVenue(v: Venue, now = Date.now()): number {
   else if (opened(v).length) score += 8;
   score += Math.min(events.length, 5) * 3;
   score += v.sector === "hotel" || v.sector === "events" ? 8 : v.sector === "security" ? 6 : 0;
-  if (v.contact?.phone || v.contact?.email || v.people?.length) score += 4;
+  if (v.contact?.phone || v.contact?.email) score += 4;
+  // A named GM or hiring manager with their own address: the agency can go straight to them.
+  const named = whoToAsk(v.people);
+  if (named.some((p) => p.email)) score += 6;
+  else if (named.length) score += 3;
   if (chainOf(v.name)) score -= 25;
   return Math.max(0, Math.min(99, Math.round(score)));
 }
@@ -181,7 +186,7 @@ export function venueToLead(v: Venue, now = Date.now()): Lead {
     lat: v.lat,
     lon: v.lon,
     signals: v.signals.slice(-10),
-    people: v.people,
+    people: whoToAsk(v.people),
     known: v.contact,
     limitedCompany: v.limitedCompany,
   };

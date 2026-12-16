@@ -50,7 +50,8 @@ export type Signal = {
   url?: string;
 };
 
-export type Person = { name: string; role: string; source: string };
+/** Someone to ask for. `email` is their own work address when the page shows it; `url` the page they were found on. */
+export type Person = { name: string; role: string; source: string; email?: string; url?: string };
 
 // One real venue, merged from every source that mentions it. Public business data shared by
 // all agencies (not tenant data): it only becomes an agency's lead when they pitch it.
@@ -80,9 +81,13 @@ export type Venue = {
 
 export type Contact = {
   website?: string;
-  email?: string;
+  email?: string; // the best address for offering staff
+  /** Every usable address found, best first (hiring inbox, named managers, the venue's own inbox), at most 5. */
+  emails?: string[];
   phone?: string;
   instagram?: string;
+  /** The venue's LinkedIn company page, when its own website links to it. */
+  linkedin?: string;
   checkedAt?: string; // when the nightly job last researched it; a lookup in chat is then skipped
   v?: number; // the research version that found it (lib/enrich.ts RESEARCH_VERSION)
   /** Where the email came from when not the venue's own pages: published under its domain and found

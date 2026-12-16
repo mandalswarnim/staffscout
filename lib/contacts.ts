@@ -1,5 +1,6 @@
 import type { Contact, Person } from "./types.ts";
 import { cleanPostcode } from "./geo.ts";
+import { ROLES, roleOrder } from "./people.ts";
 
 // Finds a venue's website, then reads its own pages for an email, phone and the people who run it.
 // No search API: the domain is guessed from the name and accepted only if the site names the venue.
@@ -22,17 +23,34 @@ const ELSEWHERE =
 const NEVER = /^(no-?reply|do-?not-?reply|postmaster|abuse|webmaster|mailer-daemon|example|test|you|your|name|email|user|someone)$/;
 const FREEMAIL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|aol|btinternet|sky|virginmedia|protonmail)\./;
 
-// Roles worth asking for when offering staff. The order is the order of preference.
-const ROLES = [
-  "HR Manager", "People Manager", "Recruitment Manager", "General Manager", "Operations Manager", "Hotel Manager",
-  "Restaurant Manager", "Venue Manager", "Bar Manager", "Head Chef", "Executive Chef", "Owner", "Co-Founder", "Founder",
-];
-const ROLE_RE = ROLES.map((r) => r.replace(/-/g, "[- ]?")).join("|");
-const NAME = "([A-Z][a-z'’-]{1,20}(?: [A-Z][a-z'’-]{1,20}){1,2})";
-// "Maria Rossi, General Manager" or "General Manager: Maria Rossi"
+// Roles worth asking for when offering staff, in order of preference: lib/people.ts.
+const ROLE_RE = ROLES.map((r) => r.replace(/[&]/g, "(?:&|&amp;|and)").replace(/-/g, "[- ]?").replace(/ /g, "\\s+")).join("|");
+// Capitalised words that are never part of a person's name: page furniture, job-ad words and the
+// first words of longer titles ("Assistant" in "Jane Doe Assistant General Manager").
+const STOP =
+  "Our|The|Your|Meet|About|Contact|Contacts|Head|General|Private|Book|Menu|Team|London|Restaurant|Restaurants|Hotel|Hotels|Bar|Bars|Kitchen|Assistant|Deputy|Senior|Junior|Acting|Interim|Group|Executive|Sous|Full|Part|Time|Job|Jobs|Vacancy|Vacancies|Position|Role|Apply|Now|Required|Wanted|Needed|Salary|Email|Mail|Phone|Tel|Telephone|Mobile|Fax|Welcome|To|From|With|And|For|Of|In|At|On|By|Events|Event|Sales|Reservations|Department|Office|Hours|Opening|Find|Us|Get|Touch|Careers|Join|Address|Directions|Faq|Faqs|Home|News|Press|Spa|Rooms|Room|Dining|Manager|Managers|Director|Chef|Talent|Acquisition|Recruitment|Recruiter|Operations|Culture|Human|Resources|Owner|Founder|Hr|Drinks|Lounge|Terrace|Gallery|Gift|Vouchers|Offers|Toll|Free|Us|Uk|Ltd|Limited|Responsibilities|Benefits|Location";
+const NOT_A_NAME = new RegExp(`^(${STOP})$`);
+const WORD = `(?!(?:${STOP})\\b)[A-Z][a-z'’-]{1,20}`;
+const NAME = `(${WORD}(?: ${WORD}){1,2})`;
+// Written out: "Maria Rossi, General Manager", "Maria Rossi is our General Manager", "General Manager: Maria Rossi".
 const NAME_THEN_ROLE = new RegExp(`${NAME}\\s*(?:[,|–—-]|\\bis\\b(?: our| the)?)\\s*(${ROLE_RE})\\b`, "g");
-const ROLE_THEN_NAME = new RegExp(`\\b(${ROLE_RE})\\s*[:|–—-]\\s*${NAME}`, "g");
-const NOT_A_NAME = /\b(Our|The|Meet|About|Contact|Head|General|Private|Book|Menu|Team|London|Restaurant|Hotel|Bar|Kitchen)\b/;
+const ROLE_THEN_NAME = new RegExp(`\\b(${ROLE_RE})\\s*[:|–—-]\\s*${NAME}\\b`, "g");
+// Side by side on cards and contact lists: "Jane Doe Assistant General Manager", "General Manager Jason Phillips".
+const NAME_ROLE = new RegExp(`${NAME}\\s+(${ROLE_RE})\\b`, "g");
+const ROLE_NAME = new RegExp(`\\b(${ROLE_RE})\\s+${NAME}\\b`, "g");
+// A name followed by its own role belongs to that role, not to the one before it.
+const ROLE_NEXT = new RegExp(`^\\s*(?:[,|–—-]|\\bis\\b(?: our| the)?)?\\s*(?:${ROLE_RE})\\b`);
+
+/** The page's text with one line per block (heading, paragraph, list item), so names don't run together. */
+const blockText = (html: string) =>
+  html
+    .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/?(p|div|h[1-6]|li|ul|ol|br|tr|td|th|dt|dd|dl|section|article|header|footer|address|table|figure|figcaption|blockquote|nav|main|aside)\b[^>]*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/[ \t\f\r]+/g, " ")
+    .replace(/ ?\n[\s]*/g, "\n");
 
 const clean = (s: string) => s.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -153,11 +171,7 @@ export function rankEmail(email: string, venue = "", people: Person[] = []): num
   const is = (re: RegExp) => re.test(flat) || tokens.some((t) => re.test(t));
   if (tokens.some((t) => ELSEWHERE.test(t))) return 9;
   if (is(MAILBOX_RANKS[0])) return 0;
-  const named = people.some((p) => {
-    const parts = p.name.toLowerCase().replace(/[^a-z ]/g, "").split(" ");
-    const [first, last] = [parts[0], parts.at(-1) ?? ""];
-    return first.length > 1 && (flat === first + last || flat === first[0] + last || (tokens[0] === first && (!tokens[1] || tokens[1] === last)));
-  });
+  const named = people.some((p) => p.email?.toLowerCase() === email.toLowerCase() || addressOf(email, p.name));
   if (named) return 1;
   if (is(MAILBOX_RANKS[1])) return 2;
   const words = clean(venue.toLowerCase()).split(" ").filter((w) => w.length >= 4 && !GENERIC_WORDS.test(w));
@@ -233,37 +247,92 @@ function phonesIn(html: string, ld: any[]): string[] {
   return [...new Set(all)].sort((a, b) => london(a) - london(b));
 }
 
+/** Does this address look like it belongs to this person? jasonphillips@, jason.phillips@, jphillips@, jason@. */
+export function addressOf(email: string, name: string): boolean {
+  const local = email.split("@")[0].toLowerCase();
+  const flat = local.replace(/[._+-]/g, "");
+  const parts = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z ]/g, "").split(" ").filter(Boolean);
+  const [first, last] = [parts[0] ?? "", parts.at(-1) ?? ""];
+  if (first.length < 2 || !last) return false;
+  const tokens = local.split(/[._+-]/);
+  return flat === first + last || flat === first[0] + last || flat === last + first || flat === first + last[0] || (tokens[0] === first && (!tokens[1] || tokens[1] === last));
+}
+
+// A role mailbox (jobs@, info@, reservations@), not one person's.
+const ROLE_MAILBOX = (email: string) => {
+  const local = email.split("@")[0];
+  const flat = local.replace(/[._+-]/g, "");
+  return MAILBOX_RANKS.some((re) => re.test(flat) || local.split(/[._+-]/).some((t) => re.test(t))) || LAST.test(flat);
+};
+
+/**
+ * Gives each named person their own address: one that spells their name, or else the first
+ * personal-looking address written just after their name ("General Manager Jason Phillips
+ * E: jasonphillips@firmdale.com"). Role mailboxes are never given to a person.
+ */
+export function pairEmails(people: Person[], emails: string[], text: string): Person[] {
+  const taken = new Set<string>();
+  const lower = text.toLowerCase();
+  const out = people.map((p) => {
+    const own = emails.find((e) => !taken.has(e) && addressOf(e, p.name));
+    if (own) {
+      taken.add(own);
+      return { ...p, email: own };
+    }
+    return p;
+  });
+  return out.map((p) => {
+    if (p.email) return p;
+    const at = text.indexOf(p.name);
+    if (at < 0) return p;
+    const after = lower.slice(at + p.name.length, at + p.name.length + 160);
+    // The nearest address after the name, unless another person is named in between.
+    const near = emails
+      .filter((e) => !taken.has(e) && !ROLE_MAILBOX(e))
+      .map((e) => ({ e, i: after.indexOf(e) }))
+      .filter(({ i }) => i >= 0)
+      .sort((a, b) => a.i - b.i)[0];
+    if (!near || people.some((q) => q !== p && after.slice(0, near.i).includes(q.name.toLowerCase()))) return p;
+    taken.add(near.e);
+    return { ...p, email: near.e };
+  });
+}
+
 export function extract(
   html: string,
   domain: string,
   venue = "",
-): { email?: string; emails: string[]; phone?: string; people: Person[]; instagram?: string } {
+): { email?: string; emails: string[]; phone?: string; people: Person[]; instagram?: string; linkedin?: string } {
   const ld = jsonLd(html);
   const wanted = squash(venue.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
-  const people = peopleIn(html, ld);
-  const emails = emailsIn(html, ld)
+  const all = emailsIn(html, ld).filter((e) => venueEmail(e, domain, wanted));
+  const people = pairEmails(peopleIn(html, ld), all, textOf(html));
+  const emails = all
     // Only the venue's own addresses: third-party ones (web designers, agencies) are never emailed,
     // nor inboxes nobody hires from (investors, press, legal) or another city's.
-    .filter((e) => venueEmail(e, domain, wanted) && rankEmail(e, venue, people) < UNUSABLE)
+    .filter((e) => rankEmail(e, venue, people) < UNUSABLE)
     .sort((a, b) => rankEmail(a, venue, people) - rankEmail(b, venue, people));
   const insta = html.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-z0-9._]{2,30})\/?["'?]/i)?.[1];
+  const linkedin = html.match(/https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\/([a-z0-9%_.-]{2,100})\/?["'?]/i)?.[1];
   return {
     email: emails[0],
     emails,
     phone: phonesIn(html, ld)[0],
     people,
     instagram: insta && !/^(p|explore|accounts|reel)$/.test(insta) ? `https://instagram.com/${insta}` : undefined,
+    linkedin: linkedin ? `https://www.linkedin.com/company/${linkedin}` : undefined,
   };
 }
 
-/** Named managers on the venue's own pages, best role first, at most 3. */
+/** Named managers on the venue's own pages, best role first, at most 4. */
 export function peopleIn(html: string, ld = jsonLd(html)): Person[] {
   const found = new Map<string, string>();
   const add = (name: string, role: string) => {
     // "Maria Rossi Our" (the next heading's first word): keep the words before the stop word.
-    const words = name.trim().split(" ");
+    const words = name.trim().split(/\s+/);
     const stop = words.findIndex((w) => NOT_A_NAME.test(w));
     name = (stop < 0 ? words : words.slice(0, stop)).join(" ");
+    role = role.replace(/\s+/g, " ").replace(/&amp;/g, "&");
     if (name.split(" ").length >= 2 && !found.has(name)) found.set(name, role.replace(/(^|[\s-])([a-z])/g, (_, a, b) => a + b.toUpperCase()));
   };
   for (const x of ld) {
@@ -272,16 +341,15 @@ export function peopleIn(html: string, ld = jsonLd(html)): Person[] {
       if (role) add(x.name, role);
     }
   }
-  const text = textOf(html);
+  const text = blockText(html);
+  // Written-out pairs first, then side-by-side ones.
   for (const m of text.matchAll(NAME_THEN_ROLE)) add(m[1], m[2]);
   for (const m of text.matchAll(ROLE_THEN_NAME)) add(m[2], m[1]);
-  const order = (role: string) => {
-    const i = ROLES.findIndex((r) => r.toLowerCase() === role.toLowerCase().replace(/ /g, " "));
-    return i < 0 ? ROLES.length : i;
-  };
+  for (const m of text.matchAll(NAME_ROLE)) add(m[1], m[2]);
+  for (const m of text.matchAll(ROLE_NAME)) if (!ROLE_NEXT.test(text.slice(m.index! + m[0].length))) add(m[2], m[1]);
   return [...found]
-    .sort((a, b) => order(a[1]) - order(b[1]))
-    .slice(0, 3)
+    .sort((a, b) => roleOrder(a[1]) - roleOrder(b[1]))
+    .slice(0, 4)
     .map(([name, role]) => ({ name, role, source: "venue website" }));
 }
 
@@ -373,6 +441,127 @@ export async function firstDeliverable(emails: string[], deadline: number): Prom
   return undefined;
 }
 
+/** Every address, best first, whose domain can receive email (a failed lookup keeps it). */
+export async function allDeliverable(emails: string[], deadline: number): Promise<string[]> {
+  const seen = new Map<string, boolean | undefined>();
+  const out: string[] = [];
+  for (const e of emails) {
+    const domain = e.split("@")[1] ?? "";
+    if (!seen.has(domain)) seen.set(domain, deadline - Date.now() < 500 ? undefined : await acceptsMail(domain, deadline - Date.now()));
+    if (seen.get(domain) !== false) out.push(e);
+  }
+  return out;
+}
+
+// ---------- Polite reading: robots.txt ----------
+// A site's robots.txt is read once a day per host, and its rules for every crawler ("*") or for
+// StaffScout are followed. No robots.txt, or one that can't be read, allows everything.
+type Rule = { allow: boolean; path: string };
+const robotsCache = new Map<string, { rules: Rule[]; sitemaps: string[]; at: number }>();
+
+/** The rules that apply to StaffScout, from a robots.txt file. */
+export function parseRobots(txt: string): { rules: Rule[]; sitemaps: string[] } {
+  const groups: { agents: string[]; rules: Rule[] }[] = [];
+  const sitemaps: string[] = [];
+  let current: { agents: string[]; rules: Rule[] } | null = null;
+  let lastWasAgent = false;
+  for (const raw of txt.split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, "").trim();
+    const m = line.match(/^([a-z-]+)\s*:\s*(.*)$/i);
+    if (!m) continue;
+    const [key, value] = [m[1].toLowerCase(), m[2].trim()];
+    if (key === "sitemap") {
+      if (value) sitemaps.push(value);
+      continue;
+    }
+    if (key === "user-agent") {
+      if (!current || !lastWasAgent) groups.push((current = { agents: [], rules: [] }));
+      current.agents.push(value.toLowerCase());
+      lastWasAgent = true;
+      continue;
+    }
+    lastWasAgent = false;
+    if (current && (key === "allow" || key === "disallow") && value) current.rules.push({ allow: key === "allow", path: value });
+  }
+  const ours = groups.filter((g) => g.agents.some((a) => a.includes("staffscout")));
+  const rules = (ours.length ? ours : groups.filter((g) => g.agents.includes("*"))).flatMap((g) => g.rules);
+  return { rules, sitemaps };
+}
+
+/** May this path be read? The longest matching rule wins, and Allow wins a tie (RFC 9309). */
+export function robotsAllow(rules: Rule[], path: string): boolean {
+  let best: Rule | undefined;
+  for (const r of rules) {
+    const re = new RegExp("^" + r.path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\\$$/, "$"));
+    if (!re.test(path)) continue;
+    if (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow)) best = r;
+  }
+  return !best || best.allow;
+}
+
+async function robotsFor(origin: string, deadline: number) {
+  const hit = robotsCache.get(origin);
+  if (hit && Date.now() - hit.at < 864e5) return hit;
+  let found = { rules: [] as Rule[], sitemaps: [] as string[] };
+  try {
+    const res = await fetch(`${origin}/robots.txt`, { signal: AbortSignal.timeout(Math.max(300, Math.min(3000, deadline - Date.now()))), headers: HEADERS, redirect: "follow" });
+    if (res.ok && /text\/plain/.test(res.headers.get("content-type") ?? "text/plain")) found = parseRobots((await res.text()).slice(0, 200_000));
+  } catch {
+    // Unreadable: allowed, and asked again tomorrow.
+  }
+  const entry = { ...found, at: Date.now() };
+  robotsCache.set(origin, entry);
+  return entry;
+}
+
+async function allowedByRobots(url: string, deadline: number): Promise<boolean> {
+  if (process.env.ROBOTS_TXT === "off") return true;
+  const u = new URL(url);
+  return robotsAllow((await robotsFor(u.origin, deadline)).rules, u.pathname + u.search);
+}
+
+/**
+ * Contact and team pages listed in the site's sitemap, for pages the home page doesn't link to
+ * (a group site's /hotels/the-soho-hotel/contacts-faqs). One sitemap index level, a few files.
+ */
+async function sitemapLinks(home: Page, deadline: number): Promise<string[]> {
+  const at = new URL(home.url);
+  const under = at.pathname.replace(/\/$/, "");
+  const read = async (url: string) => {
+    if (!safeUrl(url) || deadline - Date.now() < 1500) return "";
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(Math.min(4000, deadline - Date.now())), headers: HEADERS, redirect: "follow" });
+      return res.ok ? (await res.text()).slice(0, 2_000_000) : "";
+    } catch {
+      return "";
+    }
+  };
+  const locs = (xml: string) => [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, "&"));
+  const { sitemaps } = await robotsFor(at.origin, deadline);
+  let urls: string[] = [];
+  for (const sm of (sitemaps.length ? sitemaps : [`${at.origin}/sitemap.xml`]).slice(0, 2)) {
+    const xml = await read(sm);
+    if (/<sitemapindex/i.test(xml)) {
+      // Child sitemaps: pages first, the venue's own section if its name is in the file name.
+      const kids = locs(xml).sort((a, b) => Number(/page|hotel|venue|location|restaurant/i.test(b)) - Number(/page|hotel|venue|location|restaurant/i.test(a)));
+      for (const k of kids.slice(0, 3)) urls.push(...locs(await read(k)));
+    } else urls.push(...locs(xml));
+  }
+  const same = (u: string) => {
+    try {
+      const x = new URL(u);
+      return x.hostname.replace(/^www\./, "") === at.hostname.replace(/^www\./, "") ? x : null;
+    } catch {
+      return null;
+    }
+  };
+  urls = urls.filter((u) => {
+    const x = same(u);
+    return !!x && (!under || x.pathname.startsWith(under)) && USEFUL.test(x.pathname) && !DEEP_ONLY.test(x.pathname);
+  });
+  return [...new Set(urls)].slice(0, 6);
+}
+
 /** Runs tasks `n` at a time. */
 async function inTurn<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
@@ -389,6 +578,7 @@ async function inTurn<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Pr
 async function page(url: string, deadline: number, perPageMs = 5000): Promise<Page | null> {
   const ms = Math.min(perPageMs, deadline - Date.now());
   if (!safeUrl(url) || ms < 300) return null;
+  if (!(await allowedByRobots(url, deadline))) return null;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(ms), headers: HEADERS, redirect: "follow" });
     if (!res.ok || !/text\/html|xhtml/.test(res.headers.get("content-type") ?? "") || !safeUrl(res.url || url)) return null;
@@ -419,7 +609,7 @@ function names(html: string, wanted: string): boolean {
 }
 
 // Pages worth reading on a venue site, found by the link's address or its words.
-const USEFUL = /contact|about|careers|jobs|vacanc|recruit|work-with-us|work-for-us|join|team|people|find-us|private|events|enquir|get-in-touch/i;
+const USEFUL = /contact|about|careers|jobs|vacanc|recruit|work-with-us|work-for-us|join|team|people|staff|management|leadership|who-we-are|meet|faq|find-us|private|events|enquir|get-in-touch/i;
 const FALLBACK = ["/contact", "/contact-us", "/about", "/about-us", "/careers", "/jobs"];
 const DEEP_ONLY = /privacy|legal|terms/i;
 
@@ -675,8 +865,11 @@ export async function research(
   let usedSearch = !homes.length;
   for (let i = 0; i < Math.min(homes.length, 5); i++) {
     const home = homes[i];
-    const more = await inTurn(usefulLinks(home, deep), 3, (p) => page(p, deadline));
-    const html = [home, ...more].map((p) => p?.html ?? "").join("\n");
+    const links = usefulLinks(home, deep);
+    // Nightly: contact and team pages the home page doesn't link to, from the sitemap.
+    if (deep) for (const l of await sitemapLinks(home, deadline)) if (!links.includes(l)) links.unshift(l);
+    const read = (await inTurn(links.slice(0, deep ? 12 : 5), 3, (p) => page(p, deadline))).filter((p): p is Page => !!p);
+    const html = [home, ...read].map((p) => p.html).join("\n");
     // A namesake abroad or elsewhere in the UK (The Claridges in Delhi, The Imperial in Llandudno).
     if (!trusted.has(home.url) && !inLondon(textOf(html), multiSite(company))) {
       if (i === homes.length - 1 && deep) {
@@ -690,8 +883,14 @@ export async function research(
       continue;
     }
     const here = new URL(home.url);
-    const { people, instagram, emails, ...found } = extract(html, here.hostname, company);
     const usable = (list: string[]) => list.filter((e) => !skip?.has(e.toLowerCase()));
+    const { people: named, instagram, linkedin, emails, ...found } = extract(html, here.hostname, company);
+    // Each person keeps the page they were found on, and loses an address that bounced.
+    const people = named.map((p) => {
+      const url = [home, ...read].find((x) => textOf(x.html).includes(p.name))?.url;
+      const email = p.email && !skip?.has(p.email.toLowerCase()) ? p.email : undefined;
+      return { ...p, email, ...(url ? { url } : {}) } as Person;
+    }).map((p) => (p.email ? p : (({ email: _, ...rest }) => rest)(p)));
     const wantedKey = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
     const fits = (list: string[]) =>
       usable(list)
@@ -702,10 +901,13 @@ export async function research(
     if (!candidates.length && deep) candidates = fits([(await askOsm())?.email ?? ""].filter(Boolean));
     if (!candidates.length && deep) candidates = fits(await searchEmails(here.hostname, company));
     // Drop addresses whose domain can't receive mail; the next best on a working domain is used.
-    const email = await firstDeliverable(candidates, deadline);
+    const working = (await allDeliverable(candidates, deadline)).slice(0, 5);
+    const email = working[0];
     const site = here.pathname.length > 1 ? here.origin + here.pathname : here.origin;
     return {
-      contact: Object.fromEntries(Object.entries({ website: site, email, phone: found.phone ?? place?.phone ?? osm?.phone, instagram }).filter(([, v]) => v)) as Contact,
+      contact: Object.fromEntries(
+        Object.entries({ website: site, email, emails: working.length > 1 ? working : undefined, phone: found.phone ?? place?.phone ?? osm?.phone, instagram, linkedin }).filter(([, v]) => v),
+      ) as Contact,
       people,
       place,
     };

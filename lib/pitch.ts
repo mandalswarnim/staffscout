@@ -1,5 +1,6 @@
 import type { Lead, Profile } from "./types.ts";
 import { complete } from "./llm.ts";
+import { whoToAsk } from "./people.ts";
 
 // Each agency sets these in /settings. The fallbacks only cover a profile that isn't filled in yet.
 type Who = Pick<Profile, "name" | "senderName" | "pitch" | "proof">;
@@ -9,9 +10,19 @@ const offer = (p: Who) => p.pitch.trim() || "a London hospitality and security s
 
 // Added in code, not by the model, so the introduction and proof point are always exact.
 // The proof point is optional: agencies should only use claims and client names they may share.
-function frame(p: Who, body: string): string {
+function frame(p: Who, body: string, to?: string): string {
   const proof = p.proof.trim();
-  return `Hi there, I'm ${sender(p)} from ${agency(p)}.${proof ? ` ${proof}` : ""} ${body}`;
+  return `Hi ${to ?? "there"}, I'm ${sender(p)} from ${agency(p)}.${proof ? ` ${proof}` : ""} ${body}`;
+}
+
+/**
+ * The first name to greet, when the email goes to that person's own address (the General Manager's
+ * jasonphillips@...). A shared inbox (jobs@, info@) gets "Hi there".
+ */
+export function greetingName(lead: Lead): string | undefined {
+  const p = whoToAsk(lead.people)[0];
+  const to = (lead.contact?.email ?? lead.known?.email)?.toLowerCase();
+  return p?.email && to && p.email.toLowerCase() === to ? p.name.split(" ")[0] : undefined;
 }
 
 // The model sometimes invents assurances despite the prompt, so drop those sentences.
@@ -38,6 +49,7 @@ export function templatePitch(lead: Lead, p: Who): string {
     `${reasonFor(lead)} ` +
       `We supply hospitality and security staff across London, ${cover}. ` +
       `Could I send over rates, or would a quick 10-minute call this week work?`,
+    greetingName(lead),
   );
 }
 
@@ -62,7 +74,7 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
     const model = (process.env.LLM_MODEL || "gpt-4o-mini").split("/").pop();
     const host = process.env.LLM_BASE_URL?.includes("nebius") ? " on Nebius Token Factory" : "";
     lead.draftedBy = `${model}${host}, ${((Date.now() - started) / 1000).toFixed(1)}s`;
-    return frame(p, body);
+    return frame(p, body, greetingName(lead));
   }
   if (!(instruction && lead.draft)) lead.draftedBy = undefined;
   // A failed edit keeps the current draft instead of silently replacing it.
@@ -81,9 +93,11 @@ export function emailFor(lead: Lead, p: Who): { subject: string; text: string } 
 
 export function callScript(lead: Lead, p: Who): string {
   const role = lead.roles[0];
+  const who = whoToAsk(lead.people)[0];
+  const ask = who ? `Could I speak to ${who.name}, the ${who.role}?` : "Who looks after temporary staffing? Is the General Manager in?";
   const line2 = role ? `"I saw you're hiring a ${role}. We can cover shifts while you recruit."` : `"${reasonFor(lead)} We can cover busy shifts while you build your team."`;
   return (
-    `1. "Hi, it's ${sender(p)} from ${agency(p)}. Who looks after temporary staffing?"\n` +
+    `1. "Hi, it's ${sender(p)} from ${agency(p)}. ${ask}"\n` +
     `2. ${line2}\n` +
     `3. "Could I email our rates, or book 10 minutes this week?"`
   );
