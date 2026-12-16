@@ -34,6 +34,9 @@ test("the venue's address is read from its own pages and placed when it had only
   const ld = `<script type="application/ld+json">{"@type":"Hotel","address":{"streetAddress":"211 Stockwell Rd","postalCode":"sw9 9sl"}}</script>`;
   assert.deepEqual(addressIn(ld), { postcode: "SW9 9SL", street: "211 Stockwell Rd" });
   assert.equal(addressIn("<p>Our sister hotel in Manchester, M1 1AA</p>"), undefined, "London addresses only");
+  assert.deepEqual(addressIn("<p>T: 020 7321 3050 Whitehall Place, London SW1A 2BD</p>"), { postcode: "SW1A 2BD" }, "not the end of a phone number");
+  assert.deepEqual(addressIn("<p>© 2010 Contact The River Cafe Thames Wharf, London W6 9HA</p>"), { postcode: "W6 9HA" }, "not a year");
+  assert.deepEqual(addressIn("<p>E: info@x.co.uk 15 Beeston Place, London SW1W 0JW</p>"), { postcode: "SW1W 0JW", street: "15 Beeston Place" });
 
   const v = venue({ placeFrom: "area", address: undefined, postcode: undefined, lat: 51.51, lon: -0.13 });
   applyResearch(v, { contact: { email: "jobs@lumenrooms.co.uk", phone: "020 7946 0101" }, people: [],

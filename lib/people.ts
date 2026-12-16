@@ -43,7 +43,7 @@ export function whoToAsk(people: Person[] = []): Person[] {
     .map(({ p }) => p);
 }
 
-/** "Ask for Jason Phillips (General Manager)", or the general manager when nobody is named. */
+/** "Ask for Alex Morgan (General Manager)", or the general manager when nobody is named. */
 export function askForLine(people: Person[] = []): string {
   const p = whoToAsk(people)[0];
   return p ? `${p.name} (${p.role}${p.email ? `, ${p.email}` : ""})` : "the General Manager";

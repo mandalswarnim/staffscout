@@ -24,10 +24,11 @@ export const EVENT_STAFFING =
   /\b(events? staff(ing)?|events? personnel|events? crew|promo(tional)? staff(ing)?|brand ambassadors?|hostess(es)?( agency)?|exhibition staff(ing)?|festival staff(ing)?|stewarding)\b/i;
 
 // What a staffing or guarding business says about itself. Strong phrases are enough on their own;
-// weak ones only count in twos, since a caterer or a hotel may say "our clients" once.
+// weak ones only count in twos.
 const STRONG =
   /\b(staffing (agency|company|solutions|specialists?|provider)|recruitment (agency|consultancy|specialists?)|employment agency|temp(orary)? staff(ing)? (agency|solutions|provider)|we (supply|provide|place) (temporary |temp |casual |agency |flexible |experienced |trained |sia[- ]licensed )?(staff|workers|personnel|candidates|chefs|waiters|bar staff|security officers|door supervisors)|(manned|static) guarding|door supervision services|security guarding services|labour (supply|provider)|register (with us )?as a temp|join our (temp|staff|talent) (pool|bank|team of temps))\b/i;
-const WEAK = /\b(our clients|for our clients|temp(orary)? (assignments|shifts|work)|ad[- ]hoc staff|staff (supply|cover|bank)|agency workers?|book (our )?staff)\b/gi;
+// "Our clients" alone is not one: event venues and caterers say it all the time.
+const WEAK = /\b((staff|workers|personnel|temps) (to|for) our clients|our clients'? staffing|temp(orary)? (assignments|shifts|work)|ad[- ]hoc staff|staff (supply|cover|bank)|agency workers?|book (our )?staff|our candidates|for employers)\b/gi;
 
 /** Does the website's text read like a staffing, recruitment or guarding business? */
 export function agencySite(text: string): boolean {

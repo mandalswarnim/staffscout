@@ -29,14 +29,14 @@ const ROLE_RE = ROLES.map((r) => r.replace(/[&]/g, "(?:&|&amp;|and)").replace(/-
 // Capitalised words that are never part of a person's name: page furniture, job-ad words and the
 // first words of longer titles ("Assistant" in "Jane Doe Assistant General Manager").
 const STOP =
-  "Our|The|Your|Meet|About|Contact|Contacts|Head|General|Private|Book|Menu|Team|London|Restaurant|Restaurants|Hotel|Hotels|Bar|Bars|Kitchen|Assistant|Deputy|Senior|Junior|Acting|Interim|Group|Executive|Sous|Full|Part|Time|Job|Jobs|Vacancy|Vacancies|Position|Role|Apply|Now|Required|Wanted|Needed|Salary|Email|Mail|Phone|Tel|Telephone|Mobile|Fax|Welcome|To|From|With|And|For|Of|In|At|On|By|Events|Event|Sales|Reservations|Department|Office|Hours|Opening|Find|Us|Get|Touch|Careers|Join|Address|Directions|Faq|Faqs|Home|News|Press|Spa|Rooms|Room|Dining|Manager|Managers|Director|Chef|Talent|Acquisition|Recruitment|Recruiter|Operations|Culture|Human|Resources|Owner|Founder|Hr|Drinks|Lounge|Terrace|Gallery|Gift|Vouchers|Offers|Toll|Free|Us|Uk|Ltd|Limited|Responsibilities|Benefits|Location";
+  "Our|The|Your|Meet|About|Contact|Contacts|Head|General|Private|Book|Menu|Team|London|Restaurant|Restaurants|Hotel|Hotels|Bar|Bars|Kitchen|Assistant|Deputy|Senior|Junior|Acting|Interim|Group|Executive|Sous|Full|Part|Time|Job|Jobs|Vacancy|Vacancies|Position|Role|Apply|Now|Required|Wanted|Needed|Salary|Email|Mail|Phone|Tel|Telephone|Mobile|Fax|Welcome|To|From|With|And|For|Of|In|At|On|By|Events|Event|Sales|Reservations|Department|Office|Hours|Opening|Find|Us|Get|Touch|Careers|Join|Address|Directions|Faq|Faqs|Home|News|Press|Spa|Rooms|Room|Dining|Manager|Managers|Director|Chef|Talent|Acquisition|Recruitment|Recruiter|Operations|Culture|Human|Resources|Owner|Founder|Hr|Drinks|Lounge|Terrace|Gallery|Gift|Vouchers|Offers|Toll|Free|Us|Uk|Ltd|Limited|Responsibilities|Benefits|Location|Employee|Employees|Engagement|Strategy|Strategies|Learning|Development|Training|Partner|Partners|Business|Services|Solutions|Global|Regional|Area|Brand|Marketing|Finance|Legal|Guest|Guests|Experience|Relations|Communications|Wellbeing|Programme|Program|Graduate|Apprentice|Apprenticeships|Opportunities|Award|Awards|Winning|Best|New|Opening|Openings|Managing|Chief|Head";
 const NOT_A_NAME = new RegExp(`^(${STOP})$`);
-const WORD = `(?!(?:${STOP})\\b)[A-Z][a-z'’-]{1,20}`;
+const WORD = `(?!(?:${STOP})\\b)[A-Z][a-z'’]{1,20}(?:-[A-Z]?[a-z'’]{1,20})?`;
 const NAME = `(${WORD}(?: ${WORD}){1,2})`;
 // Written out: "Maria Rossi, General Manager", "Maria Rossi is our General Manager", "General Manager: Maria Rossi".
 const NAME_THEN_ROLE = new RegExp(`${NAME}\\s*(?:[,|–—-]|\\bis\\b(?: our| the)?)\\s*(${ROLE_RE})\\b`, "g");
 const ROLE_THEN_NAME = new RegExp(`\\b(${ROLE_RE})\\s*[:|–—-]\\s*${NAME}\\b`, "g");
-// Side by side on cards and contact lists: "Jane Doe Assistant General Manager", "General Manager Jason Phillips".
+// Side by side on cards and contact lists: "Jane Doe Assistant General Manager", "General Manager Alex Morgan".
 const NAME_ROLE = new RegExp(`${NAME}\\s+(${ROLE_RE})\\b`, "g");
 const ROLE_NAME = new RegExp(`\\b(${ROLE_RE})\\s+${NAME}\\b`, "g");
 // A name followed by its own role belongs to that role, not to the one before it.
@@ -138,6 +138,22 @@ export function inLondon(text: string, manySites = false): boolean {
   if (!manySites) return london > 0 && london >= elsewhere;
   if (london) return true;
   return count(FOREIGN_PHONE) === 0;
+}
+
+/**
+ * A page with no place clues at all: no postcode, no UK or foreign phone number. Only accepted
+ * for a site whose domain is the venue's own name (troxy.co.uk shows just hello@troxy.co.uk).
+ */
+export function placeless(text: string): boolean {
+  return [LONDON_POSTCODE, UK_POSTCODE, LONDON_PHONE, OTHER_PHONE, FOREIGN_PHONE].every((re) => !(text.match(re) ?? []).length);
+}
+
+/** Is the domain the venue's own name? troxy.co.uk, rules.co.uk, alexandrapalace.com, baolondon.com. */
+export function domainNamed(host: string, company: string): boolean {
+  const root = domainRoot(host);
+  // Short names ("Bao") have no name forms, so the plain name is tried too.
+  const forms = [...nameForms(company).map(squash), squash(company.replace(/^the\s+/i, ""))].filter((f) => f.length >= 3);
+  return forms.some((f) => root === f || root === `the${f}` || new RegExp(`^(the)?${f}(london|ldn|uk|restaurants?|hotels?|bars?|club|venue)$`).test(root));
 }
 
 /** "firmdalehotels" for www.firmdalehotels.com, "firmdale" for events.firmdale.co.uk. */
@@ -271,12 +287,13 @@ export function addressIn(html: string, ld = jsonLd(html)): { postcode: string; 
   if (!best) return undefined;
   const [out, inn] = best.split(" ");
   // "4 Richmond Mews, London, W1D 3DH" or "211 Stockwell Rd Brixton London SW9 9SL"
-  const before = text.match(new RegExp(`(\\d{1,4}[A-Za-z]?(?:-\\d{1,4})?,? [A-Z][^,|<>]{2,50}?)(?:,? (?:London|Greater London|United Kingdom|UK))*,? ${out} ?${inn}\\b`));
+  // A house number of 1-3 digits that isn't the end of a phone number or a year ("020 7321 3050 Whitehall Place").
+  const before = text.match(new RegExp(`(?<![\\d+()-] ?)\\b(\\d{1,3}[A-Za-z]?(?:-\\d{1,3})?,? [A-Z][^,|<>:@\\[\\]]{2,50}?)(?:,? (?:London|Greater London|United Kingdom|UK))*,? ${out} ?${inn}\\b`));
   const street = before?.[1].trim().replace(/,$/, "");
   return { postcode: best, ...(street ? { street } : {}) };
 }
 
-/** Does this address look like it belongs to this person? jasonphillips@, jason.phillips@, jphillips@, jason@. */
+/** Does this address look like it belongs to this person? alexmorgan@, alex.morgan@, amorgan@, alex@. */
 export function addressOf(email: string, name: string): boolean {
   const local = email.split("@")[0].toLowerCase();
   const flat = local.replace(/[._+-]/g, "");
@@ -296,8 +313,8 @@ const ROLE_MAILBOX = (email: string) => {
 
 /**
  * Gives each named person their own address: one that spells their name, or else the first
- * personal-looking address written just after their name ("General Manager Jason Phillips
- * E: jasonphillips@firmdale.com"). Role mailboxes are never given to a person.
+ * personal-looking address written just after their name ("General Manager Alex Morgan
+ * E: alexmorgan@firmdale.com"). Role mailboxes are never given to a person.
  */
 export function pairEmails(people: Person[], emails: string[], text: string): Person[] {
   const taken = new Set<string>();
@@ -362,6 +379,8 @@ export function peopleIn(html: string, ld = jsonLd(html)): Person[] {
     const stop = words.findIndex((w) => NOT_A_NAME.test(w));
     name = (stop < 0 ? words : words.slice(0, stop)).join(" ");
     role = role.replace(/\s+/g, " ").replace(/&amp;/g, "&");
+    // "Tobacco Dock's Managing Director": a possessive is the venue, not a person.
+    if (/['’]s\b/i.test(name)) return;
     if (name.split(" ").length >= 2 && !found.has(name)) found.set(name, role.replace(/(^|[\s-])([a-z])/g, (_, a, b) => a + b.toUpperCase()));
   };
   for (const x of ld) {
@@ -845,7 +864,10 @@ export async function research(
   const deadline = Date.now() + timeoutMs;
   // The page must carry one of the name's forms; a bare core word ("gaucho") must be 5+ letters.
   const forms = nameForms(company).map(squash).filter((f, i, all) => f.length >= 5 || (i === 0 && f.length >= 4) || all.length === 1);
-  const ours = (p: Page | null): p is Page => !!p && forms.some((f) => names(p.html, f));
+  // ...or the site's domain is the venue's own name (rules.co.uk, whose title is "Oldest restaurant in London").
+  const ours = (p: Page | null): p is Page => !!p && (forms.some((f) => names(p.html, f)) || domainNamed(new URL(p.url).hostname, company));
+  // A staffing or guarding business's site is recognised even when it isn't London-only.
+  let agencySeen = false;
 
   // Candidate home pages, best first: the known website, then domain guesses, then a search.
   const homes: Page[] = [];
@@ -907,7 +929,10 @@ export async function research(
     const read = (await inTurn(links.slice(0, deep ? 12 : 5), 3, (p) => page(p, deadline))).filter((p): p is Page => !!p);
     const html = [home, ...read].map((p) => p.html).join("\n");
     // A namesake abroad or elsewhere in the UK (The Claridges in Delhi, The Imperial in Llandudno).
-    if (!trusted.has(home.url) && !inLondon(textOf(html), multiSite(company))) {
+    const plainAll = textOf(html);
+    if (agencySite(plainAll)) agencySeen = true;
+    const londonOk = inLondon(plainAll, multiSite(company)) || (domainNamed(new URL(home.url).hostname, company) && placeless(plainAll));
+    if (!trusted.has(home.url) && !londonOk) {
       if (i === homes.length - 1 && deep) {
         homes.push(...(await fromOsm()));
         if (i === homes.length - 1) homes.push(...(await fromMaps()));
@@ -954,8 +979,9 @@ export async function research(
   }
   // No usable website, but Maps (or OpenStreetMap) still gives the phone, and Maps the address.
   const phone = place?.phone ?? osm?.phone;
-  if (!place && !phone) return none;
-  return { contact: Object.fromEntries(Object.entries({ website: place?.website, phone }).filter(([, v]) => v)) as Contact, people: [], ...(place ? { place } : {}) };
+  const site = agencySeen ? { site: { agency: true, eventStaffing: false } } : {};
+  if (!place && !phone) return { ...none, ...site };
+  return { contact: Object.fromEntries(Object.entries({ website: place?.website, phone }).filter(([, v]) => v)) as Contact, people: [], ...(place ? { place } : {}), ...site };
 }
 
 /** The quick lookup used by the chat. */

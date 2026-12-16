@@ -41,6 +41,8 @@ test("a staffing or guarding website is recognised; a hotel saying 'our clients'
   assert.equal(agencySite("Manned guarding and door supervision services across London."), true);
   assert.equal(agencySite("Temp shifts available. Staff cover for our clients at short notice."), true, "two weaker phrases");
   assert.equal(agencySite("Our events team looks after our clients from the first call to the last dance."), false);
+  assert.equal(agencySite("Results for our clients and our business. Relationships with our clients. Anticipate our clients' needs."), false,
+    "an event venue's about page (Tobacco Dock) talks about its clients");
 });
 
 test("job ads: rival agencies and unnamed-client ads are dropped; hiring event staffing firms are kept as subcontract", () => {

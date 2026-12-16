@@ -17,7 +17,7 @@ function frame(p: Who, body: string, to?: string): string {
 
 /**
  * The first name to greet, when the email goes to that person's own address (the General Manager's
- * jasonphillips@...). A shared inbox (jobs@, info@) gets "Hi there".
+ * alexmorgan@...). A shared inbox (jobs@, info@) gets "Hi there".
  */
 export function greetingName(lead: Lead): string | undefined {
   const p = whoToAsk(lead.people)[0];
