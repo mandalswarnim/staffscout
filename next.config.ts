@@ -14,6 +14,15 @@ function clerkHost(): string {
 }
 const clerk = clerkHost();
 
+// Dashboard map tiles (lib/tiles.ts): OpenStreetMap unless NEXT_PUBLIC_MAP_TILES names another provider.
+function tilesOrigin(): string {
+  try {
+    return new URL((process.env.NEXT_PUBLIC_MAP_TILES || "https://tile.openstreetmap.org/{z}/{x}/{y}.png").replace(/[{}]/g, "")).origin;
+  } catch {
+    return "https://tile.openstreetmap.org";
+  }
+}
+
 // Sent as Report-Only for now: violations are logged in the browser console but nothing is blocked.
 // Once sign-in, sign-up, onboarding, settings and billing show no reports, rename the header to
 // Content-Security-Policy to enforce it.
@@ -23,7 +32,7 @@ const csp = [
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} ${clerk} https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline' https://api.fontshare.com https://fonts.googleapis.com",
   "font-src 'self' data: https://cdn.fontshare.com https://fonts.gstatic.com",
-  `img-src 'self' data: blob: https://img.clerk.com`,
+  `img-src 'self' data: blob: https://img.clerk.com ${tilesOrigin()}`,
   `connect-src 'self' ${clerk} https://clerk-telemetry.com`,
   "frame-src https://challenges.cloudflare.com", // Clerk bot protection (Turnstile)
   "worker-src 'self' blob:",
@@ -40,7 +49,8 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), browsing-topics=()" },
+  // geolocation=(self): the dashboard's "Near me" button asks for the member's location.
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self), browsing-topics=()" },
 ];
 
 const nextConfig: NextConfig = {
