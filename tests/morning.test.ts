@@ -48,7 +48,7 @@ test("morning message: new venues and due follow-ups, numbered so 'pitch 1' work
 
   const now = new Date();
   const found: Found[] = ["Morning Grill", "Dawn Bar"].map((name, i) => ({
-    name, sector: "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", contact: { email: `hello@venue${i}.co.uk` },
+    name, sector: "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", contact: { email: `hello@venue${i}.co.uk`, phone: "020 7946 0101" },
     signal: { kind: "new", source: "fsa", ref: `m${i}`, title: "New premises", at: now.toISOString() },
   }));
   await absorb(found, ["W1F", "W1F"], now);
@@ -82,7 +82,7 @@ test("no morning message when turned off, when unlinked, or when the agency has 
   });
   const now = new Date();
   await absorb(
-    [{ name: "Quiet Diner", contact: { email: "hello@quietdiner.co.uk" }, sector: "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", signal: { kind: "new", source: "fsa", ref: "q-am", title: "New", at: now.toISOString() } }],
+    [{ name: "Quiet Diner", contact: { email: "hello@quietdiner.co.uk", phone: "020 7946 0102" }, sector: "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", signal: { kind: "new", source: "fsa", ref: "q-am", title: "New", at: now.toISOString() } }],
     ["W1F"],
     now,
   );
@@ -114,7 +114,7 @@ test("a failed send is retried by the next run the same day", async (t) => {
   });
   const now = new Date();
   await absorb(
-    [{ name: "Retry Rooms", contact: { email: "hello@retryrooms.co.uk" }, sector: "hotel", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", signal: { kind: "new", source: "fsa", ref: "r-am", title: "New", at: now.toISOString() } }],
+    [{ name: "Retry Rooms", contact: { email: "hello@retryrooms.co.uk", phone: "020 7946 0103" }, sector: "hotel", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", signal: { kind: "new", source: "fsa", ref: "r-am", title: "New", at: now.toISOString() } }],
     ["W1F"],
     now,
   );

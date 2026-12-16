@@ -3,6 +3,7 @@ import type { Found } from "./sources.ts";
 import { fitsRole, normaliseRole } from "./jobs.ts";
 import { chainOf, notAClient, slug } from "./score.ts";
 import { whoToAsk } from "./people.ts";
+import { ukPhone } from "./contacts.ts";
 import { businessOf } from "./rivals.ts";
 import { AREAS, km, type Point } from "./geo.ts";
 
@@ -114,7 +115,19 @@ export function isLead(v: Venue): boolean {
 }
 
 /** Ready to pitch: research found an email for it. Only these are offered on the dashboard and in the morning. */
-export const reachable = (v: Venue) => isLead(v) && !!v.contact?.email;
+/**
+ * Ready to work: a lead with what an agency needs to act today. By default an email, a UK phone
+ * number and the venue's own address (not a job board's area or a registered office).
+ * LEAD_NEEDS (e.g. "email" or "email,phone") lowers the bar.
+ */
+export function reachable(v: Venue): boolean {
+  if (!isLead(v)) return false;
+  const needs = (process.env.LEAD_NEEDS ?? "email,phone,address").split(",").map((n) => n.trim());
+  if (needs.includes("email") && !v.contact?.email) return false;
+  if (needs.includes("phone") && !ukPhone(v.contact?.phone)) return false;
+  if (needs.includes("address") && !(v.placeFrom === "premises" && (v.address || v.postcode))) return false;
+  return true;
+}
 
 // Roles a venue type usually needs, for venues with no ads (new, or busy with events).
 const SECTOR_ROLES: Record<Lead["sector"], string[]> = {

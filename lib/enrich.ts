@@ -1,6 +1,6 @@
 import type { Venue } from "./types.ts";
 import { db } from "./db.ts";
-import { outcodeOf } from "./geo.ts";
+import { geocode, outcodeOf } from "./geo.ts";
 import { research, ukPhone } from "./contacts.ts";
 import { isDirector, whoToAsk } from "./people.ts";
 import { companyByName, companyByNumber, pool, startBudget, type Company } from "./sources.ts";
@@ -42,6 +42,11 @@ export function applyResearch(
   if (r.place && v.placeFrom !== "premises") {
     Object.assign(v, { address: r.place.address, postcode: r.place.postcode ?? v.postcode, lat: r.place.lat, lon: r.place.lon, placeFrom: "premises" });
     if (r.place.postcode) v.outcode = outcodeOf(r.place.postcode);
+  }
+  // Else the address on the venue's own website, once its postcode is placed on the map.
+  const own = r.site?.address;
+  if (own?.point && v.placeFrom !== "premises") {
+    Object.assign(v, { address: own.street ?? v.address, postcode: own.postcode, lat: own.point.lat, lon: own.point.lon, outcode: own.point.outcode, placeFrom: "premises" });
   }
   if (company) {
     v.companyNumber ??= company.number;
@@ -88,6 +93,11 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
       });
     // The company number on the venue's own site is the surest match; else the one a source gave,
     // else an exact name match. Each is asked again only when its SIC codes are still unknown.
+    // The postcode on the venue's own site, placed on the map (postcodes.io, free).
+    if (r.site?.address && v.placeFrom !== "premises") {
+      const point = (await geocode([r.site.address.postcode])).get(r.site.address.postcode);
+      if (point) r.site.address.point = point;
+    }
     const number = r.site?.companyNumber ?? v.companyNumber;
     const company = number && (r.site?.companyNumber || !v.sic) ? await companyByNumber(number) : !v.sic ? await companyByName(v.name) : null;
     done.push(applyResearch(v, r, company, now, noPeople));

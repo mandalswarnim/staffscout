@@ -50,6 +50,7 @@ export default function Overview({ data, name, onLocate, located }: { data: Dash
             {!data ? "Getting today's venues…"
               : found ? `${found} new venue${found === 1 ? "" : "s"} since yesterday. Best first below.`
               : "London venues that need staff now, best first."}
+            {data && data.researching > 0 ? ` Each one has an email, phone and address; ${data.researching} more ${data.researching === 1 ? "is" : "are"} still being researched.` : ""}
           </p>
         </div>
         <button type="button" className="btn btn--card" onClick={onLocate}>{located ? "Update my location" : "Near me"}</button>

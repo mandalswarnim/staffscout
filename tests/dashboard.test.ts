@@ -94,7 +94,7 @@ test("the dashboard knows whether the member has iMessage connected, and buttons
   assert.equal((await dashboard(me)).imessage.linked, true);
 
   const now = new Date();
-  await absorb([{ name: "Text Me Bar", sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", contact: { email: "hi@textmebar.co.uk" }, signal: { kind: "new", source: "fsa", ref: "imsg1", title: "New", at: now.toISOString() } }], ["W1F"], now);
+  await absorb([{ name: "Text Me Bar", sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", contact: { email: "hi@textmebar.co.uk", phone: "020 7946 0104" }, signal: { kind: "new", source: "fsa", ref: "imsg1", title: "New", at: now.toISOString() } }], ["W1F"], now);
   const v = (await dashboard(me)).today.find((l) => l.company === "Text Me Bar")!;
   const r = await act(me, v.id, "pitch");
   assert.ok(r.ok);

@@ -21,6 +21,8 @@ export type Dash = {
   /** Venues needing staff per day, last 14 days; venues found in the last day; pipeline progress. */
   trend: Day[];
   found: number;
+  /** Venues that need staff but still lack an email, phone or address: shown once research finds them. */
+  researching: number;
   progress: Progress;
 };
 
@@ -40,10 +42,11 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
       ? { ...l, status: byId.get(l.id)?.status ?? l.status, contact: Object.keys(shown).length ? shown : undefined }
       : { ...l, status: byId.get(l.id)?.status ?? l.status, people: undefined };
   };
-  // The chart counts every venue that needs staff; the list shows only venues with an email,
-  // so anything there can be pitched straight away.
+  // The chart counts every venue that needs staff; the list shows only venues with an email, a
+  // phone and their own address, so anything there can be pitched or called straight away.
   const leads = near.filter(isLead);
-  const today = leads.filter(reachable).map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
+  const ready = leads.filter(reachable);
+  const today = ready.map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
   const selected = s.selected ? byId.get(s.selected) : undefined;
   const latest = selected?.draft ? selected : [...pipeline].reverse().find((l) => l.draft);
   return {
@@ -55,6 +58,7 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
     imessage: { linked, number: process.env.LINQ_PHONE_NUMBER ?? "" },
     trend: trendOf(leads, now),
     found: foundSince(leads, now),
+    researching: leads.length - ready.length,
     progress: progressOf(pipeline, now),
   };
 }

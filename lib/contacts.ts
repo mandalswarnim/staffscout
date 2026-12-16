@@ -248,6 +248,34 @@ function phonesIn(html: string, ld: any[]): string[] {
   return [...new Set(all)].sort((a, b) => london(a) - london(b));
 }
 
+/**
+ * The venue's own street address from its pages: schema.org data first, else the London postcode
+ * written most often (a venue's contact page repeats its own), with the street before it.
+ */
+export function addressIn(html: string, ld = jsonLd(html)): { postcode: string; street?: string } | undefined {
+  for (const x of ld) {
+    const a = x.address;
+    const pc = typeof a === "object" && a ? cleanPostcode(String(a.postalCode ?? "")) : typeof a === "string" ? cleanPostcode(a) : undefined;
+    if (pc && new RegExp(`^${LONDON_POSTCODE.source}$`).test(pc)) {
+      const street = typeof a === "object" && typeof a.streetAddress === "string" ? a.streetAddress.replace(/\s+/g, " ").trim().slice(0, 100) : undefined;
+      return { postcode: pc, ...(street ? { street } : {}) };
+    }
+  }
+  const text = textOf(html);
+  const counts = new Map<string, number>();
+  for (const m of text.matchAll(LONDON_POSTCODE)) {
+    const pc = cleanPostcode(m[0]);
+    if (pc) counts.set(pc, (counts.get(pc) ?? 0) + 1);
+  }
+  const best = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!best) return undefined;
+  const [out, inn] = best.split(" ");
+  // "4 Richmond Mews, London, W1D 3DH" or "211 Stockwell Rd Brixton London SW9 9SL"
+  const before = text.match(new RegExp(`(\\d{1,4}[A-Za-z]?(?:-\\d{1,4})?,? [A-Z][^,|<>]{2,50}?)(?:,? (?:London|Greater London|United Kingdom|UK))*,? ${out} ?${inn}\\b`));
+  const street = before?.[1].trim().replace(/,$/, "");
+  return { postcode: best, ...(street ? { street } : {}) };
+}
+
 /** Does this address look like it belongs to this person? jasonphillips@, jason.phillips@, jphillips@, jason@. */
 export function addressOf(email: string, name: string): boolean {
   const local = email.split("@")[0].toLowerCase();
@@ -618,8 +646,9 @@ export type Research = {
   contact: Contact;
   people: Person[];
   place?: Place;
-  /** The company number the site shows, and whether the site reads like a staffing, recruitment or guarding business. */
-  site?: { companyNumber?: string; agency: boolean; eventStaffing: boolean };
+  /** The company number the site shows, whether it reads like a staffing, recruitment or guarding
+   *  business, and the venue's own address on it (`point` is filled in by the nightly research). */
+  site?: { companyNumber?: string; agency: boolean; eventStaffing: boolean; address?: { postcode: string; street?: string; point?: { lat: number; lon: number; outcode: string } } };
 };
 
 // Listing, booking and social sites: they name the venue but are not its own website.
@@ -910,7 +939,8 @@ export async function research(
     // Drop addresses whose domain can't receive mail; the next best on a working domain is used.
     const working = (await allDeliverable(candidates, deadline)).slice(0, 5);
     const plain = textOf(html);
-    const siteFacts = { companyNumber: companyNumberIn(plain), agency: agencySite(plain), eventStaffing: EVENT_STAFFING.test(plain.slice(0, 20_000)) && agencySite(plain) };
+    const address = multiSite(company) && !here.pathname.replace(/\/$/, "") ? undefined : addressIn(html);
+    const siteFacts = { companyNumber: companyNumberIn(plain), agency: agencySite(plain), eventStaffing: EVENT_STAFFING.test(plain.slice(0, 20_000)) && agencySite(plain), ...(address ? { address } : {}) };
     const email = working[0];
     const site = here.pathname.length > 1 ? here.origin + here.pathname : here.origin;
     return {
