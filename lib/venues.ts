@@ -57,7 +57,7 @@ export function newVenue(f: Found, taken: Set<string>, now: Date): Venue {
 /** Adds a find to a venue: new signals, a better place, missing contact details and people. */
 export function merge(v: Venue, f: Found, outcode: string | undefined, now: Date): Venue {
   const known = v.signals.find((s) => s.source === f.signal.source && s.ref === f.signal.ref);
-  if (known) Object.assign(known, { title: f.signal.title, url: f.signal.url ?? known.url }); // keep the first-seen date
+  if (known) Object.assign(known, { title: f.signal.title, url: f.signal.url ?? known.url }, known.kind === "venue" ? { at: f.signal.at } : {}); // keep the first-seen date; a standing venue is refreshed
   else v.signals.push(f.signal);
   if (placeRank(f.placeFrom) > placeRank(v.placeFrom) && (has(f) || f.postcode)) {
     Object.assign(v, { address: f.address, postcode: f.postcode, lat: f.lat, lon: f.lon, placeFrom: f.placeFrom, outcode });
@@ -87,7 +87,8 @@ const DAY = 864e5;
 export function prune(v: Venue, now = Date.now()): Venue | null {
   const keep = (s: Signal) => {
     const age = (now - Date.parse(s.at)) / DAY;
-    return s.kind === "hiring" ? age <= 30 : s.kind === "new" ? age <= 120 : age <= 1;
+    // A standing event venue is seen again each week; one gone from the map for 45 days is dropped.
+    return s.kind === "hiring" ? age <= 30 : s.kind === "new" ? age <= 120 : s.kind === "venue" ? age <= 45 : age <= 1;
   };
   const signals = v.signals.filter(keep);
   return signals.length ? { ...v, signals } : null;
@@ -96,6 +97,7 @@ export function prune(v: Venue, now = Date.now()): Venue | null {
 const hiring = (v: Venue) => v.signals.filter((s) => s.kind === "hiring");
 const upcoming = (v: Venue, now: number) => v.signals.filter((s) => s.kind === "event" && Date.parse(s.at) >= now - DAY);
 const opened = (v: Venue) => v.signals.filter((s) => s.kind === "new");
+const places = (v: Venue) => v.signals.filter((s) => s.kind === "venue");
 
 /**
  * Is this a workplace to offer staff to?
@@ -142,6 +144,7 @@ export function scoreVenue(v: Venue, now = Date.now()): number {
   if (opened(v).some((s) => s.source === "fsa")) score += 18; // just opened or about to
   else if (opened(v).length) score += 8;
   score += Math.min(events.length, 5) * 3;
+  if (places(v).length) score += 4; // a conference centre, wedding or music venue: always books event staff
   score += v.sector === "hotel" || v.sector === "events" ? 8 : v.sector === "security" ? 6 : 0;
   if (v.contact?.phone || v.contact?.email) score += 4;
   // A named GM or hiring manager with their own address: the agency can go straight to them.
@@ -167,6 +170,8 @@ export function whyOf(v: Venue, now = Date.now()): string {
   else if (opened(v).length) parts.push("new company registered");
   const events = upcoming(v, now);
   if (events.length) parts.push(`${events.length} event${events.length > 1 ? "s" : ""} in the next month`);
+  const place = places(v)[0];
+  if (place) parts.push(place.title.toLowerCase());
   return parts.join("; ") || "active venue";
 }
 

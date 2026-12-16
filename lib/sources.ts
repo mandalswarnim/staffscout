@@ -398,12 +398,138 @@ export async function collectSkiddle(now = new Date()): Promise<Found[] | null> 
   return ok ? found : null;
 }
 
+// ---------- Event places: OpenStreetMap ----------
+// Conference and exhibition centres, event and wedding venues, theatres, music venues, nightclubs
+// and stadiums across London, from one Overpass query (free, no key). Mappers often record the
+// address, website, phone and email. Run weekly (Mondays) to stay well inside fair use;
+// OSM_VENUES=daily runs it every night, OSM_VENUES=off never.
+const LONDON_BBOX = "51.28,-0.51,51.70,0.33";
+const OSM_PLACES: Record<string, { title: string; sector: Lead["sector"] }> = {
+  "amenity=conference_centre": { title: "Conference centre", sector: "events" },
+  "amenity=exhibition_centre": { title: "Exhibition centre", sector: "events" },
+  "amenity=events_venue": { title: "Event and private-hire venue", sector: "events" },
+  "amenity=music_venue": { title: "Music venue", sector: "events" },
+  "amenity=theatre": { title: "Theatre", sector: "events" },
+  "amenity=nightclub": { title: "Nightclub", sector: "security" },
+  "leisure=stadium": { title: "Stadium", sector: "events" },
+};
+
+export function parseOsmVenues(json: any, now = new Date()): Found[] {
+  return (json?.elements ?? []).flatMap((e: any): Found[] => {
+    const t = e.tags ?? {};
+    const kind = Object.keys(OSM_PLACES).find((k) => {
+      const [key, value] = k.split("=");
+      return t[key] === value;
+    });
+    const lat = e.lat ?? e.center?.lat;
+    const lon = e.lon ?? e.center?.lon;
+    if (!kind || !t.name || lat == null || lon == null || notAClient(t.name)) return [];
+    const { title, sector } = OSM_PLACES[kind];
+    const site = t.website ?? t["contact:website"];
+    const phone = t.phone ?? t["contact:phone"];
+    const email = (t.email ?? t["contact:email"])?.split(/[;,\s]+/)[0]?.toLowerCase();
+    const contact: Contact = {
+      ...(site && /^https?:\/\//.test(site) ? { website: site } : {}),
+      ...(phone ? { phone } : {}),
+      ...(email && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}),
+    };
+    const street = [t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" ");
+    return [
+      {
+        name: String(t.name).trim(),
+        sector,
+        address: street || undefined,
+        postcode: cleanPostcode(t["addr:postcode"]),
+        lat,
+        lon,
+        placeFrom: "premises",
+        ...(Object.keys(contact).length ? { contact } : {}),
+        signal: { kind: "venue", source: "osm", ref: `${e.type}/${e.id}`, title, at: now.toISOString(), url: `https://www.openstreetmap.org/${e.type}/${e.id}` },
+      },
+    ];
+  });
+}
+
+export async function collectOsmVenues(now = new Date()): Promise<Found[] | null> {
+  const mode = process.env.OSM_VENUES ?? "weekly";
+  if (mode === "off" || (mode !== "daily" && now.getUTCDay() !== 1)) return null;
+  const filters = Object.keys(OSM_PLACES).map((k) => {
+    const [key, value] = k.split("=");
+    return `nwr["name"]["${key}"="${value}"](${LONDON_BBOX});`;
+  });
+  const json = await getJson(process.env.OVERPASS_URL || "https://overpass-api.de/api/interpreter", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "venue-research/1.0" },
+    body: new URLSearchParams({ data: `[out:json][timeout:30];(${filters.join("")});out center tags 3000;` }),
+  }, 35_000);
+  return json ? parseOsmVenues(json, now) : null;
+}
+
+// ---------- Events: Ticketmaster ----------
+// Concerts, shows and sport at London venues in the next 30 days (Discovery API, free key:
+// TICKETMASTER_API_KEY). Busy venues rank higher, like Skiddle's.
+export function parseTicketmaster(json: any): Found[] {
+  return (json?._embedded?.events ?? []).flatMap((e: any): Found[] => {
+    const v = e._embedded?.venues?.[0];
+    if (!v?.name || !e.id) return [];
+    const lat = Number(v.location?.latitude);
+    const lon = Number(v.location?.longitude);
+    return [
+      {
+        name: String(v.name).trim(),
+        sector: NIGHTCLUB.test(v.name) ? "security" : "events",
+        address: [v.address?.line1, v.city?.name].filter(Boolean).join(", ") || undefined,
+        postcode: cleanPostcode(v.postalCode),
+        lat: Number.isFinite(lat) && lat ? lat : undefined,
+        lon: Number.isFinite(lon) && lon ? lon : undefined,
+        placeFrom: "premises",
+        signal: {
+          kind: "event",
+          source: "ticketmaster",
+          ref: String(e.id),
+          title: String(e.name ?? "Event"),
+          at: new Date(e.dates?.start?.dateTime ?? e.dates?.start?.localDate ?? Date.now()).toISOString(),
+          url: e.url,
+        },
+      },
+    ];
+  });
+}
+
+export async function collectTicketmaster(now = new Date()): Promise<Found[] | null> {
+  const key = process.env.TICKETMASTER_API_KEY;
+  if (!key) return null;
+  const found: Found[] = [];
+  let ok = false;
+  // The API serves at most 1000 results per search (size x page).
+  for (let page = 0; page < 5; page++) {
+    const params = new URLSearchParams({
+      apikey: key,
+      countryCode: "GB",
+      city: "London",
+      size: "200",
+      page: String(page),
+      sort: "date,asc",
+      startDateTime: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
+      endDateTime: daysAgo(-30, now).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    });
+    const json = await getJson(`https://app.ticketmaster.com/discovery/v2/events.json?${params}`);
+    if (!json) break;
+    ok = true;
+    found.push(...parseTicketmaster(json));
+    if (page + 1 >= (json.page?.totalPages ?? 1)) break;
+  }
+  return ok ? found : null;
+}
+
 export const SOURCES: Record<SourceName, () => Promise<Found[] | null>> = {
   adzuna: collectAdzuna,
   reed: collectReed,
   fsa: () => collectFsa(),
   "companies-house": () => collectCompaniesHouse(),
   skiddle: () => collectSkiddle(),
+  osm: () => collectOsmVenues(),
+  ticketmaster: () => collectTicketmaster(),
 };
 
 /** Points for finds that only have a place name (job ads), one lookup per distinct name. */

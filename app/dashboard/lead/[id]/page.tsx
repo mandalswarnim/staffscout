@@ -14,9 +14,9 @@ import type { Signal } from "@/lib/types.ts";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Venue: StaffScout" };
 
-const KIND: Record<Signal["kind"], string> = { hiring: "Job advert", new: "Newly opened", event: "Event" };
+const KIND: Record<Signal["kind"], string> = { hiring: "Job advert", new: "Newly opened", event: "Event", venue: "Event venue" };
 const SOURCE: Record<Signal["source"], string> = {
-  adzuna: "Adzuna", reed: "Reed", fsa: "Food hygiene register", "companies-house": "Companies House", skiddle: "Skiddle",
+  adzuna: "Adzuna", reed: "Reed", fsa: "Food hygiene register", "companies-house": "Companies House", skiddle: "Skiddle", osm: "OpenStreetMap", ticketmaster: "Ticketmaster",
 };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
