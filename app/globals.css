@@ -320,6 +320,13 @@ body { min-height: 100dvh; }
 .detail .minimap { aspect-ratio: 20 / 11; }
 @media (max-width: 60rem) { .detail { grid-template-columns: minmax(0, 1fr); } }
 
+/* Sign-in and sign-up while Clerk loads (app/auth-wait.tsx) */
+.auth-wait { display: grid; justify-items: center; gap: var(--space-sm); max-width: 36ch; text-align: center; font-size: var(--text-md); color: var(--color-ink-2); }
+.auth-wait .note { margin-top: 0; }
+.auth-wait__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-accent); animation: auth-pulse 1s var(--ease-in-out) infinite alternate; }
+@keyframes auth-pulse { from { opacity: 0.25; transform: scale(0.8); } to { opacity: 1; transform: scale(1.2); } }
+@media (prefers-reduced-motion: reduce) { .auth-wait__dot { animation: none; } }
+
 .reply__hint { margin-top: var(--space-xs); color: var(--color-muted); }
 
 /* Dashboard overview (app/dashboard/overview.tsx) */
