@@ -40,6 +40,7 @@ TEST_DATABASE_URL=... npm test   # also runs tests/postgres.test.ts against a re
 ## Deployment
 - Vercel project `staffscout`. Production domain `staffscout.swarnimmandal.me` (DNS on Vercel), plus `staffscout.vercel.app`.
 - Vercel runs the `vercel-build` script: migrate, then build. A production build without `DATABASE_URL` fails on purpose, leaving the previous deployment live.
+- Preview deployments get their own Neon branch (a copy of the production database), created by the Vercel Neon integration ("Create database branch for deployment: Preview"), so a preview build's migration never touches production. Production uses the main branch.
 - Clerk app `app_3NRG28DOLeATbUZhGHh7aXPB7Bx`: development instance for local and Preview, production instance on the subdomain. Sign-in: email + password (min 8), Google, LinkedIn; Apple is off on purpose. Change Clerk settings with `npx -y clerk@latest config patch --instance <dev|prod> --dry-run` first, and keep dev and prod in step.
 - Never print or commit secrets. Move keys between Clerk/Stripe and Vercel by piping (`... --print | vercel env add NAME production`), not by echoing them. Don't read `.env.local`; list names with `cut -d= -f1`.
 - Commit or push only when asked. Untracked `Brand/`, `.DS_Store` and `.hallmark/salt` are not part of the app; leave them out of commits.
