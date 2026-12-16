@@ -7,6 +7,8 @@ import Pipeline from "./pipeline.tsx";
 import DraftCard from "./draft.tsx";
 import LeadCard from "./lead-card.tsx";
 import Imessage from "./imessage.tsx";
+import Overview from "./overview.tsx";
+import Spotlight from "./spotlight.tsx";
 import { LeadMap } from "./map.tsx";
 import { km } from "@/lib/geo.ts";
 import type { Pt } from "@/lib/tiles.ts";
@@ -33,7 +35,7 @@ function useWide() {
   return wide;
 }
 
-export default function Board() {
+export default function Board({ name = "" }: { name?: string }) {
   const wide = useWide();
   const [data, setData] = useState<DashData | null>(null);
   const [failed, setFailed] = useState(false);
@@ -107,26 +109,11 @@ export default function Board() {
     );
   }
 
-  const pipeline = data?.pipeline ?? [];
-  const withContact = (data?.today ?? []).filter((l) => l.contact?.email || l.contact?.phone || l.people?.length).length;
 
   return (
     <div className="dash">
-      <div className="head">
-        <div>
-          <h1>Today</h1>
-          <p>London venues that need staff now, best first.</p>
-        </div>
-        <button type="button" className="btn btn--card" onClick={locate}>{me ? "Update my location" : "Near me"}</button>
-      </div>
+      <Overview data={data} name={name} onLocate={locate} located={!!me} />
       {locating && <p className="note" role="status">{locating}</p>}
-
-      <dl className="stats">
-        <div><dt>Best today</dt><dd className="fig">{data ? data.today.length : "–"}</dd></div>
-        <div><dt>With a contact</dt><dd className="fig">{data ? withContact : "–"}</dd></div>
-        <div><dt>In pipeline</dt><dd className="fig">{data ? pipeline.length : "–"}</dd></div>
-        <div><dt>Won</dt><dd className="fig">{data ? pipeline.filter((l) => l.status === "won").length : "–"}</dd></div>
-      </dl>
 
       <nav className="tabs" aria-label="Dashboard">
         {TABS.map(([t, label]) => (
@@ -156,6 +143,9 @@ export default function Board() {
 
       <div className="board">
         <div className="board__main">
+          {tab === "leads" && list === "today" && sector === "all" && data && (
+            <Spotlight leads={data.today} busy={busy} onAct={onAct} />
+          )}
           {tab === "leads" && (
             <Leads
               data={data} failed={failed} rows={rows} list={list} sector={sector} distance={distance} busy={busy} onRetry={load}
