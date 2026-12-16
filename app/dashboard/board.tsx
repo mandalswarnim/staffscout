@@ -6,6 +6,7 @@ import Leads from "./leads.tsx";
 import Pipeline from "./pipeline.tsx";
 import DraftCard from "./draft.tsx";
 import LeadCard from "./lead-card.tsx";
+import Imessage from "./imessage.tsx";
 import { LeadMap } from "./map.tsx";
 import { km } from "@/lib/geo.ts";
 import type { Pt } from "@/lib/tiles.ts";
@@ -37,7 +38,7 @@ export default function Board() {
   const [data, setData] = useState<DashData | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<{ id: string; verb: Verb } | null>(null);
-  const [reply, setReply] = useState<string | null>(null);
+  const [reply, setReply] = useState<{ text: string; command: string } | null>(null);
   const [me, setMe] = useState<Pt | null>(null);
   const [locating, setLocating] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -84,9 +85,9 @@ export default function Board() {
     try {
       const r = await fetch("/api/app/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, verb }) });
       const j = await r.json().catch(() => ({}));
-      setReply(j.reply ?? "That did not go through. Try again in a moment.");
+      setReply({ text: j.reply ?? "That did not go through. Try again in a moment.", command: j.ok ? j.command ?? "" : "" });
     } catch {
-      setReply("That did not go through. Try again in a moment.");
+      setReply({ text: "That did not go through. Try again in a moment.", command: "" });
     }
     setBusy(null);
     load();
@@ -137,10 +138,21 @@ export default function Board() {
 
       {reply && (
         <div className="reply" role="status">
-          <p>{reply}</p>
+          <div>
+            <p>{reply.text}</p>
+            {reply.command && (
+              <p className="reply__hint">
+                {data?.imessage.linked
+                  ? <>Next time, just text <b>{reply.command}</b> to StaffScout.</>
+                  : <>You can do this by text too. <button type="button" className="textlink imsg__link" onClick={() => { setReply(null); setParam("tab", "leads", "leads"); window.scrollTo({ top: 0 }); }}>Connect iMessage</button></>}
+              </p>
+            )}
+          </div>
           <button type="button" className="btn btn--card" onClick={() => setReply(null)}>Close</button>
         </div>
       )}
+
+      {(tab === "leads" || tab === "chat") && <Imessage data={data} />}
 
       <div className="board">
         <div className="board__main">
