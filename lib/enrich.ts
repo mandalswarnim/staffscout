@@ -28,7 +28,10 @@ export function applyResearch(
   // An address Hunter found or verified is kept while the venue's own pages still show none
   // (a bounce takes it off the venue, so a dead one never comes back this way).
   const kept = !r.contact.email && v.contact?.email && v.contact.via ? { email: v.contact.email, via: v.contact.via } : {};
-  v.contact = { ...r.contact, ...kept, ...(phone ? { phone } : {}), checkedAt: now.toISOString(), v: RESEARCH_VERSION };
+  const email = r.contact.email ?? kept.email;
+  // Hunter's send-time check stays with the address it was made for.
+  const verified = v.contact?.verified && email && v.contact.verified.email === email.toLowerCase() ? { verified: v.contact.verified } : {};
+  v.contact = { ...r.contact, ...kept, ...verified, ...(phone ? { phone } : {}), checkedAt: now.toISOString(), v: RESEARCH_VERSION };
   const people = [...r.people, ...(v.people ?? []), ...(company?.people ?? [])].filter((p) => !noPeople.has(p.name.toLowerCase()));
   v.people = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i).slice(0, 4);
   // Google Maps' address is the venue's own: better than a job board's area or a registered office.
@@ -98,7 +101,11 @@ export async function hunterRound(candidates: Venue[], now = new Date(), budgetM
     if (budget.searches < 1 || Date.now() - start > budgetMs) break;
     const r = await hunt(v, budget, bounced, noPeople);
     v.hunterAt = now.toISOString();
-    if (r.email) v.contact = { ...v.contact, email: r.email, via: r.via };
+    if (r.email) {
+      // A guess Hunter just verified needs no second check before it is sent.
+      const verified = r.via === "verified-guess" ? { verified: { email: r.email, status: "valid" as const, at: now.toISOString() } } : {};
+      v.contact = { ...v.contact, email: r.email, via: r.via, ...verified };
+    }
     const people = [...(v.people ?? []), ...r.people];
     v.people = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i).slice(0, 4);
     v.score = scoreVenue(v, now.getTime());

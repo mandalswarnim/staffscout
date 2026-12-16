@@ -19,7 +19,7 @@ const PROCESSORS: [string, string, string][] = [
   ["Brave Search", "Finding a venue's own website (we send only venue names)", "USA"],
   ["Google Maps (Places)", "Finding a venue's own website, phone and address (we send only venue names)", "USA"],
   ["OpenStreetMap (Overpass API)", "Finding a venue's own website and phone (we send only map areas)", "Germany"],
-  ["Hunter", "Finding a venue's published work email, and checking a manager's work email exists (we send the venue's web address and, to check one, that address)", "France"],
+  ["Hunter", "Finding a venue's published work email, and checking that an email address exists before we send to it (we send the venue's web address, or the address being checked)", "France"],
   ["Cloudflare DNS", "Checking that a likely venue website exists and that its email domain takes mail (we send only web addresses)", "USA"],
 ];
 

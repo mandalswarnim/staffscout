@@ -88,6 +88,9 @@ export type Contact = {
   /** Where the email came from when not the venue's own pages: published under its domain and found
    *  by Hunter, or a named manager's address that Hunter verified. */
   via?: "hunter" | "verified-guess";
+  /** Hunter's check of `email` before a live send (lib/hunter.ts verifyBeforeSend). "unsure": a
+   *  catch-all domain or an unknown answer, which is still sent. Rechecked after 90 days. */
+  verified?: { email: string; status: "valid" | "unsure"; at: string };
 };
 
 export type Turn = {
