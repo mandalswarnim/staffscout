@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeCfEmail, domainGuesses, extract, peopleIn, safeUrl } from "../lib/contacts.ts";
+import { decodeCfEmail, domainGuesses, extract, inLondon, peopleIn, rankEmail, research, safeUrl, ukPhone, venueEmail } from "../lib/contacts.ts";
 import { applyResearch } from "../lib/enrich.ts";
 import { absorb } from "../lib/collect.ts";
 import { handle } from "../lib/brain.ts";
@@ -87,7 +87,80 @@ test("a web search finds the venue's own site, never a listing site", async (t) 
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({ web: { results: [{ url: "https://www.tripadvisor.co.uk/x" }, { url: "https://www.opentable.co.uk/y" }, { url: "https://www.lumen.london/menu" }] } }),
   );
-  assert.equal(await searchWebsite("Lumen"), "https://www.lumen.london");
+  assert.deepEqual(await searchWebsite("Lumen"), ["https://www.lumen.london/menu"], "the venue's own page, listings skipped");
   delete process.env.BRAVE_SEARCH_API_KEY;
-  assert.equal(await searchWebsite("Lumen"), undefined, "off without a key");
+  assert.deepEqual(await searchWebsite("Lumen"), [], "off without a key");
+});
+
+test("a venue's address on its group's domain counts; strangers' and free mailboxes don't", () => {
+  assert.equal(venueEmail("soho@firmdale.com", "www.firmdalehotels.com", "thesohohotel"), true, "the hotel group's own domain");
+  assert.equal(venueEmail("london@raffles.com", "www.raffles.com"), true);
+  assert.equal(venueEmail("hello@webdesignco.co.uk", "www.lumen.co.uk", "lumen"), false, "the web designer");
+  assert.equal(venueEmail("bob@gmail.com", "www.lumen.co.uk", "lumen"), false);
+  assert.equal(venueEmail("lumenbookings@gmail.com", "www.lumen.co.uk", "lumen"), true, "a free mailbox named after the venue");
+  assert.equal(venueEmail("noreply@lumen.co.uk", "www.lumen.co.uk", "lumen"), false);
+  const html = `<p>Group office: info@firmdale.com. Press: press@firmdale.com. The Soho Hotel: soho@firmdale.com</p>`;
+  assert.equal(extract(html, "www.firmdalehotels.com", "The Soho Hotel").email, "soho@firmdale.com", "this venue's inbox over the group's");
+});
+
+test("the hiring inbox wins, then a named manager, then the general inbox; bookings and legal come last", () => {
+  const people = [{ name: "Maria Rossi", role: "General Manager", source: "venue website" }];
+  const order = ["privacy@lumen.co.uk", "reservations@lumen.co.uk", "info@lumen.co.uk", "events@lumen.co.uk", "maria.rossi@lumen.co.uk", "careers@lumen.co.uk"]
+    .sort((a, b) => rankEmail(a, "Lumen", people) - rankEmail(b, "Lumen", people));
+  assert.deepEqual(order, ["careers@lumen.co.uk", "maria.rossi@lumen.co.uk", "events@lumen.co.uk", "info@lumen.co.uk", "reservations@lumen.co.uk", "privacy@lumen.co.uk"]);
+  assert.equal(rankEmail("jobs.london@lumen.co.uk"), 0);
+});
+
+test("only UK phone numbers; placeholders and foreign numbers are dropped", () => {
+  for (const ok of ["020 7559 3000", "+44 (0)20 7559 3000", "+4402037471000", "08000129113", "07700 900123"]) assert.equal(ukPhone(ok), ok, ok);
+  for (const bad of ["+911139555055", "+99 (0) 101 0000 888", "0000 000 0000", "12345", "020 0000 0000"]) assert.equal(ukPhone(bad), undefined, bad);
+  const html = `<a href="tel:+911139555055">Delhi</a><p>Call us on 020 7559 3000</p>`;
+  assert.equal(extract(html, "lumen.co.uk").phone, "020 7559 3000");
+});
+
+test("a namesake outside London is not the venue", async (t) => {
+  assert.equal(inLondon("The Claridges, Aurangzeb Road, New Delhi"), false);
+  assert.equal(inLondon("49 Frith St, W1D 4SG"), true);
+  assert.equal(inLondon("Call 020 7559 3000"), true);
+  delete process.env.CONTACT_LOOKUP;
+  const site = (body: string) => new Response(`<html><head><title>Lumen Rooms</title></head><body>${body}</body></html>`, { headers: { "content-type": "text/html" } });
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const u = String(url);
+    if (u.includes("dns-query")) return Response.json({ Status: u.includes("lumenrooms.com") || u.includes("lumenrooms.co.uk") ? 0 : 3, Answer: [{}] });
+    if (u.startsWith("https://www.lumenrooms.co.uk")) return site("Lumen Rooms, Llandudno, Wales. hello@lumenrooms.co.uk");
+    if (u.startsWith("https://www.lumenrooms.com")) return site(`Lumen Rooms, 12 Greek St, London W1D 4DH. <a href="/careers">Jobs</a> ${u.endsWith("/careers") ? "jobs@lumenrooms.com" : "info@lumenrooms.com"}`);
+    return new Response("", { status: 404 });
+  });
+  const r = await research("Lumen Rooms", { timeoutMs: 3000 });
+  assert.equal(r.contact.website, "https://www.lumenrooms.com");
+  assert.equal(r.contact.email, "jobs@lumenrooms.com", "the London site, and its careers inbox over info@");
+  process.env.CONTACT_LOOKUP = "off";
+});
+
+test("domain guesses keep 'group' when the name is too short without it, and try .co", () => {
+  assert.ok(domainGuesses("ETM Group").includes("etmgroup.co.uk"));
+  assert.ok(domainGuesses("Padella", true).includes("padella.co"));
+  assert.ok(domainGuesses("Claridge's").includes("claridges.co.uk"));
+});
+
+test("venues researched by an older version are researched again, best first", async () => {
+  const { RESEARCH_VERSION } = await import("../lib/enrich.ts");
+  const now = new Date();
+  const at = now.toISOString();
+  const mk = (id: string, score: number, contact: Venue["contact"]): Venue => ({
+    id, name: id, nameKey: id, sector: "restaurant", signals: [], firstSeen: at, updatedAt: at, score, contact,
+  });
+  await db().saveVenues([
+    mk("ver-old", 98, { checkedAt: at, email: "info@namesake.in" }),
+    mk("ver-new", 97, { checkedAt: at, v: RESEARCH_VERSION }),
+  ]);
+  const month = new Date(now.getTime() - 30 * 864e5).toISOString();
+  const ids = (await db().venuesToEnrich(month, 500, RESEARCH_VERSION)).map((v) => v.id);
+  assert.ok(ids.includes("ver-old"), "older research is redone");
+  assert.ok(!ids.includes("ver-new"), "this version's research is kept for a month");
+
+  const redone = applyResearch(mk("ver-old", 98, { checkedAt: at, email: "info@namesake.in", phone: "+911139555055" }), { contact: {}, people: [] }, null, now);
+  assert.equal(redone.contact?.email, undefined, "a namesake's email from older research is dropped");
+  assert.equal(redone.contact?.phone, undefined, "and its foreign phone");
+  assert.equal(redone.contact?.v, RESEARCH_VERSION);
 });

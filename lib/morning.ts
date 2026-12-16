@@ -4,7 +4,7 @@ import { LONDON } from "./geo.ts";
 import { sendToChat } from "./linq.ts";
 import { redact } from "./privacy.ts";
 import { followUpDue } from "./followup.ts";
-import { isLead, venueToLead } from "./venues.ts";
+import { reachable, venueToLead } from "./venues.ts";
 import type { Lead, Org, Venue } from "./types.ts";
 
 // The morning iMessage (/api/cron/morning): for each linked member, the best venues that are new
@@ -23,7 +23,7 @@ export async function morningFor(m: Member, org: Org, venues: Venue[], now = new
   const pipeline = await db().pipeline(org.id);
   const known = new Set(pipeline.map((l) => l.id));
   const picks = venues
-    .filter((v) => isLead(v) && !known.has(v.id) && fresh(v, t))
+    .filter((v) => reachable(v) && !known.has(v.id) && fresh(v, t))
     .map((v) => venueToLead(v, t))
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_NEW);

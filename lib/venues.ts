@@ -96,6 +96,9 @@ const opened = (v: Venue) => v.signals.filter((s) => s.kind === "new");
 /** A registered office alone could be an accountant's address: not a venue to visit or call. */
 export const isLead = (v: Venue) => v.signals.some((s) => s.source !== "companies-house");
 
+/** Ready to pitch: research found an email for it. Only these are offered on the dashboard and in the morning. */
+export const reachable = (v: Venue) => isLead(v) && !!v.contact?.email;
+
 // Roles a venue type usually needs, for venues with no ads (new, or busy with events).
 const SECTOR_ROLES: Record<Lead["sector"], string[]> = {
   hotel: ["chef", "porter", "waiter", "bartender", "housekeeping", "events", "security"],

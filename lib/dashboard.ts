@@ -1,7 +1,7 @@
 import { db } from "./db.ts";
 import { access, type Access } from "./billing.ts";
 import { LONDON } from "./geo.ts";
-import { isLead, venueToLead } from "./venues.ts";
+import { reachable, venueToLead } from "./venues.ts";
 import type { Contact, Lead, Org } from "./types.ts";
 
 // What the dashboard shows a member: today's best venues from the nightly store, their own last
@@ -22,17 +22,18 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
   const [s, pipeline, near] = await Promise.all([
     db().getSearch(me.org.id, me.userId),
     db().pipeline(me.org.id),
-    db().venuesNear(LONDON, 25, 120),
+    db().venuesNear(LONDON, 25, 400),
   ]);
   const byId = new Map(pipeline.map((l) => [l.id, l]));
   const view = ({ known, contact, ...l }: Lead): LeadView => {
     const merged = { ...known, ...contact };
-    const { checkedAt: _c, ...shown } = merged;
+    const { checkedAt: _c, v: _v, ...shown } = merged;
     return a.ok
       ? { ...l, status: byId.get(l.id)?.status ?? l.status, contact: Object.keys(shown).length ? shown : undefined }
       : { ...l, status: byId.get(l.id)?.status ?? l.status, people: undefined };
   };
-  const today = near.filter(isLead).map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
+  // Only venues with an email: anything shown can be pitched straight away.
+  const today = near.filter(reachable).map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
   const selected = s.selected ? byId.get(s.selected) : undefined;
   const latest = selected?.draft ? selected : [...pipeline].reverse().find((l) => l.draft);
   return {

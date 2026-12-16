@@ -59,8 +59,8 @@ export interface Db {
   /** Every venue, `limit` at a time, in id order after `afterId`. */
   venuePage(afterId: string, limit: number): Promise<Venue[]>;
   deleteVenues(ids: string[]): Promise<void>;
-  /** Best-scored venues whose contact was never researched, or not since `checkedBefore` (ISO). */
-  venuesToEnrich(checkedBefore: string, limit: number): Promise<Venue[]>;
+  /** Best-scored venues whose contact was never researched, not since `checkedBefore` (ISO), or by an older research `version`. */
+  venuesToEnrich(checkedBefore: string, limit: number, version?: number): Promise<Venue[]>;
   /** Privacy objections: a venue (by name key) or a person (by name) is never collected again. */
   optOut(kind: OptOut, value: string): Promise<void>;
   optOuts(kind: OptOut): Promise<Set<string>>;
@@ -279,10 +279,10 @@ export function memoryDb(): Db {
     async deleteVenues(ids) {
       for (const id of ids) venues.delete(id);
     },
-    async venuesToEnrich(checkedBefore, limit) {
+    async venuesToEnrich(checkedBefore, limit, version = 0) {
       return clone(
         [...venues.values()]
-          .filter((v) => (v.contact?.checkedAt ?? "") < checkedBefore)
+          .filter((v) => (v.contact?.checkedAt ?? "") < checkedBefore || (v.contact?.v ?? 0) < version)
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
           .slice(0, limit),
       );
@@ -487,8 +487,9 @@ export function postgresDb(url: string): Db {
     async deleteVenues(ids) {
       if (ids.length) await sql`delete from venues where id = any(${ids})`;
     },
-    async venuesToEnrich(checkedBefore, limit) {
+    async venuesToEnrich(checkedBefore, limit, version = 0) {
       const rows = await sql`select data from venues where coalesce(data->'contact'->>'checkedAt', '') < ${checkedBefore}
+        or coalesce((data->'contact'->>'v')::int, 0) < ${version}
         order by score desc, id limit ${limit}`;
       return rows.map((r) => r.data);
     },

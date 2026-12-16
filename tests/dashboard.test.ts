@@ -15,7 +15,7 @@ const SOHO = { lat: 51.5137, lon: -0.1362 };
 async function seed() {
   const found: Found[] = ["Dash Grill", "Dash Bar", "Dash Hotel"].map((name, i) => ({
     name, sector: i === 2 ? "hotel" : "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises",
-    contact: i === 0 ? { phone: "020 7946 0001" } : undefined,
+    contact: i === 0 ? { phone: "020 7946 0001", email: "jobs@dashgrill.co.uk" } : i === 2 ? { email: "hr@dashhotel.co.uk" } : undefined,
     people: i === 0 ? [{ name: "Kim Park", role: "General Manager", source: "venue website" }] : undefined,
     signal: { kind: "new", source: "fsa", ref: `d${i}`, title: "New premises", at: now.toISOString() },
   }));
@@ -45,6 +45,8 @@ test("dashboard: today's best venues from the store, with contacts only while th
   const d = await dashboard(u);
   const grill = d.today.find((l) => l.id === v.id)!;
   assert.equal(grill.contact?.phone, "020 7946 0001");
+  assert.equal(grill.contact?.email, "jobs@dashgrill.co.uk");
+  assert.equal(d.today.some((l) => l.company === "Dash Bar"), false, "a venue without an email is not shown");
   assert.equal(grill.people?.[0].name, "Kim Park");
   assert.equal("known" in grill, false);
 
