@@ -1,7 +1,7 @@
 import { db } from "./db.ts";
 import { access, type Access } from "./billing.ts";
 import { LONDON } from "./geo.ts";
-import { isLead, venueToLead } from "./venues.ts";
+import { isLead, reachable, venueToLead } from "./venues.ts";
 import { foundSince, progressOf, trendOf, type Day, type Progress } from "./overview.ts";
 import type { Contact, Lead, Org } from "./types.ts";
 
@@ -35,13 +35,15 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
   const byId = new Map(pipeline.map((l) => [l.id, l]));
   const view = ({ known, contact, ...l }: Lead): LeadView => {
     const merged = { ...known, ...contact };
-    const { checkedAt: _c, ...shown } = merged;
+    const { checkedAt: _c, v: _v, ...shown } = merged;
     return a.ok
       ? { ...l, status: byId.get(l.id)?.status ?? l.status, contact: Object.keys(shown).length ? shown : undefined }
       : { ...l, status: byId.get(l.id)?.status ?? l.status, people: undefined };
   };
+  // The chart counts every venue that needs staff; the list shows only venues with an email,
+  // so anything there can be pitched straight away.
   const leads = near.filter(isLead);
-  const today = leads.map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
+  const today = leads.filter(reachable).map((v) => venueToLead(v, now)).sort((x, y) => y.score - x.score).slice(0, 30);
   const selected = s.selected ? byId.get(s.selected) : undefined;
   const latest = selected?.draft ? selected : [...pipeline].reverse().find((l) => l.draft);
   return {

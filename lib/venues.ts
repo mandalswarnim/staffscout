@@ -1,7 +1,7 @@
 import type { Lead, Signal, Venue } from "./types.ts";
 import type { Found } from "./sources.ts";
 import { fitsRole, normaliseRole } from "./jobs.ts";
-import { chainOf, slug } from "./score.ts";
+import { chainOf, notAClient, slug } from "./score.ts";
 import { AREAS, km, type Point } from "./geo.ts";
 
 // The venue store: one record per real venue, merged from every source, scored on what it shows.
@@ -94,7 +94,11 @@ const upcoming = (v: Venue, now: number) => v.signals.filter((s) => s.kind === "
 const opened = (v: Venue) => v.signals.filter((s) => s.kind === "new");
 
 /** A registered office alone could be an accountant's address: not a venue to visit or call. */
-export const isLead = (v: Venue) => v.signals.some((s) => s.source !== "companies-house");
+/** Agencies and non-hospitality employers stored before the client filter knew them are never leads either. */
+export const isLead = (v: Venue) => v.signals.some((s) => s.source !== "companies-house") && !notAClient(v.name);
+
+/** Ready to pitch: research found an email for it. Only these are offered on the dashboard and in the morning. */
+export const reachable = (v: Venue) => isLead(v) && !!v.contact?.email;
 
 // Roles a venue type usually needs, for venues with no ads (new, or busy with events).
 const SECTOR_ROLES: Record<Lead["sector"], string[]> = {

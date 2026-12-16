@@ -39,7 +39,7 @@ export default function Privacy() {
       <h2>Venues and the people who run them</h2>
       <p>To help agencies find hospitality and security venues that need staff, StaffScout keeps a directory of London venues. We are the controller of this directory. It holds:</p>
       <ul>
-        <li><strong>Business details</strong>: the venue&rsquo;s name, address, location on a map, website, phone number, Instagram page and a business email address published on its own website (such as info@ or jobs@). We only keep email addresses on the venue&rsquo;s own web address, never personal addresses such as Gmail.</li>
+        <li><strong>Business details</strong>: the venue&rsquo;s name, address, location on a map, website, phone number, Instagram page and a business email address published on its own website (such as info@ or jobs@). We only keep email addresses on the venue&rsquo;s own web address or its group&rsquo;s (for example a hotel group&rsquo;s domain), never personal addresses such as Gmail.</li>
         <li><strong>Names and job titles</strong> of people who run venues: company directors listed at Companies House, and managers named on the venue&rsquo;s own website (for example a General Manager or Head Chef).</li>
         <li><strong>Why the venue may need staff</strong>: its job adverts, that it has newly registered or opened, or that it has events coming up.</li>
       </ul>

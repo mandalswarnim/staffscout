@@ -83,6 +83,7 @@ export type Contact = {
   phone?: string;
   instagram?: string;
   checkedAt?: string; // when the nightly job last researched it; a lookup in chat is then skipped
+  v?: number; // the research version that found it (lib/enrich.ts RESEARCH_VERSION)
 };
 
 export type Turn = {

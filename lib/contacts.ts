@@ -4,11 +4,22 @@ import type { Contact, Person } from "./types.ts";
 // No search API: the domain is guessed from the name and accepted only if the site names the venue.
 // Results are shown as "please check". Emails are only ever on the venue's own domain.
 
-// Best first: people who hire, then the manager, then the general inbox.
-const PREFERRED = [
-  "hr", "recruitment", "careers", "jobs", "people", "talent", "gm", "manager", "generalmanager", "operations", "events",
-  "privatehire", "info", "hello", "enquiries", "enquiry", "contact", "reservations", "bookings",
+// Mailboxes ranked for offering staff: people who hire, then whoever runs the place, then this
+// venue's own inbox, then the general one. Bookings come late; legal and accounts last.
+const MAILBOX_RANKS: RegExp[] = [
+  /^(hr|humanresources|recruit\w*|careers?|jobs?|people|talent|vacanc\w*|workwithus|joinus|join)$/,
+  /^(gm|generalmanager|manager|operations|ops|director|owner|management)$/,
+  /^(events?|privatehire|privatedining|functions|groups|sales)$/,
+  /^(info|hello|hi|enquiries|enquiry|contact|contactus|mail|office|admin|team|general)$/,
+  /^(reservations?|bookings?|book|reception|frontdesk|frontoffice|guestservices|guest|welcome|stay|table)$/,
 ];
+const LAST =
+  /^(press|pr|media|marketing|communications|comms|partnerships|partners|affiliates|privacy|dpo|gdpr|dataprotection|legal|compliance|accounts?|finance|invoices?|billing|payments?|complaints|feedback|giftcards?|vouchers?|investors?|ir|investorrelations|loyalty|rewards|club|membership|members|advantageclub|jet|shop|store|orders|web|webfactory|digital|it|helpdesk|techsupport|website)$/;
+// An inbox for another city ("events.rome@", "hrsystemsupport.usa@") belongs to a different venue.
+const ELSEWHERE =
+  /^(rome|roma|paris|milan|amsterdam|berlin|munich|vienna|madrid|barcelona|lisbon|dublin|brussels|zurich|geneva|dubai|doha|riyadh|newyork|nyc|ny|usa|us|la|chicago|miami|toronto|sydney|melbourne|singapore|hongkong|hk|tokyo|delhi|mumbai|manchester|edinburgh|glasgow|birmingham|liverpool|bristol|leeds|oxford|cambridge|brighton|bath|cardiff|belfast|newcastle|nottingham|sheffield|york)$/;
+const NEVER = /^(no-?reply|do-?not-?reply|postmaster|abuse|webmaster|mailer-daemon|example|test|you|your|name|email|user|someone)$/;
+const FREEMAIL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|aol|btinternet|sky|virginmedia|protonmail)\./;
 
 // Roles worth asking for when offering staff. The order is the order of preference.
 const ROLES = [
@@ -22,21 +33,136 @@ const NAME_THEN_ROLE = new RegExp(`${NAME}\\s*(?:[,|–—-]|\\bis\\b(?: our| th
 const ROLE_THEN_NAME = new RegExp(`\\b(${ROLE_RE})\\s*[:|–—-]\\s*${NAME}`, "g");
 const NOT_A_NAME = /\b(Our|The|Meet|About|Contact|Head|General|Private|Book|Menu|Team|London|Restaurant|Hotel|Bar|Kitchen)\b/;
 
-const SUFFIX = /\b(ltd|limited|plc|llp|group|uk|t\/a.*)$/;
+const clean = (s: string) => s.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+
+// Words that describe a venue rather than name it, and London areas added to a branch's name.
+const GENERIC = /\b(the|restaurants?|hotels?|bars?|kitchens?|cafes?|group|collection|company|co|and|ltd|limited|plc|llp|uk|london)\b/g;
+const AREA_SUFFIX =
+  /\s+(victoria|soho|mayfair|shoreditch|covent garden|kensington|south kensington|chelsea|marylebone|westminster|knightsbridge|city|canary wharf|camden|islington|hackney|southbank|south bank|kings cross|st pauls|bloomsbury|fitzrovia|holborn|clerkenwell|paddington|piccadilly|battersea|greenwich|richmond|hammersmith|fulham|notting hill|london bridge|borough|bankside|heathrow|gatwick|city of london|west end)$/;
+
+/**
+ * The ways a venue's name may appear in its domain and page titles, best first:
+ * "The Sanderson by Morgans Original" → "the sanderson by morgans original", "the sanderson", "sanderson".
+ */
+export function nameForms(company: string): string[] {
+  const base = clean(
+    company
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/&/g, " and ")
+      .replace(/['’]/g, "")
+      .replace(/\bt\/a\b.*$/, ""),
+  );
+  const full = clean(base.replace(/\b(ltd|limited|plc|llp)\b/g, ""));
+  const short = clean(full.replace(/\b(group|uk)\b/g, ""));
+  const brand = clean(short.replace(/\s+(by|at|from|part of)\s+.*$/, "")); // "The Sanderson by Morgans"
+  const local = clean(brand.replace(AREA_SUFFIX, "")); // "The Clermont Victoria"
+  const core = clean(local.replace(GENERIC, " ")); // "Gaucho Restaurants", "Hotel Cafe Royal"
+  return [...new Set([short, full, brand, local, core])].filter((n) => n.replace(/\s/g, "").length >= 4);
+}
+
+/** Likely domains for a venue, best first. "ETM Group" keeps "group" when the rest is too short. */
 export function domainGuesses(company: string, deep = false): string[] {
-  const name = company
-    .toLowerCase()
-    .replace(/&/g, "and")
-    .replace(/\b(ltd|limited|plc|llp|group|uk)\b/g, "")
-    .replace(SUFFIX, "")
-    .replace(/[^a-z0-9 ]/g, "")
-    .trim();
-  const joined = name.replace(/\s+/g, "");
-  if (joined.length < 4) return [];
-  const forms = [joined, name.replace(/\s+/g, "-"), joined.replace(/^the/, "")];
-  if (deep) forms.push(`${joined}london`, `${joined.replace(/^the/, "")}london`);
-  const tlds = deep ? ["co.uk", "com", "london", "uk"] : ["co.uk", "com"];
-  return [...new Set(forms)].flatMap((f) => tlds.map((t) => `${f}.${t}`));
+  const forms = nameForms(company)
+    .flatMap((n) => {
+      const joined = n.replace(/\s+/g, "");
+      const out = [joined, n.replace(/\s+/g, "-"), joined.replace(/^the/, "")];
+      if (deep) out.push(`${joined}london`, `${joined.replace(/^the/, "")}london`, joined.replace(/london$/, ""));
+      return out;
+    })
+    .filter((f) => f.length >= 4);
+  const tlds = deep ? ["co.uk", "com", "london", "uk", "co"] : ["co.uk", "com"];
+  return [...new Set(forms)].flatMap((f) => tlds.map((t) => `${f}.${t}`)).slice(0, deep ? 60 : 12);
+}
+
+/** A UK phone number as written, or undefined: placeholders and foreign numbers are dropped. */
+export function ukPhone(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let s: string;
+  try {
+    s = decodeURIComponent(raw).trim();
+  } catch {
+    s = raw.trim();
+  }
+  let n = s.replace(/[^\d+]/g, "");
+  if (n.startsWith("+44")) n = "0" + n.slice(3);
+  else if (n.startsWith("0044")) n = "0" + n.slice(4);
+  n = n.replace(/^00/, "0"); // "+44 (0)20 ..."
+  if (!/^0[12378]\d{8,9}$/.test(n) || /^0\d(\d)\1{6,}/.test(n)) return undefined;
+  return s;
+}
+
+const LONDON_POSTCODE = /\b(?:EC|WC|E|N|NW|SE|SW|W)\d{1,2}[A-Z]? ?\d[A-Z]{2}\b/g;
+const UK_POSTCODE = /\b[A-Z]{1,2}\d{1,2}[A-Z]? ?\d[A-Z]{2}\b/g;
+const LONDON_PHONE = /(?:\+44 ?\(?0?\)? ?|\b0)20[ -]?[378]\d{3}[ -]?\d{4}\b/g;
+const OTHER_PHONE = /(?:\+44 ?\(?0?\)? ?|\b0)1\d{2,4}[ -]?\d{5,6}\b/g;
+
+// "+91 11 ...", "+1 404 ..." and North American "(404) 555-0100" or "404-555-0100" (UK numbers use spaces).
+const FOREIGN_PHONE = /\+(?!44)\d{1,3}[ (]*\d[\d ()-]{6,}|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[.-]\d{3}[.-]\d{4}\b/g;
+
+/** A business with many sites, whose head office may be outside London (BaxterStorey UK, Gaucho Restaurants). */
+export const multiSite = (company: string) =>
+  /\b(group|uk|plc|catering|caterers|restaurants|hotels|dining|services|express|foods?|hospitality|collection|brands|holdings)\b/i.test(company);
+
+/**
+ * Do the pages fit a London venue? A single venue must show a London postcode or 020 number that
+ * outweighs other places: The Imperial in Llandudno mentions London Euston, but its postcode is LL30.
+ * A many-site business (head office anywhere in the UK) only must not look foreign (The Claridges, Delhi).
+ */
+export function inLondon(text: string, manySites = false): boolean {
+  const count = (re: RegExp) => (text.match(re) ?? []).length;
+  const london = count(LONDON_POSTCODE) + count(LONDON_PHONE);
+  const elsewhere = count(UK_POSTCODE) - count(LONDON_POSTCODE) + count(OTHER_PHONE);
+  // A single venue shows its own address or number; generic names otherwise match strangers' sites.
+  if (!manySites) return london > 0 && london >= elsewhere;
+  if (london) return true;
+  return count(FOREIGN_PHONE) === 0;
+}
+
+/** "firmdalehotels" for www.firmdalehotels.com, "firmdale" for events.firmdale.co.uk. */
+function domainRoot(host: string): string {
+  const h = host.toLowerCase().replace(/^www\./, "").replace(/\.(co|org|ltd|plc|me|net|ac)\.uk$/, "").replace(/\.[a-z]+$/, "");
+  return (h.split(".").pop() ?? "").replace(/-/g, "");
+}
+
+/** May this address be the venue's? Its own domain or its group's (soho@firmdale.com on firmdalehotels.com). */
+export function venueEmail(email: string, siteHost: string, wanted = ""): boolean {
+  const [local, domain] = email.split("@");
+  if (!local || !domain || NEVER.test(local.replace(/[._-]/g, "")) || /\.(png|jpe?g|gif|webp|svg|css|js)$/.test(domain)) return false;
+  // Never free mailboxes: one may be a sole trader's personal address (see app/privacy).
+  if (FREEMAIL.test(domain)) return false;
+  const er = domainRoot(domain);
+  const sr = domainRoot(siteHost);
+  if (er === sr) return true;
+  if (Math.min(er.length, sr.length) >= 5 && (er.includes(sr) || sr.includes(er))) return true;
+  return wanted.length >= 5 && er.includes(wanted);
+}
+
+const GENERIC_WORDS = /^(the|and|hotel|hotels|restaurant|restaurants|group|limited|ltd|bar|kitchen|cafe|club|house|rooms)$/;
+
+/** Ranks from here on (press, legal, investors, another city) are never used for a pitch. */
+export const UNUSABLE = 8;
+
+/** Lower is better. Hiring inboxes first, then a named manager, then the venue's own inbox. */
+export function rankEmail(email: string, venue = "", people: Person[] = []): number {
+  const local = email.split("@")[0];
+  const flat = local.replace(/[._+-]/g, "");
+  const tokens = local.split(/[._+-]/);
+  const is = (re: RegExp) => re.test(flat) || tokens.some((t) => re.test(t));
+  if (tokens.some((t) => ELSEWHERE.test(t))) return 9;
+  if (is(MAILBOX_RANKS[0])) return 0;
+  const named = people.some((p) => {
+    const parts = p.name.toLowerCase().replace(/[^a-z ]/g, "").split(" ");
+    const [first, last] = [parts[0], parts.at(-1) ?? ""];
+    return first.length > 1 && (flat === first + last || flat === first[0] + last || (tokens[0] === first && (!tokens[1] || tokens[1] === last)));
+  });
+  if (named) return 1;
+  if (is(MAILBOX_RANKS[1])) return 2;
+  const words = clean(venue.toLowerCase()).split(" ").filter((w) => w.length >= 4 && !GENERIC_WORDS.test(w));
+  if (words.some((w) => flat.includes(w))) return 3; // soho@firmdale.com for The Soho Hotel
+  for (let i = 2; i < MAILBOX_RANKS.length; i++) if (is(MAILBOX_RANKS[i])) return i + 2;
+  return is(LAST) ? 8 : 7;
 }
 
 // Cloudflare hides emails as a hex string XOR'd with its first byte.
@@ -76,36 +202,55 @@ function jsonLd(html: string): any[] {
   return out;
 }
 
-export function extract(html: string, domain: string): { email?: string; phone?: string; people: Person[]; instagram?: string } {
-  const bare = domain.replace(/^www\./, "");
-  const ld = jsonLd(html);
+/** Every address written on the pages: plain, Cloudflare-hidden, "[at] [dot]" and schema.org. */
+export function emailsIn(html: string, ld = jsonLd(html)): string[] {
   const raw = [
     // Bounded lengths keep this linear: long base64 blobs in a page would otherwise take minutes.
     ...[...html.matchAll(/(?<![a-z0-9._+-])[a-z0-9._+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,4}/gi)].map((m) => m[0]),
     ...[...html.matchAll(/data-cfemail=["']([0-9a-f]+)["']/gi)].map((m) => decodeCfEmail(m[1])),
+    ...[...html.matchAll(/\/cdn-cgi\/l\/email-protection#([0-9a-f]+)/gi)].map((m) => decodeCfEmail(m[1])),
     // "info [at] venue [dot] co [dot] uk"
     ...[...textOf(html).matchAll(/(?<![a-z0-9._+-])([a-z0-9._+-]{1,64}) ?[[(] ?at ?[\])] ?([a-z0-9-]{1,63}(?: ?[[(] ?dot ?[\])] ?[a-z0-9-]{1,63}){1,4})/gi)].map(
       (m) => `${m[1]}@${m[2].replace(/ ?[[(] ?dot ?[\])] ?/gi, ".")}`,
     ),
     ...ld.map((x) => x.email).filter((e) => typeof e === "string").map((e: string) => e.replace(/^mailto:/i, "")),
   ];
-  const emails = raw
-    .map((e) => e.toLowerCase().trim())
-    // Only addresses on the venue's own domain: third-party addresses are never emailed.
-    .filter((e) => e.endsWith(`@${bare}`) || e.endsWith(`.${bare}`))
-    .filter((e) => !/\.(png|jpe?g|gif|webp|svg)$/.test(e));
-  const rank = (e: string) => {
-    const i = PREFERRED.indexOf(e.split("@")[0].replace(/[._-]/g, ""));
-    return i < 0 ? PREFERRED.length : i;
-  };
-  const tel =
-    html.match(/href=["']tel:([+\d\s().%-]{9,})["']/i)?.[1] ??
-    ld.map((x) => x.telephone).find((t) => typeof t === "string" && /\d{6,}/.test(t.replace(/\D/g, "")));
+  return [...new Set(raw.map((e) => e.toLowerCase().trim().replace(/^(?:%20|u003e)+/, "").replace(/\.$/, "")))];
+}
+
+/** UK phone numbers on the pages, London (020) first. */
+function phonesIn(html: string, ld: any[]): string[] {
+  const text = textOf(html);
+  const all = [
+    ...[...html.matchAll(/href=["']tel:([+\d\s().%-]{9,})["']/gi)].map((m) => m[1]),
+    ...ld.map((x) => x.telephone).filter((t) => typeof t === "string"),
+    ...[...text.matchAll(/(?:\+44 ?\(0\) ?|\+44 ?|\b0)20[ -]?[378]\d{3}[ -]?\d{4}\b/g)].map((m) => m[0]),
+  ]
+    .map(ukPhone)
+    .filter((p): p is string => !!p);
+  const london = (p: string) => /^(?:\+44 ?\(?0?\)? ?|0)20/.test(p.replace(/[^\d+() ]/g, "")) ? 0 : 1;
+  return [...new Set(all)].sort((a, b) => london(a) - london(b));
+}
+
+export function extract(
+  html: string,
+  domain: string,
+  venue = "",
+): { email?: string; emails: string[]; phone?: string; people: Person[]; instagram?: string } {
+  const ld = jsonLd(html);
+  const wanted = squash(venue.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
+  const people = peopleIn(html, ld);
+  const emails = emailsIn(html, ld)
+    // Only the venue's own addresses: third-party ones (web designers, agencies) are never emailed,
+    // nor inboxes nobody hires from (investors, press, legal) or another city's.
+    .filter((e) => venueEmail(e, domain, wanted) && rankEmail(e, venue, people) < UNUSABLE)
+    .sort((a, b) => rankEmail(a, venue, people) - rankEmail(b, venue, people));
   const insta = html.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-z0-9._]{2,30})\/?["'?]/i)?.[1];
   return {
-    email: [...new Set(emails)].sort((a, b) => rank(a) - rank(b))[0],
-    phone: tel ? decodeURIComponent(tel).trim() : undefined,
-    people: peopleIn(html, ld),
+    email: emails[0],
+    emails,
+    phone: phonesIn(html, ld)[0],
+    people,
     instagram: insta && !/^(p|explore|accounts|reel)$/.test(insta) ? `https://instagram.com/${insta}` : undefined,
   };
 }
@@ -149,102 +294,210 @@ export function safeUrl(url: string): boolean {
   }
 }
 
-async function page(url: string, signal: AbortSignal): Promise<{ html: string; url: string } | null> {
-  if (!safeUrl(url)) return null;
+// Some venue sites turn away anything that doesn't look like a browser.
+const HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 StaffScout",
+  Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "en-GB,en;q=0.9",
+};
+
+type Page = { html: string; url: string };
+
+/**
+ * Does the name exist? Asked over DNS-over-HTTPS: dozens of guessed domains looked up at once
+ * would otherwise queue in Node's four DNS threads behind the slow ones, and all time out.
+ * Unsure (the lookup itself failed) counts as yes, so the page is still tried.
+ */
+async function resolves(host: string, ms: number): Promise<boolean> {
   try {
-    const res = await fetch(url, { signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; StaffScout)" } });
-    if (!res.ok || !res.headers.get("content-type")?.includes("text/html") || !safeUrl(res.url)) return null;
-    return { html: (await res.text()).slice(0, 500_000), url: res.url };
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?${new URLSearchParams({ name: host, type: "A" })}`, {
+      headers: { accept: "application/dns-json" },
+      signal: AbortSignal.timeout(Math.max(500, Math.min(ms, 3000))),
+    });
+    if (!res.ok) return true;
+    const json = (await res.json()) as { Status: number; Answer?: unknown[] };
+    return json.Status === 0 && !!json.Answer?.length;
+  } catch {
+    return true;
+  }
+}
+
+/** Runs tasks `n` at a time. */
+async function inTurn<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
+}
+
+async function page(url: string, deadline: number, perPageMs = 5000): Promise<Page | null> {
+  const ms = Math.min(perPageMs, deadline - Date.now());
+  if (!safeUrl(url) || ms < 300) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(ms), headers: HEADERS, redirect: "follow" });
+    if (!res.ok || !/text\/html|xhtml/.test(res.headers.get("content-type") ?? "") || !safeUrl(res.url || url)) return null;
+    return { html: (await res.text()).slice(0, 500_000), url: res.url || url };
   } catch {
     return null;
   }
 }
 
-const squash = (s: string) => s.toLowerCase().replace(/&amp;|&/g, "and").replace(/[^a-z0-9]/g, "");
+const squash = (s: string) =>
+  s
+    .replace(/&#x27;|&#39;|&rsquo;|&apos;/gi, "'")
+    .replace(/&eacute;/gi, "e")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&amp;|&/g, "and")
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]/g, "");
 
-/** Does this page belong to the venue? Its title or site name must carry the name. */
+/** Does this page belong to the venue? Its title, site name or main heading must carry the name. */
 function names(html: string, wanted: string): boolean {
   const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "";
-  const site = html.match(/property=["']og:site_name["'][^>]*content=["']([^"']+)/i)?.[1] ?? "";
-  return squash(title).includes(wanted) || squash(site).includes(wanted);
+  const site = html.match(/property=["']og:(?:site_name|title)["'][^>]*content=["']([^"']+)/i)?.[1] ?? "";
+  const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, "") ?? "";
+  const bare = wanted.replace(/^the/, "");
+  return [title, site, h1].some((t) => squash(t).includes(wanted) || (bare.length >= 5 && squash(t).includes(bare)));
 }
 
 // Pages worth reading on a venue site, found by the link's address or its words.
-const USEFUL = /contact|about|careers|jobs|work-with-us|join|team|people|find-us|private|events/i;
-const FALLBACK = ["/contact", "/contact-us", "/about", "/about-us", "/careers"];
+const USEFUL = /contact|about|careers|jobs|vacanc|recruit|work-with-us|work-for-us|join|team|people|find-us|private|events|enquir|get-in-touch/i;
+const FALLBACK = ["/contact", "/contact-us", "/about", "/about-us", "/careers", "/jobs"];
+const DEEP_ONLY = /privacy|legal|terms/i;
 
 export type Research = { contact: Contact; people: Person[] };
 
 // Listing, booking and social sites: they name the venue but are not its own website.
 const DIRECTORY =
-  /(tripadvisor|opentable|sevenrooms|resy|thefork|designmynight|squaremeal|timeout|yelp|google|facebook|instagram|tiktok|twitter|x\.com|linkedin|wikipedia|booking\.com|hotels\.com|expedia|trivago|agoda|deliveroo|ubereats|just-?eat|companieshouse|company-information|food\.gov\.uk|endole|bizdb|yell\.com|thetimes|standard\.co\.uk|hardens|michelin|eventbrite|skiddle|fatsoma|ticketmaster|indeed|reed|totaljobs|caterer)/i;
+  /(tripadvisor|opentable|sevenrooms|resy|thefork|designmynight|squaremeal|timeout|yelp|google|facebook|instagram|tiktok|twitter|x\.com|linkedin|wikipedia|booking\.com|hotels\.com|expedia|trivago|agoda|deliveroo|ubereats|just-?eat|companieshouse|company-information|food\.gov\.uk|endole|bizdb|yell\.com|thetimes|standard\.co\.uk|hardens|michelin|eventbrite|skiddle|fatsoma|ticketmaster|indeed|reed|totaljobs|caterer|glassdoor|hospitalityjobs|adzuna|cvlibrary|cv-library|bing|duckduckgo|youtube|pinterest|reddit|theinfatuation|secretldn|hot-dinners|londonist|culturetrip|kayak|hostelworld|airbnb|zomato|ubereats|wheree|cylex|192\.com|thephonebook|freeindex|scoot|misterwhat|hotfrog|checkatrade)/i;
 
-/**
- * The venue's own website from a web search, when guessing fails. Optional: needs BRAVE_SEARCH_API_KEY
- * (Brave's free monthly credit covers about 1,000 searches). Only used by the nightly job.
- */
-export async function searchWebsite(company: string, near = "London", timeoutMs = 5000): Promise<string | undefined> {
+// Brave Search: optional (BRAVE_SEARCH_API_KEY), nightly only, and capped per day so it stays
+// inside the free monthly credit (BRAVE_DAILY_LIMIT, default 30 searches a day).
+const searches = { day: "", used: 0 };
+type Hit = { url: string; text: string };
+async function webSearch(q: string, timeoutMs = 5000): Promise<Hit[]> {
   const key = process.env.BRAVE_SEARCH_API_KEY;
-  if (!key) return undefined;
+  if (!key) return [];
+  const today = new Date().toISOString().slice(0, 10);
+  if (searches.day !== today) Object.assign(searches, { day: today, used: 0 });
+  if (searches.used >= Number(process.env.BRAVE_DAILY_LIMIT ?? 30)) return [];
+  searches.used++;
   try {
-    const params = new URLSearchParams({ q: `"${company}" ${near}`, country: "gb", count: "8" });
+    const params = new URLSearchParams({ q, country: "gb", count: "8", extra_snippets: "true" });
     const res = await fetch(`https://api.search.brave.com/res/v1/web/search?${params}`, {
       headers: { "X-Subscription-Token": key, accept: "application/json" },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return undefined;
-    const json = (await res.json()) as { web?: { results?: { url: string }[] } };
-    const hit = (json.web?.results ?? []).map((r) => r.url).find((u) => safeUrl(u) && !DIRECTORY.test(new URL(u).hostname));
-    return hit ? new URL(hit).origin : undefined;
+    if (!res.ok) return [];
+    const json = (await res.json()) as { web?: { results?: { url: string; title?: string; description?: string; extra_snippets?: string[] }[] } };
+    return (json.web?.results ?? []).map((r) => ({ url: r.url, text: [r.title, r.description, ...(r.extra_snippets ?? [])].join(" ") }));
   } catch {
-    return undefined;
+    return [];
   }
 }
 
-/**
- * Website, email, phone and named managers for a venue. `deep` (the nightly job) tries more domain
- * guesses and reads more pages; the live chat keeps it quick. `website`, when a source already
- * knows it, is used instead of guessing.
- */
-export async function research(
-  company: string,
-  { timeoutMs = 6000, website, deep = false, near }: { timeoutMs?: number; website?: string; deep?: boolean; near?: string } = {},
-): Promise<Research> {
-  const none = { contact: {}, people: [] };
-  if (process.env.CONTACT_LOOKUP === "off") return none;
-  const signal = AbortSignal.timeout(timeoutMs);
-  const wanted = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, "").replace(/\bt\/a\b.*$/i, ""));
-  const known = website ? await page(website, signal) : null;
-  const homes = known ? [known] : await Promise.all(domainGuesses(company, deep).map((d) => page(`https://www.${d}`, signal)));
-  // UK site first. The name must appear, which rules out parked and unrelated domains.
-  let home = known ?? homes.find((h) => h && names(h.html, wanted));
-  if (!home && deep) {
-    // Nightly only: ask a search engine, and still insist the page names the venue.
-    const found = await searchWebsite(company, near);
-    const p = found ? await page(found, signal) : null;
-    if (p && names(p.html, wanted)) home = p;
-  }
-  if (!home) return none;
-  const origin = new URL(home.url).origin;
-  const domain = new URL(home.url).hostname;
+/** The venue's own web pages from a search, best first (the venue's page on a group site, not just the home page). */
+export async function searchWebsite(company: string, near = "London", timeoutMs = 5000): Promise<string[]> {
+  const hits = await webSearch(`"${company}" ${near}`, timeoutMs);
+  return hits.map((h) => h.url).filter((u) => safeUrl(u) && !DIRECTORY.test(new URL(u).hostname)).slice(0, 3);
+}
+
+/** Addresses search snippets show for the venue's domain, when its pages only have a contact form. */
+async function searchEmails(domain: string, company: string, timeoutMs = 5000): Promise<string[]> {
+  const hits = await webSearch(`"@${domain.replace(/^www\./, "")}" ${company}`, timeoutMs);
+  return hits.flatMap((h) => emailsIn(h.text.replace(/<[^>]+>/g, " ")));
+}
+
+/** Same-site links worth reading. On a group site, links under the venue's own page come first. */
+function usefulLinks(home: Page, deep: boolean): string[] {
+  const at = new URL(home.url);
+  const under = at.pathname.replace(/\/$/, "");
   const links = [...home.html.matchAll(/href=["']([^"'#]+)["']/gi)]
     .map((m) => {
       try {
-        return new URL(m[1], origin);
+        return new URL(m[1].replace(/&amp;/g, "&"), at);
       } catch {
         return null;
       }
     })
-    .filter((u): u is URL => !!u && u.origin === origin && USEFUL.test(u.pathname))
+    .filter((u): u is URL => !!u && u.hostname.replace(/^www\./, "") === at.hostname.replace(/^www\./, ""))
+    .filter((u) => USEFUL.test(u.pathname) || (deep && DEEP_ONLY.test(u.pathname)))
     .map((u) => u.origin + u.pathname);
-  const paths = [...new Set([...links, ...FALLBACK.map((p) => origin + p)])].slice(0, deep ? 8 : 4);
-  const more = await Promise.all(paths.map((p) => page(p, signal)));
-  const html = [home, ...more].map((p) => p?.html ?? "").join("\n");
-  const { people, instagram, ...found } = extract(html, domain);
-  return {
-    contact: Object.fromEntries(Object.entries({ website: origin, ...found, instagram }).filter(([, v]) => v)) as Contact,
-    people,
+  const own = under ? links.filter((l) => new URL(l).pathname.startsWith(under)) : [];
+  const fallback = FALLBACK.map((p) => at.origin + (under ? under + p : p));
+  const ordered = [...new Set([...own, ...(under ? fallback : []), ...links.filter((l) => !DEEP_ONLY.test(l)), ...FALLBACK.map((p) => at.origin + p), ...links])];
+  return ordered.filter((l) => l !== home.url && l !== home.url.replace(/\/$/, "")).slice(0, deep ? 10 : 5);
+}
+
+/**
+ * Website, email, phone and named managers for a venue. `deep` (the nightly job) tries more domain
+ * guesses, reads more pages and may use a web search; the live chat keeps it quick. `website`, when
+ * already known, is tried first. A site is only accepted if it names the venue and is in London.
+ */
+export async function research(
+  company: string,
+  { timeoutMs = 6000, website, deep = false, near = "London" }: { timeoutMs?: number; website?: string; deep?: boolean; near?: string } = {},
+): Promise<Research> {
+  const none = { contact: {}, people: [] };
+  if (process.env.CONTACT_LOOKUP === "off") return none;
+  const deadline = Date.now() + timeoutMs;
+  // The page must carry one of the name's forms; a bare core word ("gaucho") must be 5+ letters.
+  const forms = nameForms(company).map(squash).filter((f, i, all) => f.length >= 5 || (i === 0 && f.length >= 4) || all.length === 1);
+  const ours = (p: Page | null): p is Page => !!p && forms.some((f) => names(p.html, f));
+
+  // Candidate home pages, best first: the known website, then domain guesses, then a search.
+  const homes: Page[] = [];
+  const known = website ? await page(website, deadline) : null;
+  if (ours(known)) homes.push(known);
+  if (!homes.length) {
+    const guesses = domainGuesses(company, deep);
+    const real = await Promise.all(guesses.map((d) => resolves(`www.${d}`, deadline - Date.now())));
+    const pages = await Promise.all(guesses.map((d, i) => (real[i] ? page(`https://www.${d}`, deadline) : null)));
+    // Several guesses often redirect to the same site: keep it once.
+    for (const p of pages.filter(ours)) if (!homes.some((h) => h.url === p.url)) homes.push(p);
+  }
+  const searched = async () => {
+    const urls = await searchWebsite(company, near, Math.min(5000, deadline - Date.now()));
+    return (await Promise.all(urls.map((u) => page(u, deadline)))).filter(ours);
   };
+  if (!homes.length && deep) homes.push(...(await searched()));
+
+  let usedSearch = !homes.length;
+  for (let i = 0; i < Math.min(homes.length, 3); i++) {
+    const home = homes[i];
+    const more = await inTurn(usefulLinks(home, deep), 3, (p) => page(p, deadline));
+    const html = [home, ...more].map((p) => p?.html ?? "").join("\n");
+    // A namesake abroad or elsewhere in the UK (The Claridges in Delhi, The Imperial in Llandudno).
+    if (!inLondon(textOf(html), multiSite(company))) {
+      if (i === homes.length - 1 && deep && !usedSearch) {
+        usedSearch = true;
+        homes.push(...(await searched()).filter((p) => !homes.some((h) => h.url === p.url)));
+      }
+      continue;
+    }
+    const at = new URL(home.url);
+    const { people, instagram, emails, ...found } = extract(html, at.hostname, company);
+    let email = found.email;
+    if (!email && deep) {
+      const wantedKey = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
+      email = (await searchEmails(at.hostname, company))
+        .filter((e) => venueEmail(e, at.hostname, wantedKey) && rankEmail(e, company, people) < UNUSABLE)
+        .sort((a, b) => rankEmail(a, company, people) - rankEmail(b, company, people))[0];
+    }
+    const site = at.pathname.length > 1 ? at.origin + at.pathname : at.origin;
+    return {
+      contact: Object.fromEntries(Object.entries({ website: site, email, phone: found.phone, instagram }).filter(([, v]) => v)) as Contact,
+      people,
+    };
+  }
+  return none;
 }
 
 /** The quick lookup used by the chat. */
