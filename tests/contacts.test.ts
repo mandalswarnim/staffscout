@@ -119,7 +119,10 @@ test("only UK phone numbers; placeholders and foreign numbers are dropped", () =
 });
 
 test("a namesake outside London is not the venue", async (t) => {
-  assert.equal(inLondon("The Claridges, Aurangzeb Road, New Delhi"), false);
+  assert.equal(inLondon("The Claridges, Aurangzeb Road, New Delhi. Call +91 11 3955 5055"), false);
+  assert.equal(inLondon("Italian restaurants near you. Book a table.", true), true, "a chain's page with no address");
+  assert.equal(inLondon("Windmill. Book a table."), false, "a single venue must show a London address");
+  assert.equal(inLondon("Head office: Green Park, Reading RG6 1PT. 0118 935 6700", true), true, "a national caterer's head office");
   assert.equal(inLondon("49 Frith St, W1D 4SG"), true);
   assert.equal(inLondon("Call 020 7559 3000"), true);
   delete process.env.CONTACT_LOOKUP;
@@ -127,7 +130,7 @@ test("a namesake outside London is not the venue", async (t) => {
   t.mock.method(globalThis, "fetch", async (url: string) => {
     const u = String(url);
     if (u.includes("dns-query")) return Response.json({ Status: u.includes("lumenrooms.com") || u.includes("lumenrooms.co.uk") ? 0 : 3, Answer: [{}] });
-    if (u.startsWith("https://www.lumenrooms.co.uk")) return site("Lumen Rooms, Llandudno, Wales. hello@lumenrooms.co.uk");
+    if (u.startsWith("https://www.lumenrooms.co.uk")) return site("Lumen Rooms, The Promenade, Llandudno LL30 1AP. 01492 877466. hello@lumenrooms.co.uk");
     if (u.startsWith("https://www.lumenrooms.com")) return site(`Lumen Rooms, 12 Greek St, London W1D 4DH. <a href="/careers">Jobs</a> ${u.endsWith("/careers") ? "jobs@lumenrooms.com" : "info@lumenrooms.com"}`);
     return new Response("", { status: 404 });
   });
@@ -163,4 +166,36 @@ test("venues researched by an older version are researched again, best first", a
   assert.equal(redone.contact?.email, undefined, "a namesake's email from older research is dropped");
   assert.equal(redone.contact?.phone, undefined, "and its foreign phone");
   assert.equal(redone.contact?.v, RESEARCH_VERSION);
+});
+
+test("names in titles match through accents, entities, areas and 'by …' suffixes", async () => {
+  const { nameForms } = await import("../lib/contacts.ts");
+  assert.ok(nameForms("The Clermont Victoria").includes("the clermont"));
+  assert.ok(nameForms("The Sanderson by Morgans Original").includes("sanderson"));
+  assert.ok(nameForms("GAUCHO Restaurants").includes("gaucho"));
+  assert.ok(domainGuesses("The Clermont Victoria").includes("theclermont.co.uk"));
+  assert.ok(domainGuesses("Hotel Café Royal").includes("hotelcaferoyal.com"));
+});
+
+test("a page pointing outside London isn't a London venue, even if it mentions London", () => {
+  assert.equal(inLondon("The Imperial, The Promenade, Llandudno LL30 1AP. 01492 877466. Trains from London Euston."), false);
+  assert.equal(inLondon("Firmdale Hotels: Soho Hotel, 4 Richmond Mews, W1D 3DH. Also in New York."), true);
+});
+
+test("another city's inbox and investor or loyalty inboxes come last", () => {
+  const pick = (list: string[], venue = "") => list.sort((a, b) => rankEmail(a, venue) - rankEmail(b, venue))[0];
+  assert.equal(pick(["events.rome@thehox.com", "shoreditch@thehox.com"], "The Hoxton Shoreditch"), "shoreditch@thehox.com");
+  assert.equal(pick(["investor@pizzaexpress.com", "info@pizzaexpress.com"]), "info@pizzaexpress.com");
+  assert.equal(pick(["hrsystemsupport.usa@sodexo.com", "uk.enquiries@sodexo.com"]), "uk.enquiries@sodexo.com");
+});
+
+test("rival staffing agencies and care or office employers are never leads", async () => {
+  const { notAClient } = await import("../lib/score.ts");
+  for (const n of ["Berkeley Scott", "Houston & Hawkes", "Change Hospitality", "Forbes Nannies", "Barchester Healthcare", "Bupa", "Sopra Steria"]) assert.equal(notAClient(n), true, n);
+  for (const n of ["The Soho Hotel", "Padella", "Hotel Cafe Royal", "Gaucho Restaurants", "Third Space"]) assert.equal(notAClient(n), false, n);
+});
+
+test("an American namesake is not the venue, and investor or press inboxes are never used", () => {
+  assert.equal(inLondon("Hotel Clermont, 789 Ponce de Leon Ave, Atlanta. (404) 874-8611"), false);
+  assert.equal(extract("<p>investor@pizzaexpress.com press@pizzaexpress.com</p>", "www.pizzaexpress.com", "Pizza Express").email, undefined);
 });

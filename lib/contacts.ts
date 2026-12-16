@@ -13,7 +13,11 @@ const MAILBOX_RANKS: RegExp[] = [
   /^(info|hello|hi|enquiries|enquiry|contact|contactus|mail|office|admin|team|general)$/,
   /^(reservations?|bookings?|book|reception|frontdesk|frontoffice|guestservices|guest|welcome|stay|table)$/,
 ];
-const LAST = /^(press|pr|media|marketing|partnerships|privacy|dpo|gdpr|dataprotection|legal|compliance|accounts?|finance|invoices?|billing|payments?|complaints|feedback|giftcards?|vouchers?)$/;
+const LAST =
+  /^(press|pr|media|marketing|communications|comms|partnerships|partners|affiliates|privacy|dpo|gdpr|dataprotection|legal|compliance|accounts?|finance|invoices?|billing|payments?|complaints|feedback|giftcards?|vouchers?|investors?|ir|investorrelations|loyalty|rewards|club|membership|members|advantageclub|jet|shop|store|orders|web|webfactory|digital|it|helpdesk|techsupport|website)$/;
+// An inbox for another city ("events.rome@", "hrsystemsupport.usa@") belongs to a different venue.
+const ELSEWHERE =
+  /^(rome|roma|paris|milan|amsterdam|berlin|munich|vienna|madrid|barcelona|lisbon|dublin|brussels|zurich|geneva|dubai|doha|riyadh|newyork|nyc|ny|usa|us|la|chicago|miami|toronto|sydney|melbourne|singapore|hongkong|hk|tokyo|delhi|mumbai|manchester|edinburgh|glasgow|birmingham|liverpool|bristol|leeds|oxford|cambridge|brighton|bath|cardiff|belfast|newcastle|nottingham|sheffield|york)$/;
 const NEVER = /^(no-?reply|do-?not-?reply|postmaster|abuse|webmaster|mailer-daemon|example|test|you|your|name|email|user|someone)$/;
 const FREEMAIL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|aol|btinternet|sky|virginmedia|protonmail)\./;
 
@@ -31,13 +35,36 @@ const NOT_A_NAME = /\b(Our|The|Meet|About|Contact|Head|General|Private|Book|Menu
 
 const clean = (s: string) => s.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
-/** Likely domains for a venue, best first. "ETM Group" keeps "group" when the rest is too short. */
-export function domainGuesses(company: string, deep = false): string[] {
-  const base = company.toLowerCase().replace(/&/g, "and").replace(/['’]/g, "").replace(/\bt\/a\b.*$/, "");
+// Words that describe a venue rather than name it, and London areas added to a branch's name.
+const GENERIC = /\b(the|restaurants?|hotels?|bars?|kitchens?|cafes?|group|collection|company|co|and|ltd|limited|plc|llp|uk|london)\b/g;
+const AREA_SUFFIX =
+  /\s+(victoria|soho|mayfair|shoreditch|covent garden|kensington|south kensington|chelsea|marylebone|westminster|knightsbridge|city|canary wharf|camden|islington|hackney|southbank|south bank|kings cross|st pauls|bloomsbury|fitzrovia|holborn|clerkenwell|paddington|piccadilly|battersea|greenwich|richmond|hammersmith|fulham|notting hill|london bridge|borough|bankside|heathrow|gatwick|city of london|west end)$/;
+
+/**
+ * The ways a venue's name may appear in its domain and page titles, best first:
+ * "The Sanderson by Morgans Original" → "the sanderson by morgans original", "the sanderson", "sanderson".
+ */
+export function nameForms(company: string): string[] {
+  const base = clean(
+    company
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/&/g, " and ")
+      .replace(/['’]/g, "")
+      .replace(/\bt\/a\b.*$/, ""),
+  );
   const full = clean(base.replace(/\b(ltd|limited|plc|llp)\b/g, ""));
   const short = clean(full.replace(/\b(group|uk)\b/g, ""));
-  const forms = [short, full]
-    .filter((n) => n.replace(/\s/g, "").length >= 4)
+  const brand = clean(short.replace(/\s+(by|at|from|part of)\s+.*$/, "")); // "The Sanderson by Morgans"
+  const local = clean(brand.replace(AREA_SUFFIX, "")); // "The Clermont Victoria"
+  const core = clean(local.replace(GENERIC, " ")); // "Gaucho Restaurants", "Hotel Cafe Royal"
+  return [...new Set([short, full, brand, local, core])].filter((n) => n.replace(/\s/g, "").length >= 4);
+}
+
+/** Likely domains for a venue, best first. "ETM Group" keeps "group" when the rest is too short. */
+export function domainGuesses(company: string, deep = false): string[] {
+  const forms = nameForms(company)
     .flatMap((n) => {
       const joined = n.replace(/\s+/g, "");
       const out = [joined, n.replace(/\s+/g, "-"), joined.replace(/^the/, "")];
@@ -46,7 +73,7 @@ export function domainGuesses(company: string, deep = false): string[] {
     })
     .filter((f) => f.length >= 4);
   const tlds = deep ? ["co.uk", "com", "london", "uk", "co"] : ["co.uk", "com"];
-  return [...new Set(forms)].flatMap((f) => tlds.map((t) => `${f}.${t}`));
+  return [...new Set(forms)].flatMap((f) => tlds.map((t) => `${f}.${t}`)).slice(0, deep ? 60 : 12);
 }
 
 /** A UK phone number as written, or undefined: placeholders and foreign numbers are dropped. */
@@ -66,9 +93,31 @@ export function ukPhone(raw: string | undefined): string | undefined {
   return s;
 }
 
-/** The page is about a London venue: it says London, or has a London postcode or 020 number. */
-export function inLondon(text: string): boolean {
-  return /\blondon\b/i.test(text) || /\b(?:EC|WC|E|N|NW|SE|SW|W)\d{1,2}[A-Z]? ?\d[A-Z]{2}\b/.test(text) || /(?:\+44 ?\(?0?\)? ?|\b0)20[ -]?[378]\d{3}[ -]?\d{4}\b/.test(text);
+const LONDON_POSTCODE = /\b(?:EC|WC|E|N|NW|SE|SW|W)\d{1,2}[A-Z]? ?\d[A-Z]{2}\b/g;
+const UK_POSTCODE = /\b[A-Z]{1,2}\d{1,2}[A-Z]? ?\d[A-Z]{2}\b/g;
+const LONDON_PHONE = /(?:\+44 ?\(?0?\)? ?|\b0)20[ -]?[378]\d{3}[ -]?\d{4}\b/g;
+const OTHER_PHONE = /(?:\+44 ?\(?0?\)? ?|\b0)1\d{2,4}[ -]?\d{5,6}\b/g;
+
+// "+91 11 ...", "+1 404 ..." and North American "(404) 555-0100" or "404-555-0100" (UK numbers use spaces).
+const FOREIGN_PHONE = /\+(?!44)\d{1,3}[ (]*\d[\d ()-]{6,}|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[.-]\d{3}[.-]\d{4}\b/g;
+
+/** A business with many sites, whose head office may be outside London (BaxterStorey UK, Gaucho Restaurants). */
+export const multiSite = (company: string) =>
+  /\b(group|uk|plc|catering|caterers|restaurants|hotels|dining|services|express|foods?|hospitality|collection|brands|holdings)\b/i.test(company);
+
+/**
+ * Do the pages fit a London venue? A single venue must show a London postcode or 020 number that
+ * outweighs other places: The Imperial in Llandudno mentions London Euston, but its postcode is LL30.
+ * A many-site business (head office anywhere in the UK) only must not look foreign (The Claridges, Delhi).
+ */
+export function inLondon(text: string, manySites = false): boolean {
+  const count = (re: RegExp) => (text.match(re) ?? []).length;
+  const london = count(LONDON_POSTCODE) + count(LONDON_PHONE);
+  const elsewhere = count(UK_POSTCODE) - count(LONDON_POSTCODE) + count(OTHER_PHONE);
+  // A single venue shows its own address or number; generic names otherwise match strangers' sites.
+  if (!manySites) return london > 0 && london >= elsewhere;
+  if (london) return true;
+  return count(FOREIGN_PHONE) === 0;
 }
 
 /** "firmdalehotels" for www.firmdalehotels.com, "firmdale" for events.firmdale.co.uk. */
@@ -91,12 +140,16 @@ export function venueEmail(email: string, siteHost: string, wanted = ""): boolea
 
 const GENERIC_WORDS = /^(the|and|hotel|hotels|restaurant|restaurants|group|limited|ltd|bar|kitchen|cafe|club|house|rooms)$/;
 
+/** Ranks from here on (press, legal, investors, another city) are never used for a pitch. */
+export const UNUSABLE = 8;
+
 /** Lower is better. Hiring inboxes first, then a named manager, then the venue's own inbox. */
 export function rankEmail(email: string, venue = "", people: Person[] = []): number {
   const local = email.split("@")[0];
   const flat = local.replace(/[._+-]/g, "");
   const tokens = local.split(/[._+-]/);
   const is = (re: RegExp) => re.test(flat) || tokens.some((t) => re.test(t));
+  if (tokens.some((t) => ELSEWHERE.test(t))) return 9;
   if (is(MAILBOX_RANKS[0])) return 0;
   const named = people.some((p) => {
     const parts = p.name.toLowerCase().replace(/[^a-z ]/g, "").split(" ");
@@ -187,8 +240,9 @@ export function extract(
   const wanted = squash(venue.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
   const people = peopleIn(html, ld);
   const emails = emailsIn(html, ld)
-    // Only the venue's own addresses: third-party ones (web designers, agencies) are never emailed.
-    .filter((e) => venueEmail(e, domain, wanted))
+    // Only the venue's own addresses: third-party ones (web designers, agencies) are never emailed,
+    // nor inboxes nobody hires from (investors, press, legal) or another city's.
+    .filter((e) => venueEmail(e, domain, wanted) && rankEmail(e, venue, people) < UNUSABLE)
     .sort((a, b) => rankEmail(a, venue, people) - rankEmail(b, venue, people));
   const insta = html.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-z0-9._]{2,30})\/?["'?]/i)?.[1];
   return {
@@ -292,7 +346,16 @@ async function page(url: string, deadline: number, perPageMs = 5000): Promise<Pa
   }
 }
 
-const squash = (s: string) => s.toLowerCase().replace(/&amp;|&/g, "and").replace(/['’]/g, "").replace(/[^a-z0-9]/g, "");
+const squash = (s: string) =>
+  s
+    .replace(/&#x27;|&#39;|&rsquo;|&apos;/gi, "'")
+    .replace(/&eacute;/gi, "e")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&amp;|&/g, "and")
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]/g, "");
 
 /** Does this page belong to the venue? Its title, site name or main heading must carry the name. */
 function names(html: string, wanted: string): boolean {
@@ -384,9 +447,9 @@ export async function research(
   const none = { contact: {}, people: [] };
   if (process.env.CONTACT_LOOKUP === "off") return none;
   const deadline = Date.now() + timeoutMs;
-  const wanted = squash(company.replace(/\b(ltd|limited|plc|llp|uk)\b/gi, "").replace(/\bt\/a\b.*$/i, ""));
-  const wantedShort = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk|london)\b/gi, "").replace(/\bt\/a\b.*$/i, ""));
-  const ours = (p: Page | null): p is Page => !!p && (names(p.html, wanted) || (wantedShort.length >= 4 && names(p.html, wantedShort)));
+  // The page must carry one of the name's forms; a bare core word ("gaucho") must be 5+ letters.
+  const forms = nameForms(company).map(squash).filter((f, i, all) => f.length >= 5 || (i === 0 && f.length >= 4) || all.length === 1);
+  const ours = (p: Page | null): p is Page => !!p && forms.some((f) => names(p.html, f));
 
   // Candidate home pages, best first: the known website, then domain guesses, then a search.
   const homes: Page[] = [];
@@ -411,7 +474,7 @@ export async function research(
     const more = await inTurn(usefulLinks(home, deep), 3, (p) => page(p, deadline));
     const html = [home, ...more].map((p) => p?.html ?? "").join("\n");
     // A namesake abroad or elsewhere in the UK (The Claridges in Delhi, The Imperial in Llandudno).
-    if (!inLondon(textOf(html) + " " + html.match(/"addressLocality"\s*:\s*"([^"]+)"/)?.[1])) {
+    if (!inLondon(textOf(html), multiSite(company))) {
       if (i === homes.length - 1 && deep && !usedSearch) {
         usedSearch = true;
         homes.push(...(await searched()).filter((p) => !homes.some((h) => h.url === p.url)));
@@ -424,7 +487,7 @@ export async function research(
     if (!email && deep) {
       const wantedKey = squash(company.replace(/\b(ltd|limited|plc|llp|group|uk)\b/gi, ""));
       email = (await searchEmails(at.hostname, company))
-        .filter((e) => venueEmail(e, at.hostname, wantedKey))
+        .filter((e) => venueEmail(e, at.hostname, wantedKey) && rankEmail(e, company, people) < UNUSABLE)
         .sort((a, b) => rankEmail(a, company, people) - rankEmail(b, company, people))[0];
     }
     const site = at.pathname.length > 1 ? at.origin + at.pathname : at.origin;

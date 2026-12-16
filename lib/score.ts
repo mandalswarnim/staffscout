@@ -29,8 +29,16 @@ export function sectorOf(company: string, titles: string[]): Lead["sector"] {
   return "other";
 }
 
-/** Recruiters, job boards and rival staffing or guarding firms: never a client. */
-export const notAClient = (company: string) => !company || company === "Unknown" || RECRUITER.test(company) || COMPETITOR.test(company);
+// Hospitality staffing agencies seen in London job ads: they sell what our agencies sell.
+const RIVAL_AGENCIES =
+  /\b(berkeley scott|constellation|houston (and|&) hawkes|change hospitality|fitzrovia private staff|forbes nannies|bardwood|private staff|nannies|domestic staff|silver service staff|event staff|temp(orary)? staff|smyth (and|&) co|hrtech\w*|staff (bank|solutions))\b/i;
+// Employers that post kitchen or cleaning jobs but are not hospitality venues: care, health, offices.
+const NOT_HOSPITALITY =
+  /\b(health ?care|care homes?|care group|nursing|bupa|barchester|agincare|avery|aria healthcare|hospital|nhs|clinic|aviation advisors|sopra steria|insights|network group|housing|council|school|academy|university|housekeep limited)\b/i;
+
+/** Recruiters, job boards, rival staffing or guarding firms and non-hospitality employers: never a client. */
+export const notAClient = (company: string) =>
+  !company || company === "Unknown" || RECRUITER.test(company) || COMPETITOR.test(company) || RIVAL_AGENCIES.test(company) || NOT_HOSPITALITY.test(company);
 
 // Rank companies by how badly they seem to need staff right now.
 export function toLeads(ads: JobAd[], now = Date.now()): Lead[] {
