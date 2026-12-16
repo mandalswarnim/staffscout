@@ -78,3 +78,26 @@ test("dashboard buttons run the agent on that venue and move pipeline stages; a 
   assert.match(blocked.reply, /trial has ended/);
   assert.equal(await setStage(lapsed, v.id, "won"), false);
 });
+
+test("the dashboard knows whether the member has iMessage connected, and buttons return the text command", async () => {
+  const { dashboard } = await import("../lib/dashboard.ts");
+  const { act } = await import("../lib/act.ts");
+  const { db } = await import("../lib/db.ts");
+  const { ctx } = await import("./helpers.ts");
+  const { absorb } = await import("../lib/collect.ts");
+  process.env.CONTACT_LOOKUP = "off";
+  process.env.LINQ_PHONE_NUMBER = "+447700900123";
+  const me = await ctx("user_imsg", "org_imsg");
+  const first = await dashboard(me);
+  assert.deepEqual(first.imessage, { linked: false, number: "+447700900123" });
+  await db().consumeLinkCode(await db().createLinkCode("user_imsg", "org_imsg"), "hash_imsg");
+  assert.equal((await dashboard(me)).imessage.linked, true);
+
+  const now = new Date();
+  await absorb([{ name: "Text Me Bar", sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", contact: { email: "hi@textmebar.co.uk" }, signal: { kind: "new", source: "fsa", ref: "imsg1", title: "New", at: now.toISOString() } }], ["W1F"], now);
+  const v = (await dashboard(me)).today.find((l) => l.company === "Text Me Bar")!;
+  const r = await act(me, v.id, "pitch");
+  assert.ok(r.ok);
+  assert.match(r.command ?? "", /^pitch \d+$/);
+  delete process.env.LINQ_PHONE_NUMBER;
+});

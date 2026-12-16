@@ -23,7 +23,7 @@ export async function findLead(me: Me, id: string): Promise<Lead | null> {
   return v ? venueToLead(v) : null;
 }
 
-export async function act(me: Me, id: string, verb: (typeof VERBS)[number]): Promise<{ ok: boolean; reply: string }> {
+export async function act(me: Me, id: string, verb: (typeof VERBS)[number]): Promise<{ ok: boolean; reply: string; command?: string }> {
   if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
   const lead = await findLead(me, id);
   if (!lead) return { ok: false, reply: "That venue is no longer listed. Search again to refresh it." };
@@ -35,7 +35,9 @@ export async function act(me: Me, id: string, verb: (typeof VERBS)[number]): Pro
     i = s.leads.length - 1;
     await db().saveSearch(me.org.id, me.userId, s);
   }
-  return { ok: true, reply: await converse(me, `${verb} ${i + 1}`) };
+  // The same command works by text, so the dashboard can show it.
+  const command = `${verb} ${i + 1}`;
+  return { ok: true, reply: await converse(me, command), command };
 }
 
 export async function setStage(me: Me, id: string, status: Lead["status"]): Promise<boolean> {

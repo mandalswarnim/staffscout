@@ -319,3 +319,22 @@ body { min-height: 100dvh; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .detail .minimap { aspect-ratio: 20 / 11; }
 @media (max-width: 60rem) { .detail { grid-template-columns: minmax(0, 1fr); } }
+
+/* iMessage promotion (app/dashboard/imessage.tsx) */
+.imsg { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--space-md) var(--space-lg); margin-bottom: var(--space-lg); padding: var(--space-lg); border: var(--rule-hair) solid var(--card-line, var(--color-rule)); border-left: 3px solid var(--color-accent); border-radius: var(--radius-card); background: var(--color-cotton); box-shadow: var(--shadow-card); }
+.imsg__h { font-size: var(--text-xl); }
+.imsg__copy { display: grid; gap: var(--space-sm); align-content: start; }
+.imsg__copy p, .imsg__step p { font-size: var(--text-sm); line-height: 1.55; }
+.imsg__list { display: grid; gap: var(--space-2xs); padding-left: 1.1em; font-size: var(--text-sm); line-height: 1.5; }
+.imsg__demo { display: flex; flex-direction: column; gap: var(--space-2xs); align-self: center; padding: var(--space-sm); border-radius: var(--radius-card); background: var(--color-paper-2); }
+.imsg__step, .imsg__actions, .imsg > .note { grid-column: 1 / -1; }
+.imsg__step { display: grid; gap: var(--space-xs); }
+.imsg__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.imsg--done { grid-template-columns: 1fr; }
+.imsg-tip { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs) var(--space-md); margin-bottom: var(--space-md); padding: var(--space-xs) var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); font-size: var(--text-sm); color: var(--color-ink-2); }
+.imsg__link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; text-decoration: underline; }
+.reply__hint { margin-top: var(--space-xs); color: var(--color-muted); }
+@media (max-width: 40rem) {
+  .imsg { grid-template-columns: 1fr; padding: var(--space-md); }
+  .imsg__actions .btn { flex: 1; }
+}
