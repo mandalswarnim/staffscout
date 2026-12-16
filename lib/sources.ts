@@ -73,19 +73,44 @@ export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>
 }
 
 // ---------- Hiring: job ads ----------
+
+/** An agency advertising for a client it won't name ("Our client, a 5* hotel in Mayfair..."). */
+export const agencyAd = (description = "") =>
+  /\b(our client|my client|on behalf of (our|a|an) |we are recruiting for|we're recruiting for|recruitment agency|recruitment consultant|temp(orary)? (agency|assignments?)|agency (staff|work|shifts))\b/i.test(description);
+
+// Words that open an ad's first sentence without naming a venue: "At our hotel", "At The Big Table".
+const NOT_A_BRAND = /^(our|the|this|these|least|last|first|times|present|night|weekends?|lunch|dinner|home|work|least|every|all|each)\b/i;
+
+/**
+ * The venue an ad is really for, when a group posts it: "The Big Table" advertises "At Las Iguanas,
+ * our food...". Only a capitalised name opening the ad counts, and only if it differs from the employer.
+ */
+export function brandOf(description = "", employer = ""): string | undefined {
+  const m = description.slice(0, 240).match(/(?:^|[.!?]\s+|\b(?:as an?|here as an?)\s+\w+(?:\s\w+)?\s+)At\s+((?:[A-Z][\w'’&-]*)(?:\s+(?:[A-Z][\w'’&-]*|&|and|of|de|la|by)){0,3})\s*,/);
+  const brand = m?.[1]?.trim().replace(/\s+(and|of|de|la|by|&)$/i, "");
+  if (!brand || brand.length < 3 || NOT_A_BRAND.test(brand)) return undefined;
+  const key = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return key(brand) === key(employer) || key(employer).includes(key(brand)) ? undefined : brand;
+}
+
 export function fromAds(ads: JobAd[], source: "adzuna" | "reed"): Found[] {
   return ads
-    .filter((a) => !notAClient(a.company) && normaliseRole(a.title) && normaliseRole(a.title) !== "any")
+    .filter((a) => !notAClient(a.company) && !agencyAd(a.description) && normaliseRole(a.title) && normaliseRole(a.title) !== "any")
     .filter((a) => fitsRole(a.title, normaliseRole(a.title)!))
-    .map((a) => ({
-      name: a.company.trim(),
-      sector: sectorOf(a.company, [a.title]),
-      lat: a.lat,
-      lon: a.lon,
-      placeFrom: "area" as const,
-      area: a.location,
-      signal: { kind: "hiring" as const, source, ref: a.id, title: a.title.trim(), at: a.created, url: a.url },
-    }));
+    .map((a) => {
+      const name = (brandOf(a.description, a.company) ?? a.company).trim();
+      // Reed often gives the workplace's own postcode: as good as an address.
+      const postcode = cleanPostcode(a.location);
+      return {
+        name,
+        sector: sectorOf(name, [a.title]),
+        lat: a.lat,
+        lon: a.lon,
+        ...(postcode ? { postcode, placeFrom: "premises" as const } : { placeFrom: "area" as const, area: a.location }),
+        signal: { kind: "hiring" as const, source, ref: a.id, title: a.title.trim(), at: a.created, url: a.url },
+      };
+    })
+    .filter((f) => !notAClient(f.name));
 }
 
 export async function collectAdzuna(): Promise<Found[] | null> {
@@ -112,6 +137,7 @@ export function parseReed(json: any): JobAd[] {
       created: reedDate(r.date),
       url: r.jobUrl,
       salary: r.minimumSalary ? `£${Math.round(r.minimumSalary)}` : undefined,
+      description: r.jobDescription,
     }),
   );
 }
@@ -120,9 +146,11 @@ export async function collectReed(): Promise<Found[] | null> {
   const key = process.env.REED_API_KEY;
   if (!key) return null;
   const auth = { headers: { Authorization: `Basic ${Buffer.from(`${key}:`).toString("base64")}` } };
-  const results = await pool(ROLE_QUERIES, 2, (q) =>
+  // Two pages of 100 per role: Reed has far more London hospitality ads than one page shows.
+  const pages = ROLE_QUERIES.flatMap((q) => [0, 100].map((skip) => ({ q, skip })));
+  const results = await pool(pages, 2, ({ q, skip }) =>
     getJson(
-      `https://www.reed.co.uk/api/1.0/search?${new URLSearchParams({ keywords: q, locationName: "London", distanceFromLocation: "15", resultsToTake: "100" })}`,
+      `https://www.reed.co.uk/api/1.0/search?${new URLSearchParams({ keywords: q, locationName: "London", distanceFromLocation: "15", resultsToTake: "100", resultsToSkip: String(skip) })}`,
       auth,
     ),
   );
