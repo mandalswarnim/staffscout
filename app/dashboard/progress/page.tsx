@@ -13,9 +13,12 @@ export default async function ProgressPage() {
   if (!me) redirect("/onboarding");
   return (
     <Shell current="progress" access={access(me.org)}>
-      <Suspense fallback={<div className="wrap skel" aria-hidden="true"><span /><span /><span /></div>}>
-        <ProgressView />
-      </Suspense>
+      <div className="wrap">
+        <div className="pagehead"><div><h1>Progress</h1><p>Every venue you&rsquo;re working on, from first message to won.</p></div></div>
+        <Suspense fallback={<div className="skel" aria-hidden="true"><span /><span /><span /></div>}>
+          <ProgressView />
+        </Suspense>
+      </div>
     </Shell>
   );
 }
