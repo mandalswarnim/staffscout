@@ -6,6 +6,7 @@
 /* Hallmark · waive 39b · every control is 48px tall, not 32 to 40 · the owner's brief sets 48px buttons for older, non-technical users */
 /* Hallmark · answered F4: .button--primary is the one filled recipe; .btn--ink (settings forms) and the Ask box's Send reuse its exact fill, and a dialog counts as its own page */
 /* Hallmark · answered F7: inputs, selects and the search box share one recipe on purpose, so every field reads the same to an older user */
+/* Hallmark · answered 70: Settings' "Thanks" line shows only after Stripe's real checkout redirect (?subscribed=1), never on its own */
 /* Hallmark · scope · every rule sits under .app so the landing page keeps its own Coral theme (decision A1) */
 
 /* The brief's palette, named once. Only .app below uses these names, so the landing page is untouched. */
