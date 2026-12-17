@@ -8,10 +8,16 @@ import { IconAsk } from "./icons.tsx";
 // hidden for the rest of the day.
 
 export const ASK_EVENT = "staffscout:ask";
-export const ASK_TRIES = ["Find hotels hiring chefs"];
+const tries = (venue?: string) => ["Find hotels hiring chefs", "Who should I call today?", ...(venue ? [`Write to ${venue}`] : [])];
 
 export function AskButton() {
   const [open, setOpen] = useState(false);
+  const [top, setTop] = useState<string>();
+  // The third example names today's best venue, so it always works.
+  useEffect(() => {
+    if (!open || top) return;
+    fetch("/api/dashboard").then((r) => (r.ok ? r.json() : null)).then((d) => setTop(d?.today?.[0]?.company)).catch(() => {});
+  }, [open, top]);
   useEffect(() => {
     const on = () => setOpen(true);
     window.addEventListener(ASK_EVENT, on);
@@ -33,8 +39,9 @@ export function AskButton() {
           <Mirror
             turnsUrl="/api/app/turns"
             brainUrl="/api/app/brain"
-            tries={ASK_TRIES}
+            tries={tries(top)}
             initial=""
+            session
             placeholder="For example: hotels hiring chefs"
             onSent={() => window.dispatchEvent(new Event("staffscout:changed"))}
           />

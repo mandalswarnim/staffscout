@@ -6,6 +6,7 @@ import MessageSheet, { type Target } from "../message-sheet.tsx";
 import { useDash } from "../use-dash.ts";
 import { moveTo } from "../act.tsx";
 import { placeLine, STATUS_LABEL } from "../format.ts";
+import { nextStep } from "../next-step.ts";
 import { IconAlert, IconCheck, IconMail } from "../../icons.tsx";
 import type { VenueRow } from "../types.ts";
 
@@ -21,14 +22,6 @@ const COLUMNS = [
 ] as const;
 type Col = (typeof COLUMNS)[number]["key"];
 const MOVES: [Status, string][] = [["new", "To contact"], ["contacted", "Contacted"], ["replied", "Talking: replied"], ["meeting", "Talking: meeting booked"], ["won", "Won"], ["lost", "Not now"]];
-
-/** The one next step for a venue at this stage. */
-function nextStep(l: VenueRow): { label: string; to?: Status; message?: boolean } | null {
-  if (l.status === "new" || l.status === "drafted") return l.contact?.email ? { label: "Send message", message: true } : { label: "Mark as contacted", to: "contacted" };
-  if (l.status === "contacted") return { label: "Mark as talking", to: "replied" };
-  if (l.status === "replied" || l.status === "meeting") return { label: "Mark as won", to: "won" };
-  return null;
-}
 
 function Card({ l, onMove, onMessage }: { l: VenueRow; onMove: (s: Status) => void; onMessage: () => void }) {
   const step = nextStep(l);
