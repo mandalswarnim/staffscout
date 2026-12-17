@@ -478,17 +478,6 @@ export async function acceptsMail(domain: string, ms = 3000): Promise<boolean | 
   return ok;
 }
 
-/** The first address, best first, whose domain can receive email. One lookup per domain. */
-export async function firstDeliverable(emails: string[], deadline: number): Promise<string | undefined> {
-  const seen = new Map<string, boolean | undefined>();
-  for (const e of emails) {
-    const domain = e.split("@")[1] ?? "";
-    if (!seen.has(domain)) seen.set(domain, deadline - Date.now() < 500 ? undefined : await acceptsMail(domain, deadline - Date.now()));
-    if (seen.get(domain) !== false) return e;
-  }
-  return undefined;
-}
-
 /** Every address, best first, whose domain can receive email (a failed lookup keeps it). */
 export async function allDeliverable(emails: string[], deadline: number): Promise<string[]> {
   const seen = new Map<string, boolean | undefined>();

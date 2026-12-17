@@ -21,7 +21,6 @@ const REPLY_SEARCH =
 const REPLY_PITCH =
   "Draft for Riverside Grand Hotel:\n\n“Hi, saw Riverside Grand is hiring a Sous Chef and Commis Chef. We place vetted kitchen staff across Southwark, often within 48 hours. Worth sending you two CVs this week?”\n\nReply “email 1”, “call 1” or “edit 1 shorter”.";
 const REPLY_EMAIL = "Sent. Logged Riverside Grand Hotel as contacted.";
-const REPLY_MEETING = "Riverside Grand Hotel marked as meeting.";
 const REPLY_WON = "Riverside Grand Hotel marked as won. Nice one.";
 
 const EMPTY: Dash = { venues: 0, roles: 0, rows: 0, focus: false, stage: -1, draft: false };

@@ -13,3 +13,11 @@ docs/stripe.txt
 
 # Claude Code project instructions (kept local)
 /CLAUDE.md
+
+# Google OAuth client secrets downloaded from Cloud Console
+client_secret*.json
+
+# Local files that are not part of the app
+.DS_Store
+/Brand/
+/.hallmark/salt
