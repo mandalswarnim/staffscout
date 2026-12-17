@@ -13,7 +13,7 @@ const NOTICES: Record<string, string> = {
   welcome: "Your 14-day free trial has started. Fill in your agency details, then connect your iMessage.",
   success: "Thanks: your subscription is set up. It can take a few seconds to show here.",
   cancelled: "Checkout was cancelled. Nothing was charged.",
-  email: "That email address doesn't look right.",
+  email: "That email address doesn’t look right.",
   admin: "Only an agency admin can change billing or the agency profile.",
 };
 
@@ -72,7 +72,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <div className="field">
                   <label htmlFor="proof">Proof point (optional)</label>
                   <input type="text" id="proof" name="proof" defaultValue={org.proof} maxLength={200} />
-                  <small>Added to every pitch word for word. Only name clients you're allowed to name.</small>
+                  <small>Added to every pitch word for word. Only name clients you’re allowed to name.</small>
                 </div>
                 <div className="field">
                   <label htmlFor="replyTo">Agency email</label>
@@ -81,7 +81,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 </div>
                 <label className="check">
                   <input type="checkbox" name="outreachLive" defaultChecked={org.outreachLive} />
-                  <span>Live outreach: send emails to venues. Every email says who it's from and offers an opt-out. When someone replies "unsubscribe", text "block their@email.com".</span>
+                  <span>Live outreach: send emails to venues. Every email says who it’s from and offers an opt-out. When someone replies “unsubscribe”, text “block their@email.com”.</span>
                 </label>
                 <div className="actions"><button type="submit" className="btn btn--ink">Save</button></div>
               </fieldset>
@@ -100,7 +100,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               {subscribed
                 ? `Subscription: ${org.subStatus?.replace("_", " ")}${org.periodEnd ? `, renews or ends ${new Date(org.periodEnd).toLocaleDateString("en-GB")}` : ""}.`
                 : a.state === "trial"
-                  ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. Subscribe any time; you won't be charged until the trial ends.`
+                  ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. Subscribe any time; you won’t be charged until the trial ends.`
                   : "No active subscription."}
             </p>
             {isAdmin ? (

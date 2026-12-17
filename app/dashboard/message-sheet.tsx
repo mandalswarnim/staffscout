@@ -140,7 +140,7 @@ export default function MessageSheet({ target, profile, onClose }: { target: Tar
             </div>
             <p className="hint">You can change these later in Settings.</p>
             {note && <p className="hint" role="alert">{note}</p>}
-            <div><button type="submit" className="button button--primary">Save and write the message</button></div>
+            <div><button type="submit" className="button button--primary">Save and continue</button></div>
           </form>
         ) : (
           <div className="status-box">
