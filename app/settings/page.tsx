@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
-import TopBar from "../topbar.tsx";
-import AccessBanner from "../access-banner.tsx";
+import Shell from "../shell.tsx";
 import LinkPhone from "./link.tsx";
 import { access } from "@/lib/billing.ts";
 import { db } from "@/lib/db.ts";
@@ -30,11 +29,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const ro = !isAdmin;
 
   return (
-    <>
-      <TopBar current="settings" />
-      <main className="container page">
-        <AccessBanner access={a} />
-        <div className="head"><div><h1>Settings</h1><p>{org.name || "Your agency"}</p></div></div>
+    <Shell current="settings" access={a}>
+      <div className="wrap">
+        <div className="pagehead"><div><h1>Settings</h1><p>{org.name || "Your agency"}</p></div></div>
         {notice && <p className="banner" role="status">{NOTICES[notice]}</p>}
 
         <div className="settings">
@@ -108,7 +105,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             )}
           </section>
         </div>
-      </main>
-    </>
+      </div>
+    </Shell>
   );
 }
