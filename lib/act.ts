@@ -2,15 +2,47 @@ import { db } from "./db.ts";
 import { converse } from "./converse.ts";
 import { access, blockedMessage } from "./billing.ts";
 import { venueToLead } from "./venues.ts";
+import { testMode } from "./email.ts";
+import { OPT_OUT, signOff, subjectFor } from "./pitch.ts";
 import type { Lead, Org } from "./types.ts";
 import { markStatus } from "./followup.ts";
 
-// Buttons on the dashboard. "Pitch", "Email" and "Call" run the same agent command as a text, so every
-// rule (fair use, test mode, opt-outs, PECR note) applies, and the result shows in the conversation.
+// Buttons on the dashboard. "Send message", "Make it shorter", "Call" and the rest run the same
+// agent command as a text ("pitch 3", "edit 3 shorter", "email 3"), so every rule (fair use, test
+// mode, opt-outs, the PECR note) applies, and the result shows in the conversation.
 
-export const VERBS = ["pitch", "email", "call"] as const;
+export const VERBS = ["pitch", "email", "call", "edit"] as const;
+export type Verb = (typeof VERBS)[number];
 export const STAGES: Lead["status"][] = ["new", "drafted", "contacted", "replied", "meeting", "won", "lost"];
 type Me = { org: Org; userId: string };
+
+/** A message as the review sheet shows it: the editable part, and the lines code always adds. */
+export type MessageView = {
+  id: string;
+  company: string;
+  email?: string;
+  subject: string;
+  text: string;
+  signOff: string;
+  optOut: string;
+  status: Lead["status"];
+  /** Test mode: the email goes to the agency's own inbox, not the venue. */
+  test: boolean;
+};
+
+export type ActResult = { ok: boolean; reply: string; command?: string; message?: MessageView; sent?: boolean };
+
+const viewOf = (l: Lead, org: Org): MessageView => ({
+  id: l.id,
+  company: l.company,
+  email: l.contact?.email ?? l.known?.email,
+  subject: subjectFor(l),
+  text: l.draft ?? "",
+  signOff: signOff(org),
+  optOut: OPT_OUT,
+  status: l.status,
+  test: testMode(org),
+});
 
 /** The lead as this agency knows it: its pipeline copy, the member's last search, or the venue store. */
 export async function findLead(me: Me, id: string): Promise<Lead | null> {
@@ -23,7 +55,7 @@ export async function findLead(me: Me, id: string): Promise<Lead | null> {
   return v ? venueToLead(v) : null;
 }
 
-export async function act(me: Me, id: string, verb: (typeof VERBS)[number]): Promise<{ ok: boolean; reply: string; command?: string }> {
+export async function act(me: Me, id: string, verb: Verb, instruction = ""): Promise<ActResult> {
   if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
   const lead = await findLead(me, id);
   if (!lead) return { ok: false, reply: "That venue is no longer listed. Search again to refresh it." };
@@ -36,14 +68,46 @@ export async function act(me: Me, id: string, verb: (typeof VERBS)[number]): Pro
     await db().saveSearch(me.org.id, me.userId, s);
   }
   // The same command works by text, so the dashboard can show it.
-  const command = `${verb} ${i + 1}`;
-  return { ok: true, reply: await converse(me, command), command };
+  const extra = verb === "edit" ? ` ${instruction.replace(/\s+/g, " ").trim().slice(0, 200) || "shorter"}` : "";
+  const command = `${verb} ${i + 1}${extra}`;
+  const reply = await converse(me, command);
+  const after = await db().getLead(me.org.id, id);
+  return { ok: true, reply, command, message: after?.draft ? viewOf(after, me.org) : undefined };
+}
+
+/** The message for the review sheet: the saved one if there is one, otherwise a fresh draft. */
+export async function message(me: Me, id: string): Promise<ActResult> {
+  if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
+  const saved = await db().getLead(me.org.id, id);
+  if (saved?.draft) return { ok: true, reply: "", message: viewOf(saved, me.org) };
+  return act(me, id, "pitch");
+}
+
+/** Keeps the agency's own edits to the subject and message before a rewrite or a send. */
+export async function keepEdits(me: Me, id: string, edits: { subject?: string; draft?: string }): Promise<boolean> {
+  const lead = await db().getLead(me.org.id, id);
+  if (!lead) return false;
+  const draft = edits.draft?.trim().slice(0, 2000);
+  if (draft) lead.draft = draft;
+  if (edits.subject !== undefined) lead.subject = edits.subject.trim().slice(0, 150) || undefined;
+  await db().saveLead(me.org.id, lead);
+  return true;
+}
+
+/** Sends the message as the agency left it, through the same "email N" command as a text. */
+export async function send(me: Me, id: string, edits: { subject?: string; draft?: string }): Promise<ActResult> {
+  if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
+  await keepEdits(me, id, edits);
+  const r = await act(me, id, "email");
+  return { ...r, sent: r.ok && /^(Sent to|Test mode: sent)/.test(r.reply) };
 }
 
 export async function setStage(me: Me, id: string, status: Lead["status"]): Promise<boolean> {
   if (!access(me.org).ok || !STAGES.includes(status)) return false;
-  const lead = await db().getLead(me.org.id, id);
+  // A venue not worked yet (one of today's) joins the agency's list, e.g. as "Not now".
+  const lead = (await db().getLead(me.org.id, id)) ?? (await findLead(me, id));
   if (!lead) return false;
+  lead.owner ??= me.userId;
   await db().saveLead(me.org.id, markStatus({ ...lead }, status));
   return true;
 }

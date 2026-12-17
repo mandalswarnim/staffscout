@@ -9,6 +9,15 @@ export async function POST(req: Request) {
   const me = await session();
   if (!me) return unauthorized();
   if (!me.isAdmin) return Response.json({ error: "Only an agency admin can change this." }, { status: 403 });
+  // The message sheet asks once for the two names a message is signed with, and changes nothing else.
+  if (req.headers.get("content-type")?.includes("application/json")) {
+    const j = await req.json().catch(() => ({}));
+    const name = String(j.name ?? "").trim().slice(0, 80);
+    const senderName = String(j.senderName ?? "").trim().slice(0, 60);
+    if (!name || !senderName) return Response.json({ error: "Add your agency's name and your own." }, { status: 400 });
+    await db().updateProfile(me.org.id, { name, senderName });
+    return Response.json({ ok: true });
+  }
   const f = await req.formData();
   const replyTo = field(f, "replyTo", 200);
   if (replyTo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) {

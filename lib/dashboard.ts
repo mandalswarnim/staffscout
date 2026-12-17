@@ -2,6 +2,7 @@ import { db } from "./db.ts";
 import { access, type Access } from "./billing.ts";
 import { LONDON } from "./geo.ts";
 import { isLead, reachable, venueToLead } from "./venues.ts";
+import { needsProfile } from "./profile.ts";
 import { foundSince, progressOf, trendOf, type Day, type Progress } from "./overview.ts";
 import type { Contact, Lead, Org } from "./types.ts";
 
@@ -15,7 +16,9 @@ export type Dash = {
   today: LeadView[];
   venues: LeadView[];
   pipeline: LeadView[];
-  draft: { company: string; text: string; by: string } | null;
+  draft: { company: string; text: string } | null;
+  /** The names messages are signed with; `ready` is false while either is missing or a placeholder. */
+  profile: { ready: boolean; name: string; senderName: string; canEdit: boolean };
   /** Whether this member has connected iMessage, and the shared StaffScout number to text. */
   imessage: { linked: boolean; number: string };
   /** Venues needing staff per day, last 14 days; venues found in the last day; pipeline progress. */
@@ -26,7 +29,7 @@ export type Dash = {
   progress: Progress;
 };
 
-export async function dashboard(me: { org: Org; userId: string }, now = Date.now()): Promise<Dash> {
+export async function dashboard(me: { org: Org; userId: string; isAdmin?: boolean }, now = Date.now()): Promise<Dash> {
   const a = access(me.org, now);
   const [s, pipeline, near, linked] = await Promise.all([
     db().getSearch(me.org.id, me.userId),
@@ -54,7 +57,8 @@ export async function dashboard(me: { org: Org; userId: string }, now = Date.now
     today: today.map(view),
     venues: s.leads.map(view),
     pipeline: pipeline.map(view),
-    draft: latest ? { company: latest.company, text: latest.draft!, by: latest.draftedBy ?? "" } : null,
+    draft: latest ? { company: latest.company, text: latest.draft! } : null,
+    profile: { ready: !needsProfile(me.org), name: me.org.name, senderName: me.org.senderName, canEdit: !!me.isAdmin },
     imessage: { linked, number: process.env.LINQ_PHONE_NUMBER ?? "" },
     trend: trendOf(leads, now),
     found: foundSince(leads, now),

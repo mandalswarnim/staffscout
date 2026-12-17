@@ -98,20 +98,20 @@ export default function TrendChart({ days }: { days: Day[] }) {
           })}
           <line className="trend__base" x1={PAD.left} x2={w - PAD.right} y1={y(0)} y2={y(0)} />
           {a && active != null && (() => {
-            const tw = 150;
-            const th = 86;
+            const tw = 200;
+            const th = 116;
             const cx = PAD.left + band * active + band / 2;
             const tx = Math.min(Math.max(cx - tw / 2, PAD.left), w - PAD.right - tw);
             const ty = Math.max(PAD.top, y(total(a)) - th - 8);
             return (
               <g className="tip" pointerEvents="none">
                 <rect x={tx} y={ty} width={tw} height={th} rx="8" />
-                <text x={tx + 12} y={ty + 20} className="tip__h">{dayLabel(a.day)}</text>
+                <text x={tx + 14} y={ty + 26} className="tip__h">{dayLabel(a.day)}</text>
                 {SERIES.map((s, k) => (
                   <g key={s.key}>
-                    <rect className={`seg--${s.key}`} x={tx + 12} y={ty + 32 + k * 17} width="8" height="8" rx="2" />
-                    <text x={tx + 26} y={ty + 40 + k * 17}>{s.label}</text>
-                    <text x={tx + tw - 12} y={ty + 40 + k * 17} textAnchor="end" className="tip__v">{a[s.key]}</text>
+                    <rect className={`seg--${s.key}`} x={tx + 12} y={ty + 42 + k * 22} width="10" height="10" rx="2" />
+                    <text x={tx + 30} y={ty + 52 + k * 22}>{s.label}</text>
+                    <text x={tx + tw - 14} y={ty + 52 + k * 22} textAnchor="end" className="tip__v">{a[s.key]}</text>
                   </g>
                 ))}
               </g>

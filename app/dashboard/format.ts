@@ -9,3 +9,41 @@ export function kms(d?: number) {
   if (d == null) return "";
   return d < 1 ? `${Math.round(d * 1000)} m away` : `${d.toFixed(1)} km away`;
 }
+
+// Plain-English lines for venue cards. The score is never shown; it only sets the order.
+const DAY = 864e5;
+const plainRole = (title: string) => title.replace(/\(.*?\)/g, "").replace(/\s+-.*$/, "").trim().toLowerCase();
+const and = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] ?? "");
+function posted(at: number, now: number) {
+  const d = Math.max(0, Math.floor((now - at) / DAY));
+  return d === 0 ? "Posted today." : d === 1 ? "Posted yesterday." : d <= 14 ? `Posted in the last ${d} days.` : "";
+}
+
+/** One plain sentence on why this venue is worth contacting now. */
+export function whyNow(l: Pick<Lead, "signals" | "subcontract" | "why" | "roles">, now = Date.now()): string {
+  const sig = l.signals ?? [];
+  if (l.subcontract) return "An event staffing firm that's hiring now. You could supply them as a subcontractor.";
+  const ads = sig.filter((s) => s.kind === "hiring");
+  const titles = ads.length ? ads.map((s) => s.title) : l.roles;
+  if (titles.length) {
+    const roles = [...new Set(titles.map(plainRole).filter(Boolean))].slice(0, 2);
+    const n = Math.max(ads.length, 1);
+    const newest = ads.length ? Math.max(...ads.map((s) => Date.parse(s.at))) : NaN;
+    return `Advertising ${n === 1 ? "a job" : `${n} jobs`} right now: ${and(roles)}.${Number.isFinite(newest) && posted(newest, now) ? ` ${posted(newest, now)}` : ""}`;
+  }
+  if (sig.some((s) => s.kind === "new" && s.source === "fsa")) return "Just opened, and still waiting for its first food hygiene inspection.";
+  if (sig.some((s) => s.kind === "new")) return "A newly registered business, so it may be building a team.";
+  const events = sig.filter((s) => s.kind === "event" && Date.parse(s.at) >= now - DAY && Date.parse(s.at) < now + 30 * DAY).length;
+  if (events) return `Has ${events === 1 ? "an event" : `${events} events`} in the next month.`;
+  if (sig.some((s) => s.kind === "venue")) return "A busy event venue that often needs extra staff.";
+  return l.why ? `${l.why.charAt(0).toUpperCase()}${l.why.slice(1)}.` : "";
+}
+
+/** "Restaurant in Soho" */
+export const placeLine = (l: Pick<Lead, "sector" | "location">) => `${SECTOR[l.sector]} in ${l.location.split(",")[0]}`;
+
+/** The four stages shown to the agency; the stored status values stay as they are. */
+export type Stage = "todo" | "contacted" | "talking" | "done";
+export const STAGE_OF: Record<Lead["status"], Stage> = { new: "todo", drafted: "todo", contacted: "contacted", replied: "talking", meeting: "talking", won: "done", lost: "done" };
+export const STAGE_LABEL: Record<Stage, string> = { todo: "To contact", contacted: "Contacted", talking: "Talking", done: "Done" };
+export const STATUS_LABEL: Record<Lead["status"], string> = { new: "To contact", drafted: "Message ready", contacted: "Contacted", replied: "Replied", meeting: "Meeting", won: "Won", lost: "Not now" };
