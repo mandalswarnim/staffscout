@@ -35,8 +35,8 @@ export function MiniMap({ at, label, w = 320, h = 128, zoom = 15 }: { at: Pt; la
   );
 }
 
-/** `tag` replaces the score on the pin (the spotlight shows 1, 2, 3). */
-export type Marker = Pt & { id: string; label: string; score: number; selected?: boolean; tag?: string };
+/** `tag` is the venue's number in the list beside the map; scores are never shown. */
+export type Marker = Pt & { id: string; label: string; selected?: boolean; tag?: string };
 
 /** The Map tab: drag to move, buttons to zoom, tap a pin to pick a venue. */
 export function LeadMap({ markers, me, onPick }: { markers: Marker[]; me: Pt | null; onPick: (id: string) => void }) {
@@ -90,11 +90,11 @@ export function LeadMap({ markers, me, onPick }: { markers: Marker[]; me: Pt | n
             return (
               <g
                 key={m.id}
-                className={`marker${m.selected ? " marker--on" : ""}${m.score >= 60 ? " marker--hot" : ""}`}
+                className={`marker${m.selected ? " marker--on" : ""}`}
                 transform={`translate(${p.x} ${p.y})`}
                 role="button"
                 tabIndex={0}
-                aria-label={`${m.label}, score ${m.score}`}
+                aria-label={m.tag ? `${m.tag}. ${m.label}` : m.label}
                 onPointerUp={(e) => {
                   e.stopPropagation();
                   if (!drag.current?.moved) onPick(m.id);
@@ -102,8 +102,8 @@ export function LeadMap({ markers, me, onPick }: { markers: Marker[]; me: Pt | n
                 }}
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onPick(m.id)}
               >
-                <circle r={m.selected ? 15 : 12} />
-                <text dy="4">{m.tag ?? m.score}</text>
+                <circle r={m.selected ? 20 : 16} />
+                {m.tag && <text dy="5.5">{m.tag}</text>}
               </g>
             );
           })}

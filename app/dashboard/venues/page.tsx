@@ -13,9 +13,12 @@ export default async function VenuesPage() {
   if (!me) redirect("/onboarding");
   return (
     <Shell current="venues" access={access(me.org)}>
-      <Suspense fallback={<div className="wrap skel" aria-hidden="true"><span /><span /><span /></div>}>
-        <VenuesView />
-      </Suspense>
+      <div className="wrap">
+        <div className="pagehead"><div><h1>Venues</h1><p>London venues that need staff now.</p></div></div>
+        <Suspense fallback={<div className="skel" aria-hidden="true"><span /><span /><span /></div>}>
+          <VenuesView />
+        </Suspense>
+      </div>
     </Shell>
   );
 }

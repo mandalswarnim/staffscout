@@ -10,6 +10,8 @@ import { bounced, retire } from "./bounce.ts";
 import { verifyBeforeSend } from "./hunter.ts";
 import { db } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
+import { nameKey, reachable, venueToLead } from "./venues.ts";
+import { LONDON } from "./geo.ts";
 
 // Who is talking. The pipeline is shared by everyone in the agency (org);
 // each member keeps their own last search, so "pitch 1" means their own list.
@@ -18,7 +20,7 @@ export type Ctx = { org: Org; userId: string; demo?: boolean };
 
 const HELP =
   `I'm StaffScout. I find London venues hiring right now and write the outreach for you.\n\n` +
-  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "wrong 1" if a contact is wrong, and I'll research it again\n• "pipeline" to see your deals\n• "morning off" to stop the daily summary`;
+  `Try:\n• "hotels hiring chefs"\n• "security in Shoreditch"\n• "who should I call today?"\n• "write to" and a venue's name\n• "pitch 1" to research and draft\n• "email 1", "call 1" or "edit 1 shorter"\n• "wrong 1" if a contact is wrong, and I'll research it again\n• "pipeline" to see your deals\n• "morning off" to stop the daily summary`;
 
 const ROLE_LABEL: Record<string, string> = {
   chef: "chefs",
@@ -33,7 +35,13 @@ const ROLE_LABEL: Record<string, string> = {
 
 
 const fmtLead = (l: Lead, i: number) =>
-  `${i + 1}. ${l.company} (${l.location.split(",")[0]}), score ${l.score}\n   ${l.why}`;
+  `${i + 1}. ${l.company} (${l.location.split(",")[0]})\n   ${l.why}`;
+
+/** "Write to the Copper Kettle" → "the copper kettle". Empty when the text names no venue. */
+function venueNamed(t: string): string {
+  const rest = t.replace(/^\S+\s*/, "").replace(/^(a |an )?(message|email|pitch|note|draft|text)?\s*(to|for)\s+/, "").replace(/[?.!]+$/, "").trim();
+  return /^(it|that|this|them|one|again|it again|something|now|me|details|us)?$/.test(rest) ? "" : rest;
+}
 
 function parseArea(t: string): string {
   const m = t.match(/\bin ([a-z][a-z\s'-]{2,30})$/i);
@@ -84,6 +92,25 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       : `Morning messages off. Text "morning on" to start them again.`;
   }
 
+  // "Who should I call today?": today's best venues that nobody in the agency has contacted yet.
+  if (/^(who|which (venue|venues|ones?))\b.*\b(call|contact|ring|phone|email|message|today)\b/.test(t)) {
+    if (ctx.demo) return `In your own account I'll list today's best venues to call. Here, try "hotels hiring chefs".`;
+    const worked = new Set((await db().pipeline(orgId)).filter((l) => !["new", "drafted"].includes(l.status)).map((l) => l.id));
+    const best = (await db().venuesNear(LONDON, 25, 2000))
+      .filter((v) => reachable(v) && !worked.has(v.id))
+      .map((v) => venueToLead(v))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    if (!best.length) return `Nobody new to call today. Try a search, e.g. "restaurants hiring chefs".`;
+    s.leads = best;
+    await db().saveSearch(orgId, userId, s);
+    return (
+      `Today's best to call:\n\n` +
+      best.map((l, i) => `${fmtLead(l, i)}${l.known?.phone ? `\n   ${l.known.phone}` : ""}`).join("\n\n") +
+      `\n\nSay "pitch 1" and I'll write to the first one, or "call 1" for what to say.`
+    );
+  }
+
   if (/^(pipeline|deals|status|crm)\b/.test(t)) {
     const all = await db().pipeline(orgId);
     if (!all.length) return `Pipeline is empty. Find leads first, e.g. "hotels hiring housekeeping".`;
@@ -129,7 +156,23 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
 
   if (/^(pitch|draft|write|contact|text|email|call|edit)\b/.test(t)) {
     const verb = t.split(/\s+/)[0];
-    const i = pickIndex(t) ?? 0;
+    let i = pickIndex(t) ?? 0;
+    // "write to the Copper Kettle": find it by name in the list, the agency's venues or the venue store.
+    const named = verb !== "edit" && pickIndex(t) == null ? venueNamed(t) : "";
+    if (named) {
+      const key = nameKey(named);
+      const same = (name: string) => key.length >= 3 && (nameKey(name) === key || nameKey(name).includes(key));
+      i = s.leads.findIndex((l) => same(l.company));
+      if (i < 0) {
+        const hit =
+          (await db().pipeline(orgId)).find((l) => same(l.company)) ??
+          (ctx.demo ? undefined : (await db().venuesNear(LONDON, 25, 2000)).filter((v) => same(v.name)).map((v) => venueToLead(v)).sort((a, b) => b.score - a.score)[0]);
+        if (!hit) return `I couldn't find ${named}. Try a search first, e.g. "restaurants hiring chefs", then "pitch 1".`;
+        s.leads = [...s.leads, hit].slice(-30);
+        i = s.leads.length - 1;
+        await db().saveSearch(orgId, userId, s);
+      }
+    }
     const found = s.leads[i];
     if (!found) return `Search first, then say "pitch 1". e.g. "restaurants hiring chefs".`;
     // Keep what the team already knows about this venue: stage, draft, contact and owner.
