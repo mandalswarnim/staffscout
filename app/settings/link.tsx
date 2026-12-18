@@ -11,7 +11,7 @@ export default function LinkPhone({ linked }: { linked: boolean }) {
     setError("");
     const r = await fetch("/api/app/link", { method: "POST" });
     if (r.ok) setCode(await r.json());
-    else setError("Couldn't create a code. Try again.");
+    else setError("Couldn’t create a code. Try again.");
   }
   async function unlink() {
     const r = await fetch("/api/app/link", { method: "DELETE" });
@@ -22,7 +22,7 @@ export default function LinkPhone({ linked }: { linked: boolean }) {
     const body = encodeURIComponent(`LINK ${code.code}`);
     return (
       <div className="form">
-        <p>From the iPhone you'll use, text this to <span className="fig">{code.number || "the StaffScout number"}</span> within 15 minutes:</p>
+        <p>From the iPhone you’ll use, text this to <span className="fig">{code.number || "the StaffScout number"}</span> within 15 minutes:</p>
         <p className="code">LINK {code.code}</p>
         <div className="actions">
           {code.number && <a className="btn btn--ink" href={`sms:${code.number}?&body=${body}`}>Open Messages</a>}

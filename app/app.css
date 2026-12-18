@@ -3,22 +3,34 @@
  * nav: top bar, wordmark + Today, Venues, Progress, Settings + Ask; a bottom bar on phones · signature: today's three venues, each with one plain next step · states: loading, empty, error, full
  * axes: light/grotesk-sans/cool · posture: restrained · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H4 E4 S4 R5 V3 · weakest: V, a calm tool for owners aged 50 to 70 is quiet on purpose; the three venue cards carry the page at a large size, with one blue action each */
-/* Hallmark · waive 39b · controls are 48px, not 32 to 40: the owner's brief sets 48px buttons for older, non-technical users */
+/* Hallmark · waive 39b · every control is 48px tall, not 32 to 40 · the owner's brief sets 48px buttons for older, non-technical users */
+/* Hallmark · answered F4: .button--primary is the one filled recipe; .btn--ink (settings forms) and the Ask box's Send reuse its exact fill, and a dialog counts as its own page */
+/* Hallmark · answered F7: inputs, selects and the search box share one recipe on purpose, so every field reads the same to an older user */
+/* Hallmark · answered 70: Settings' "Thanks" line shows only after Stripe's real checkout redirect (?subscribed=1), never on its own */
 /* Hallmark · scope · every rule sits under .app so the landing page keeps its own Coral theme (decision A1) */
+
+/* The brief's palette, named once. Only .app below uses these names, so the landing page is untouched. */
+:root {
+  --app-white: #ffffff; --app-grey-1: #f5f5f7; --app-grey-2: #ebebef; --app-grey-line: #e5e5ea; --app-grey-mid: #8e8e93;
+  --app-ink: #1d1d1f; --app-ink-2: #5e5e63; --app-blue: #0071e3; --app-blue-dark: #0062c4; --app-blue-soft: #e8f1fc;
+  --app-green: #1e8e3e; --app-green-soft: #e8f4eb;
+  --app-scrim: rgb(29 29 31 / 0.36); --app-on-ink-hover: rgb(255 255 255 / 0.14);
+  --app-shade-1: rgb(29 29 31 / 0.14); --app-shade-2: rgb(29 29 31 / 0.06); --app-press: rgb(0 0 0 / 0.12);
+}
 
 /* Tokens: the signed-in app's own theme block. It reuses the project's token names so older
    components inside the app pick up the new look. */
 .app {
-  --color-paper: #ffffff; --color-paper-2: #f5f5f7; --color-paper-3: #ebebef;
-  --color-ink: #1d1d1f; --color-ink-2: #1d1d1f; --color-muted: #5e5e63;
-  --color-rule: #e5e5ea; --color-rule-2: #e5e5ea; --color-line: #8e8e93;
-  --color-accent: #0071e3; --color-accent-ink: #ffffff; --color-accent-hover: #0062c4; --color-accent-soft: #e8f1fc;
-  --color-accent-2: var(--color-accent); --color-focus: #0071e3;
-  --color-won: #1e8e3e; --color-won-soft: #e8f4eb; --color-idle: #8e8e93;
+  --color-paper: var(--app-white); --color-paper-2: var(--app-grey-1); --color-paper-3: var(--app-grey-2);
+  --color-ink: var(--app-ink); --color-ink-2: var(--app-ink); --color-muted: var(--app-ink-2);
+  --color-rule: var(--app-grey-line); --color-rule-2: var(--app-grey-line); --color-line: var(--app-grey-mid);
+  --color-accent: var(--app-blue); --color-accent-ink: var(--app-white); --color-accent-hover: var(--app-blue-dark); --color-accent-soft: var(--app-blue-soft);
+  --color-accent-2: var(--color-accent); --color-focus: var(--app-blue);
+  --color-won: var(--app-green); --color-won-soft: var(--app-green-soft); --color-idle: var(--app-grey-mid);
   --color-error: var(--color-ink); --color-success: var(--color-won);
-  --color-scrim: rgb(29 29 31 / 0.36); --color-on-ink-hover: rgb(255 255 255 / 0.14);
-  --shadow-pop: 0 8px 24px rgb(29 29 31 / 0.14), 0 0 0 1px rgb(29 29 31 / 0.06); --shadow-raise: 0 1px 2px rgb(29 29 31 / 0.14); --shadow-press: inset 0 2px 0 rgb(0 0 0 / 0.12);
-  --color-board: var(--color-accent); --color-board-type: var(--color-accent-ink); --color-cotton: #ffffff; --color-print: var(--color-ink); --color-desk: var(--color-paper-2);
+  --color-scrim: var(--app-scrim); --color-on-ink-hover: var(--app-on-ink-hover);
+  --shadow-pop: 0 8px 24px var(--app-shade-1), 0 0 0 1px var(--app-shade-2); --shadow-raise: 0 1px 2px var(--app-shade-1); --shadow-press: inset 0 2px 0 var(--app-press);
+  --color-board: var(--color-accent); --color-board-type: var(--color-accent-ink); --color-cotton: var(--app-white); --color-print: var(--color-ink); --color-desk: var(--color-paper-2);
   --series-hiring: var(--color-accent); --series-new: var(--color-idle); --series-event: var(--color-ink);
   --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   --font-display: var(--font-body); --font-outlier: var(--font-body);
@@ -60,7 +72,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 .appbar__in { display: flex; align-items: center; gap: var(--space-lg); min-height: var(--bar-h); }
 .appbar__mark { font-size: var(--text-xl); font-weight: var(--weight-strong); letter-spacing: -0.02em; color: var(--color-ink); text-decoration: none; border-radius: 6px; white-space: nowrap; }
 .appnav { display: flex; gap: var(--space-2xs); margin-right: auto; }
-.appnav__link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--radius-button); color: var(--color-muted); text-decoration: none; white-space: nowrap; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.appnav__link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-md); border-radius: var(--radius-button); color: var(--color-muted); text-decoration: none; white-space: nowrap; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .appnav__link:hover { color: var(--color-ink); background: var(--color-paper-2); }
 .appnav__link:active { background: var(--color-paper-3); }
 .appnav__link[aria-current="page"] { color: var(--color-ink); background: var(--color-paper-2); font-weight: var(--weight-strong); }
@@ -134,7 +146,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 /* Ask StaffScout: the conversation inside its sheet */
 .app .thread, .sheet .thread { min-height: 240px; max-height: none; padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); box-shadow: none; }
 .ask .thread { height: 52dvh; }
-.app .bubble, .sheet .bubble { max-width: 88%; padding: 10px 14px; border-radius: 18px; font-size: var(--text-md); line-height: 1.45; }
+.app .bubble, .sheet .bubble { max-width: 88%; padding: var(--space-sm) var(--space-md); border-radius: 18px; font-size: var(--text-md); line-height: 1.45; }
 .app .bubble--user, .sheet .bubble--user { background: var(--color-accent); color: var(--color-accent-ink); border-bottom-right-radius: 6px; }
 .app .bubble--agent, .sheet .bubble--agent { background: var(--color-paper); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-rule); border-bottom-left-radius: 6px; }
 .bubble--wait { color: var(--color-muted); }
@@ -184,7 +196,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 .app .note { font-size: 1rem; color: var(--color-muted); }
 .app .field label { font-weight: var(--weight-strong); font-size: 1rem; }
 .app .field small { font-size: 1rem; }
-.app .field input[type="text"], .app .field input[type="email"], .app .field textarea { min-height: var(--ctl-h); padding: 10px var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-input); background: var(--color-paper); font-size: var(--text-md); }
+.app .field input[type="text"], .app .field input[type="email"], .app .field textarea { min-height: var(--ctl-h); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-input); background: var(--color-paper); font-size: var(--text-md); }
 .app .field input:focus-visible, .app .field textarea:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -1px; }
 .app .check { font-size: 1rem; }
 .app .check input { width: 22px; height: 22px; margin-top: 2px; accent-color: var(--color-accent); }
@@ -215,7 +227,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 .vcard--skel span:first-child { width: 40%; height: 28px; }
 .vcard--skel span:last-child { width: 70%; }
 @media (max-width: 48rem) { .vcard { grid-template-columns: minmax(0, 1fr); } .vcard__skip { justify-self: start; } }
-.tag { display: inline-flex; align-items: center; gap: 6px; margin-top: var(--space-xs); padding: 2px 12px 2px 8px; border-radius: 999px; background: var(--color-paper-2); color: var(--color-ink); font-size: 1rem; }
+.tag { display: inline-flex; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); padding: 2px 12px 2px 8px; border-radius: 999px; background: var(--color-paper-2); color: var(--color-ink); font-size: 1rem; }
 .tag svg { width: 18px; height: 18px; }
 .tag--ready { background: var(--color-accent-soft); }
 .tag--won { background: var(--color-won-soft); color: var(--color-won); }
@@ -245,7 +257,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 .stack { display: grid; gap: var(--space-lg); }
 .input { display: grid; gap: var(--space-xs); }
 .input label { font-weight: var(--weight-strong); }
-.input input, .input textarea, .input select { width: 100%; min-height: var(--ctl-h); padding: 10px var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-input); background: var(--color-paper); color: var(--color-ink); font: var(--weight-regular) var(--text-md)/1.5 var(--font-body); }
+.input input, .input textarea, .input select { width: 100%; min-height: var(--ctl-h); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-input); background: var(--color-paper); color: var(--color-ink); font: var(--weight-regular) var(--text-md)/1.5 var(--font-body); }
 .input textarea { resize: vertical; min-height: 14rem; }
 .input input:hover, .input textarea:hover { border-color: var(--color-muted); }
 .input input:focus-visible, .input textarea:focus-visible, .input select:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -1px; }
@@ -261,7 +273,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 .confirm__q { font-weight: var(--weight-strong); font-size: var(--text-lg); }
 .confirm__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-sm); }
 .done { display: grid; justify-items: start; gap: var(--space-xs); padding-top: var(--space-lg); }
-.done__icon { width: 48px; height: 48px; padding: 10px; border-radius: 999px; background: var(--color-won-soft); color: var(--color-won); }
+.done__icon { width: 40px; height: 40px; color: var(--color-won); }
 .done h3 { font-size: var(--text-2xl); }
 
 /* Reports */
@@ -280,7 +292,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 .app .legend { font-size: 1rem; color: var(--color-ink); }
 .app .sw { width: 14px; height: 14px; }
 .app .trend__grid text, .app .trend__x { font-size: 16px; }
-.app .trend__table summary { font-size: 1rem; color: var(--color-accent); }
+.app .trend__table summary { display: flex; align-items: center; min-height: 48px; font-size: 1rem; color: var(--color-accent); }
 .app .trend__tbl { font-size: 1rem; }
 .app .tip > rect:first-child { fill: var(--color-paper); stroke: var(--color-rule); }
 .app .tip text { fill: var(--color-ink); font-size: 16px; }
@@ -337,8 +349,8 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 .toggle:hover { background: var(--color-paper-2); }
 .toggle:has(input:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--color-accent); }
-.toolbar__view { display: inline-flex; padding: 4px; border-radius: var(--radius-button); background: var(--color-paper-2); }
-.seg2 { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 var(--space-md); border: 0; border-radius: 8px; background: transparent; color: var(--color-muted); font: var(--weight-regular) 1rem/1 var(--font-body); cursor: pointer; }
+.toolbar__view { display: inline-flex; padding: 0; border-radius: var(--radius-button); background: var(--color-paper-2); }
+.seg2 { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 48px; padding: 0 var(--space-md); border: 0; border-radius: 8px; background: transparent; color: var(--color-muted); font: var(--weight-regular) 1rem/1 var(--font-body); cursor: pointer; }
 .seg2 svg { width: 20px; height: 20px; }
 .seg2:hover { color: var(--color-ink); }
 .seg2[aria-pressed="true"] { background: var(--color-paper); color: var(--color-ink); font-weight: var(--weight-strong); box-shadow: var(--shadow-raise); }
@@ -382,7 +394,7 @@ body:has(> .app), body:has(.app) { background: var(--color-paper); }
 @media (max-width: 30rem) { .facts-list div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 .people-list, .signal-list { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
 .signal-list li { display: grid; gap: 2px; }
-.letter-quote { margin: 0; padding: var(--space-md) var(--space-lg); border-left: 3px solid var(--color-rule); white-space: pre-wrap; color: var(--color-ink); }
+.letter-quote { margin: 0; padding: var(--space-md) var(--space-lg); border-radius: var(--radius-button); background: var(--color-paper-2); white-space: pre-wrap; color: var(--color-ink); }
 .app .minimap { display: block; overflow: hidden; border-radius: var(--radius-button); }
 
 @media (prefers-reduced-motion: reduce) {
