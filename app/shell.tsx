@@ -7,6 +7,9 @@ import { IconProgress, IconSettings, IconToday, IconVenues } from "./icons.tsx";
 // The frame of every signed-in page: the header with the four places to go, a slim line about the
 // trial or billing, and on phones a bar of the same four places along the bottom.
 
+// Clerk's menus in the app's type: the system face, never under 16px.
+const CLERK = { variables: { fontFamily: "inherit", fontSize: "1rem" } };
+
 export type Place = "today" | "venues" | "progress" | "settings";
 const PLACES = [
   ["today", "Today", "/dashboard", IconToday],
@@ -47,8 +50,8 @@ export default function Shell({ current, access, children }: { current?: Place; 
           </nav>
           <div className="appbar__end">
             <AskButton />
-            <span className="appbar__org"><OrganizationSwitcher hidePersonal afterSelectOrganizationUrl="/dashboard" afterCreateOrganizationUrl="/settings?welcome=1" /></span>
-            <UserButton />
+            <span className="appbar__org"><OrganizationSwitcher hidePersonal afterSelectOrganizationUrl="/dashboard" afterCreateOrganizationUrl="/settings?welcome=1" appearance={CLERK} /></span>
+            <UserButton appearance={CLERK} />
           </div>
         </div>
       </header>

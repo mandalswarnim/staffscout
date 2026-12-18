@@ -31,7 +31,6 @@ const ROLE_LABEL: Record<string, string> = {
   any: "hospitality staff",
 };
 
-const byline = (l: Lead) => (l.draftedBy ? `\n\nDrafted by ${l.draftedBy}` : "");
 
 const fmtLead = (l: Lead, i: number) =>
   `${i + 1}. ${l.company} (${l.location.split(",")[0]}), score ${l.score}\n   ${l.why}`;
@@ -150,7 +149,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       if (!d) return overLimitMessage("draft");
       lead.draft = d;
       await save();
-      return `New draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\nReply "email ${n}" to send it.`;
+      return `New draft for ${lead.company}:\n\n"${lead.draft}"\n\nReply "email ${n}" to send it.`;
     }
 
     if (verb === "call") {
@@ -232,7 +231,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     const ask = person
       ? `\nAsk for: ${person.name} (${person.role}${person.email ? `, ${person.email}` : ""}, from ${person.source})`
       : "\nAsk for: the General Manager";
-    return `Draft for ${lead.company}:\n\n"${lead.draft}"${byline(lead)}\n\n${who}${ask}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
+    return `Draft for ${lead.company}:\n\n"${lead.draft}"\n\n${who}${ask}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 
   const selected = /^(sent|done|ok sent)\b/.test(t) && s.selected ? await db().getLead(orgId, s.selected) : null;

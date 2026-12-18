@@ -37,7 +37,19 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <div className="settings">
           <section aria-labelledby="imsg-h">
             <h2 id="imsg-h">Your iMessage</h2>
+            <p className="note">Connect your iPhone to use StaffScout by text, and get the best new venues each morning.</p>
             <LinkPhone linked={linked} />
+            <ul className="tips">
+              <li>Text &ldquo;hotels hiring chefs in Soho&rdquo; to find venues from anywhere.</li>
+              <li>Text &ldquo;pitch 1&rdquo; and the message lands in your texts.</li>
+              <li>Text &ldquo;morning off&rdquo; to stop the morning message.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="reports-h">
+            <h2 id="reports-h">Reports</h2>
+            <p className="note">New venues by day, your week and your wins.</p>
+            <div className="actions"><a href="/dashboard/reports" className="btn btn--card">Open reports</a></div>
           </section>
 
           <section aria-labelledby="profile-h">

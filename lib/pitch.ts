@@ -74,6 +74,8 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
     const model = (process.env.LLM_MODEL || "gpt-4o-mini").split("/").pop();
     const host = process.env.LLM_BASE_URL?.includes("nebius") ? " on Nebius Token Factory" : "";
     lead.draftedBy = `${model}${host}, ${((Date.now() - started) / 1000).toFixed(1)}s`;
+    // Kept for the logs only; the app never shows which model wrote a message.
+    console.log(`[pitch] ${lead.id} drafted by ${lead.draftedBy}`);
     return frame(p, body, greetingName(lead));
   }
   if (!(instruction && lead.draft)) lead.draftedBy = undefined;
@@ -81,13 +83,17 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
   return instruction && lead.draft ? lead.draft : templatePitch(lead, p);
 }
 
+/** The subject line: the agency's own edit, or the standard one. */
+export const subjectFor = (lead: Pick<Lead, "company" | "subject">) => lead.subject?.trim() || `Temporary staff cover for ${lead.company}`;
+/** Added under every email in code, so the agency can't edit them away. */
+export const signOff = (p: Who) => `Best regards,\n${sender(p)}\n${agency(p)}`;
+export const OPT_OUT = `If you'd rather not hear from us, reply "unsubscribe" and we won't email you again.`;
+
 // UK PECR: a business email must say who it is from and offer an easy way to opt out.
 export function emailFor(lead: Lead, p: Who): { subject: string; text: string } {
   return {
-    subject: `Temporary staff cover for ${lead.company}`,
-    text:
-      `${lead.draft}\n\nBest regards,\n${sender(p)}\n${agency(p)}` +
-      `\n\nIf you'd rather not hear from us, reply "unsubscribe" and we won't email you again.`,
+    subject: subjectFor(lead),
+    text: `${lead.draft}\n\n${signOff(p)}\n\n${OPT_OUT}`,
   };
 }
 

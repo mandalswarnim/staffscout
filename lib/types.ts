@@ -24,6 +24,7 @@ export type Lead = {
   url?: string;
   status: "new" | "drafted" | "contacted" | "replied" | "meeting" | "won" | "lost";
   draft?: string;
+  subject?: string; // the email subject, when the agency edited it
   contact?: Contact;
   draftedBy?: string; // model and latency of the last draft; empty for the template
   owner?: string; // Clerk user id of the team member who first worked the lead
