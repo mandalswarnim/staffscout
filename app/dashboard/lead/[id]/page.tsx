@@ -1,6 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import TopBar from "../../../topbar.tsx";
-import AccessBanner from "../../../access-banner.tsx";
+import Shell from "../../../shell.tsx";
 import Actions from "./actions.tsx";
 import { MiniMap } from "../../map.tsx";
 import { directions, SECTOR, telHref } from "../../format.ts";
@@ -36,11 +35,9 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const address = venue?.placeFrom === "office" ? undefined : venue?.address;
 
   return (
-    <>
-      <TopBar current="dashboard" />
-      <main className="container page dash">
-        <AccessBanner access={a} />
-        <p className="note"><a href="/dashboard" className="textlink">← Back to the dashboard</a></p>
+    <Shell current="venues" access={a}>
+      <div className="wrap dash">
+        <p className="note"><a href="/dashboard/venues" className="textlink">Back to venues</a></p>
         <div className="detail">
           <div className="detail__main">
             <header className="lead__head">
@@ -129,7 +126,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             </section>
           </aside>
         </div>
-      </main>
-    </>
+      </div>
+    </Shell>
   );
 }

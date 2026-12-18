@@ -1,12 +1,11 @@
 import { OrganizationProfile } from "@clerk/nextjs";
-import TopBar from "../../topbar.tsx";
+import Shell from "../../shell.tsx";
 export const metadata = { title: "Team: StaffScout" };
 
 export default function Team() {
   return (
-    <>
-      <TopBar current="settings" />
-      <main className="container page center"><OrganizationProfile routing="hash" /></main>
-    </>
+    <Shell current="settings">
+      <div className="wrap center"><OrganizationProfile routing="hash" /></div>
+    </Shell>
   );
 }

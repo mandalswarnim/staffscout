@@ -7,10 +7,11 @@ const TRIES = ["hotels hiring chefs", "pitch 1", "security in Shoreditch", "pipe
 
 // Live, redacted conversation plus a composer. On the landing page it is the public demo;
 // on the dashboard it is the agency's own conversation (iMessage and web).
-type Props = { onSent?: () => void; turnsUrl?: string; brainUrl?: string };
-export default function Mirror({ onSent, turnsUrl = "/api/turns", brainUrl = "/api/brain" }: Props = {}) {
+// `tries` are the example chips; `initial` is what the box starts with.
+type Props = { onSent?: () => void; turnsUrl?: string; brainUrl?: string; tries?: string[]; initial?: string; placeholder?: string };
+export default function Mirror({ onSent, turnsUrl = "/api/turns", brainUrl = "/api/brain", tries = TRIES, initial = "hotels hiring chefs", placeholder = "Try: security in Shoreditch" }: Props = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [text, setText] = useState("hotels hiring chefs");
+  const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
@@ -66,14 +67,14 @@ export default function Mirror({ onSent, turnsUrl = "/api/turns", brainUrl = "/a
           autoComplete="off"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Try: security in Shoreditch"
+          placeholder={placeholder}
         />
         <button type="submit" className="btn btn--card" disabled={busy} aria-busy={busy}>
           {busy ? "Sending" : "Send"}
         </button>
       </form>
       <div className="chips" aria-label="Try a command">
-        {TRIES.map((c) => (
+        {tries.map((c) => (
           <button key={c} type="button" className="chip" disabled={busy} onClick={() => post(c)}>{c}</button>
         ))}
       </div>
