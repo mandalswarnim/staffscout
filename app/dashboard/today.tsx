@@ -61,7 +61,7 @@ export default function Today({ name = "" }: { name?: string }) {
         </header>
       </div>
 
-      <section className="band" aria-labelledby="best-h">
+      <section className="today" aria-labelledby="best-h">
         <div className="wrap">
           <div className="block__head">
             <h2 id="best-h">Today&rsquo;s best venues</h2>
@@ -80,14 +80,14 @@ export default function Today({ name = "" }: { name?: string }) {
                 <button type="button" className="button button--quiet" onClick={reload}>Try again</button>
               </div>
             ) : (
-              <div className="vcards" aria-busy="true" aria-label="Loading today's venues">
+              <div className="vcards tray" aria-busy="true" aria-label="Loading today's venues">
                 {[0, 1, 2].map((i) => <div key={i} className="vcard vcard--skel" aria-hidden="true"><span /><span /><span /></div>)}
               </div>
             )
           ) : best.length ? (
-            <div className="vcards">
-              {best.map((l) => (
-                <VenueCard key={l.id} lead={l} onMessage={() => setOpen({ id: l.id, company: l.company })} onSkip={() => skip(l)} />
+            <div className="vcards tray">
+              {best.map((l, i) => (
+                <VenueCard key={l.id} n={i + 1} lead={l} onMessage={() => setOpen({ id: l.id, company: l.company })} onSkip={() => skip(l)} />
               ))}
             </div>
           ) : (

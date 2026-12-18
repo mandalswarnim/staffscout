@@ -94,7 +94,7 @@ export default function ProgressView() {
       </div>
     ) : (
       <div className="pboard" aria-busy="true" aria-label="Loading">
-        {COLUMNS.map((c) => <div key={c.key} className="pcol pcol--skel" aria-hidden="true"><span /><span /></div>)}
+        {COLUMNS.map((c) => <div key={c.key} className={`pcol pcol--skel pcol--${c.key}`} aria-hidden="true"><span /><span /></div>)}
       </div>
     );
   }
@@ -125,7 +125,7 @@ export default function ProgressView() {
             ? [["Won", items.filter((l) => l.status === "won")], ["Not now", items.filter((l) => l.status === "lost")]] as const
             : [[null, items]] as const;
           return (
-            <section key={c.key} id={`col-${c.key}`} className={`pcol${picked === c.key ? " pcol--picked" : ""}`} aria-labelledby={`h-${c.key}`}>
+            <section key={c.key} id={`col-${c.key}`} className={`pcol pcol--${c.key}${picked === c.key ? " pcol--picked" : ""}`} aria-labelledby={`h-${c.key}`}>
               <h2 id={`h-${c.key}`} className="pcol__h">{c.label} <span className="pcol__n">{items.length}</span></h2>
               {sections.map(([title, list]) => (
                 <div key={title ?? "all"}>
