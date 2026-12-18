@@ -47,7 +47,7 @@ export default function Shell({ current, access, children }: { current?: Place; 
       <a href="#main" className="skip">Skip to content</a>
       <header className="appbar">
         <div className="wrap appbar__in">
-          <a href="/dashboard" className="appbar__mark" aria-label="StaffScout, today"><span className="appbar__dot" aria-hidden="true" />StaffScout</a>
+          <a href="/dashboard" className="appbar__mark" aria-label="StaffScout, today"><img className="appbar__logo" src="/brand/mark.svg" alt="" width={30} height={22} />StaffScout</a>
           <nav className="appnav" aria-label="Main">
             {PLACES.map(([key, label, href]) => (
               <a key={key} href={href} className="appnav__link" aria-current={current === key ? "page" : undefined}>{label}</a>

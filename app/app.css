@@ -91,7 +91,8 @@ body:has(.app) { background: var(--dose-grain), var(--dose-paper); }
 .appbar { position: sticky; top: 0; z-index: var(--z-sticky-nav); background: var(--grain), var(--color-paper); border-bottom: 1px solid var(--color-rule); }
 .appbar__in { display: flex; align-items: center; gap: var(--space-xl); min-height: var(--bar-h); }
 .appbar__mark { display: inline-flex; align-items: center; gap: var(--space-xs); font: var(--display-weight) 1.5rem/1 var(--font-display); letter-spacing: -0.03em; color: var(--color-ink); text-decoration: none; border-radius: 6px; white-space: nowrap; }
-.appbar__dot { width: 14px; height: 14px; border-radius: 4px; background: var(--color-accent); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--glint) 40%, transparent), 0 2px 0 var(--color-accent-deep); transform: rotate(45deg); }
+.appbar__logo { display: block; width: 30px; height: auto; transition: transform var(--dur-short) var(--ease-out); }
+.appbar__mark:hover .appbar__logo { transform: translateY(-1px) rotate(-4deg); }
 .appnav { display: flex; align-self: stretch; gap: var(--space-xs); margin-right: auto; }
 .appnav__link { position: relative; display: inline-flex; align-items: center; padding: 0 var(--space-sm); color: var(--color-muted); font-weight: var(--weight-mid); text-decoration: none; white-space: nowrap; transition: color var(--dur-micro) var(--ease-out); }
 .appnav__link::after { content: ""; position: absolute; left: var(--space-sm); right: var(--space-sm); bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--color-accent); opacity: 0; transform: scaleX(0.4); transition: opacity var(--dur-micro) var(--ease-out), transform var(--dur-short) var(--ease-out); }
@@ -453,8 +454,51 @@ body:has(.app) { background: var(--dose-grain), var(--dose-paper); }
 
 @media (max-width: 40rem) { .vcard__main { padding-left: calc(var(--pad-card) + 32px); } .vcard__n { font-size: 1.75rem; } }
 
+/* Motion: quiet and short, only for arrivals and changes of state. Everything is visible without it. */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes settle { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes stamp-land { 0% { opacity: 0; transform: rotate(-9deg) scale(1.35); } 60% { opacity: 1; transform: rotate(-1deg) scale(0.96); } 100% { opacity: 1; transform: rotate(-2deg) scale(1); } }
+@keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* the page arrives once */
+.appmain > * { animation: rise 320ms var(--ease-out) both; }
+.greet h1 { animation: rise 360ms var(--ease-out) both; }
+.greet__line { animation: rise 360ms 60ms var(--ease-out) both; }
+/* today's labels are laid on the tray one after another */
+.tray > .vcard { animation: settle 380ms var(--ease-out) both; }
+.tray > .vcard:nth-child(2) { animation-delay: 80ms; }
+.tray > .vcard:nth-child(3) { animation-delay: 160ms; }
+.vcard { transition: transform var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out); }
+.vcard:hover { transform: translateY(-2px); }
+/* a stamp lands when it appears */
+.stamp, .tag--ready, .tag--won, .tag--lost { animation: stamp-land 420ms 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+/* the compartments fill in from left to right */
+.stages__list > li { animation: settle 360ms var(--ease-out) both; }
+.stages__list > li:nth-child(2) { animation-delay: 60ms; }
+.stages__list > li:nth-child(3) { animation-delay: 120ms; }
+.stages__list > li:nth-child(4) { animation-delay: 180ms; }
+/* progress and venue labels settle in, and a moved venue settles into its new tray */
+.pcard { animation: settle 300ms var(--ease-out) both; }
+.vrow { animation: pop-in 280ms var(--ease-out) both; }
+.vrow:nth-child(2) { animation-delay: 30ms; } .vrow:nth-child(3) { animation-delay: 60ms; } .vrow:nth-child(4) { animation-delay: 90ms; } .vrow:nth-child(n+5) { animation-delay: 120ms; }
+.move__menu { animation: pop-in 160ms var(--ease-out) both; transform-origin: top center; }
+/* loading breathes instead of sitting still */
+.app .skel span, .vcard--skel span, .pcol--skel span { animation: breathe 1.6s ease-in-out infinite; }
+/* notes and replies slide up into place */
+.toast { animation: pop-in 220ms var(--ease-out) both; }
+.app .bubble, .sheet .bubble { animation: pop-in 220ms var(--ease-out) both; }
+.sheet[open] .sheet__body > * { animation: rise 280ms 80ms var(--ease-out) both; }
+.done__icon { animation: stamp-land 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.figure-card, .detail-grid .card { animation: settle 340ms var(--ease-out) both; }
+.figure-card:nth-child(2), .detail-grid .card:nth-child(2) { animation-delay: 60ms; }
+.figure-card:nth-child(3), .detail-grid .card:nth-child(3) { animation-delay: 120ms; }
+.figure-card:nth-child(4), .detail-grid .card:nth-child(4) { animation-delay: 180ms; }
+.button--quiet:hover, .app .btn--card:hover { transform: translateY(-1px); }
+
 @media (prefers-reduced-motion: reduce) {
-  .sheet[open], .sheet::backdrop { animation: none; }
+  .app *, .app *::before, .app *::after, .sheet, .sheet *, .sheet::backdrop { animation: none !important; }
+  .vcard, .appbar__logo { transition: none; }
+  .vcard:hover, .appbar__mark:hover .appbar__logo, .button--quiet:hover, .app .btn--card:hover { transform: none; }
   .button, .appnav__link, .appnav__link::after, .stages__row, .seg2, .sheet .chip, .sheet .composer .btn, .app .btn, .link { transition: none; }
   .button:active, .stages__row:hover, .stages__row:active, .sheet .chip:active, .app .btn:active { transform: none; }
 }
