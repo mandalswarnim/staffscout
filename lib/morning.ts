@@ -1,6 +1,7 @@
 import { db, type Member } from "./db.ts";
 import { access } from "./billing.ts";
 import { LONDON } from "./geo.ts";
+import { stillMember, type OrgLister } from "./membership.ts";
 import { sendToChat } from "./linq.ts";
 import { redact } from "./privacy.ts";
 import { followUpDue } from "./followup.ts";
@@ -55,7 +56,7 @@ export async function morningFor(m: Member, org: Org, venues: Venue[], now = new
   return lines.join("\n\n");
 }
 
-export async function runMorning(now = new Date()): Promise<{ members: number; sent: number; skipped: number }> {
+export async function runMorning(now = new Date(), list?: OrgLister): Promise<{ members: number; sent: number; skipped: number }> {
   const members = await db().morningMembers();
   const venues = await db().venuesNear(LONDON, 25, 400);
   const orgs = new Map<string, Org | null>();
@@ -66,6 +67,11 @@ export async function runMorning(now = new Date()): Promise<{ members: number; s
     if (!orgs.has(m.orgId)) orgs.set(m.orgId, await db().getOrg(m.orgId));
     const org = orgs.get(m.orgId);
     if (!org || org.id === "demo" || !access(org, now.getTime()).ok) {
+      skipped++;
+      continue;
+    }
+    // Never send an agency's leads to someone who has left it.
+    if (!(await stillMember(m.userId, m.orgId, list))) {
       skipped++;
       continue;
     }

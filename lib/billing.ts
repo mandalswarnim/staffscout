@@ -26,6 +26,9 @@ export function access(org: Org, now = Date.now()): Access {
   return { ok: false, state: "blocked" };
 }
 
+/** Whether the agency has a subscription (paid, or carded and trialling in Stripe, or in its grace week). */
+export const paying = (org: Pick<Org, "subStatus">) => ["active", "trialing", "past_due", "unpaid"].includes(org.subStatus ?? "");
+
 export const appUrl = () => (process.env.APP_URL || "https://staffscout.vercel.app").replace(/\/$/, "");
 
 export function blockedMessage(org: Org): string {

@@ -23,7 +23,7 @@ export async function sendEmail(
     return { ok: false, error: test ? "add your agency's email address in Settings first." : "I have no email address for this venue." };
   }
   const address = process.env.OUTREACH_FROM || "onboarding@resend.dev";
-  const display = [p.senderName.trim(), p.name.trim()].filter(Boolean).join(" at ").replace(/["<>]/g, "");
+  const display = [p.senderName.trim(), p.name.trim()].filter(Boolean).join(" at ").replace(/["<>]|[\u0000-\u001f\u007f]/g, "");
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -32,7 +32,8 @@ export async function sendEmail(
         from: display ? `${display} <${address}>` : address,
         to: [recipient],
         ...(p.replyTo.trim() ? { reply_to: p.replyTo.trim() } : {}),
-        subject: test ? `[TEST] ${mail.subject}` : mail.subject,
+        // One line: a line break in a header could add headers of its own.
+        subject: (test ? `[TEST] ${mail.subject}` : mail.subject).replace(/[\u0000-\u001f\u007f]+/g, " "),
         text: mail.text,
         // Read back by the bounce webhook (lib/bounce.ts): which agency sent it, and whether it went
         // to a venue. Tag values may only hold letters, digits, _ and -.

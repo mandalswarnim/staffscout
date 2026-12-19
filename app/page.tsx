@@ -39,7 +39,7 @@ const FAQ = [
   },
   {
     q: "Will it email venues without me knowing?",
-    a: "No. It only sends what you tell it to, it’s capped at 100 emails a day, and it never writes to anyone who has asked it to stop. Test mode in Settings sends every email to your own inbox instead.",
+    a: "No. It only sends what you tell it to, it’s capped at 100 emails a day (20 during the free trial), and it never writes to anyone who has asked it to stop. Test mode in Settings sends every email to your own inbox instead.",
   },
   {
     q: "Do I need to install anything?",
@@ -156,7 +156,7 @@ export default async function Home() {
               <b className="fig">£{PLAN.price}</b> a month for your agency.
             </p>
             <p>
-              That covers up to {PLAN.seats} people and everything StaffScout does: live London venues, rankings, pitches, venue contact details, email outreach of up to 100 a day, the text agent and the dashboard. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
+              That covers up to {PLAN.seats} people and everything StaffScout does: live London venues, rankings, pitches, venue contact details, email outreach of up to 100 a day (20 during the free trial), the text agent and the dashboard. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
             </p>
             <Roi />
             <p className="hero__act">

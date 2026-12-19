@@ -45,6 +45,22 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string> {
   return session.url!;
 }
 
+// Statuses of a subscription the agency already has, so a second Checkout would charge it twice.
+const CURRENT = ["active", "trialing", "past_due", "unpaid"];
+export const currentSubscription = (subs: Pick<Stripe.Subscription, "status">[]) => subs.find((s) => CURRENT.includes(s.status));
+
+/**
+ * Whether the agency already has a subscription in Stripe (from another tab, or a webhook that
+ * hasn't arrived yet). If so it is copied onto the agency, and the caller sends them to the portal.
+ */
+export async function alreadySubscribed(org: Org): Promise<boolean> {
+  if (!org.stripeCustomerId) return false;
+  const subs = await stripe().subscriptions.list({ customer: org.stripeCustomerId, status: "all", limit: 20 });
+  const sub = currentSubscription(subs.data) as Stripe.Subscription | undefined;
+  if (sub) await syncSubscription(sub);
+  return !!sub;
+}
+
 // STRIPE_PORTAL_CONFIGURATION is the portal configuration (bpc_...) allowing card updates, invoice
 // history, billing details and cancel-at-period-end. Without it the account's default is used.
 export async function portalUrl(org: Org): Promise<string> {

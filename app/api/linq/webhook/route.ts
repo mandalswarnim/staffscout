@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { handle } from "@/lib/brain.ts";
 import { db } from "@/lib/db.ts";
 import { access, blockedMessage } from "@/lib/billing.ts";
+import { stillMember } from "@/lib/membership.ts";
 import { hashUser, redact } from "@/lib/privacy.ts";
 import { parseInbound, sendToChat, typing, verify } from "@/lib/linq.ts";
 
@@ -46,6 +47,8 @@ export async function POST(req: Request) {
     }
     const org = await store.getOrg(member!.orgId);
     if (!org) return;
+    // Someone removed from the agency gets no reply, like any unlinked sender.
+    if (!(await stillMember(member!.userId, member!.orgId))) return;
     // Keep the chat id current, so the morning message reaches the chat they use.
     await store.setChat(member!.userId, member!.orgId, chatId);
     await typing(chatId, true);
