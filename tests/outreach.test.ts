@@ -6,6 +6,8 @@ import { toLeads } from "../lib/score.ts";
 import { domainGuesses, extract } from "../lib/contacts.ts";
 import { db } from "../lib/db.ts";
 import { ctx } from "./helpers.ts";
+import { sendEmail } from "../lib/email.ts";
+import { PLAN } from "../app/_landing/plan.ts";
 
 process.env.CONTACT_LOOKUP = "off";
 const ad = (id: string, company: string, title = "Chef") => ({
@@ -42,7 +44,7 @@ test("email: test mode goes to the agency inbox, live mode to the venue, blocked
     return new Response("{}");
   });
 
-  const u = await ctx("user_mail", "org_mail", { replyTo: "owner@agency.co.uk" });
+  const u = await ctx("user_mail", "org_mail", { replyTo: "owner@agency.co.uk", outreachLive: false });
   await handle(u, "chefs");
   assert.match(await handle(u, "call 1"), /couldn't find a number/);
   assert.match(await handle(u, "edit 1 shorter"), /New draft/);
@@ -92,4 +94,29 @@ test("a kitchen porter request searches for porters and drops chef ads", async (
   assert.deepEqual(searched, ["kitchen porter hotel", "kitchen porter"]);
   assert.match(reply, /hiring kitchen porters/);
   assert.doesNotMatch(reply, /Elm Hotel|Sous Chef/);
+});
+
+test("a new agency: 7-day trial, emails go to venues, but never without its own inbox for replies", async (t) => {
+  process.env.RESEND_API_KEY = "re_test";
+  delete process.env.OUTREACH_TEST_MODE;
+  const sent: any[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)));
+    return new Response("{}");
+  });
+  const org = await db().ensureOrg("org_fresh", "Fresh Agency");
+  assert.equal(org.outreachLive, true);
+  const days = (Date.parse(org.trialEndsAt) - Date.now()) / 86_400_000;
+  assert.ok(days > 6.9 && days <= 7, `trial is ${days} days`);
+  assert.equal(PLAN.trialDays, 7);
+
+  const mail = { subject: "Hi", text: "Hello" };
+  const noInbox = await sendEmail("gm@venue.co.uk", mail, { ...org, replyTo: "" });
+  assert.equal(noInbox.ok, false);
+  assert.equal(sent.length, 0);
+
+  assert.deepEqual(await sendEmail("gm@venue.co.uk", mail, { ...org, replyTo: "owner@fresh.co.uk" }), { ok: true });
+  assert.deepEqual(sent[0].to, ["gm@venue.co.uk"]);
+  assert.equal(sent[0].reply_to, "owner@fresh.co.uk");
+  assert.equal(sent[0].subject, "Hi");
 });

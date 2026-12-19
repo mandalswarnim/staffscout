@@ -65,7 +65,7 @@ test("the sheet opens a draft, rewrites it with the agency's edits kept, and sen
     return new Response("{}");
   });
   const v = await venue("Sheet Grill", "sheetgrill");
-  const u = await ctx("user_sheet", "org_sheet", { name: "Bright Staff", replyTo: "owner@bright.co.uk" });
+  const u = await ctx("user_sheet", "org_sheet", { name: "Bright Staff", replyTo: "owner@bright.co.uk", outreachLive: false });
 
   const opened = await message(u, v.id);
   assert.equal(opened.ok, true);

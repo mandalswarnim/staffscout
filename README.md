@@ -2,7 +2,7 @@
 
 **Text it like a sharp BD manager.** StaffScout is an iMessage agent (built on [Linq](https://linqapp.com)) for small hospitality and security staffing agencies. It finds London venues hiring right now, ranks them by how badly they need staff, writes the outreach, and keeps the pipeline. It replaces Clay/Apollo, Instantly and a CRM for a 5-person agency.
 
-Agencies sign up on the web (Clerk), get a 14-day free trial with no card, connect each team member's iMessage, and subscribe through Stripe.
+Agencies sign up on the web (Clerk), get a 7-day free trial with no card, connect each team member's iMessage, and subscribe through Stripe.
 
 Built at Merry Shipmas London (Linq Main + Nebius Power-Up).
 
@@ -38,13 +38,13 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `wrong 1` (the contact is
 - **Search:** `lib/leads.ts` answers from the venue store (within 2km of a named area), and tops up from a live Adzuna search when it has fewer than 5 venues. The demo uses sample data only.
 - **Scoring:** open roles, how many departments are short, freshness, newly opened, upcoming events, known contact, sector fit; chains score low.
 - **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`lib/llm.ts`), with a template fallback. The agency's name, sender, offer and proof point come from its profile in Settings.
-- **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend as "Sender at Agency" with replies going to the agency's inbox. Until an agency switches on live outreach in Settings, every email goes to its own inbox. Every email names the sender and offers an opt-out; `block someone@venue.com` adds an address to the agency's do-not-email list.
+- **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend as "Sender at Agency" with replies going to the agency's inbox. Emails go to the venue; an agency needs its own inbox set in Settings first, for replies and opt-outs. Unticking "Send emails to venues" in Settings is test mode: every email goes to the agency's own inbox. Every email names the sender and offers an opt-out; `block someone@venue.com` adds an address to the agency's do-not-email list.
 - **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`. Only handles linked to a member get a reply.
 
 ## Accounts, teams and billing
 - **Agencies are Clerk Organizations.** Everyone in an agency shares one pipeline (each lead records who first worked it); each member keeps their own last search, so "pitch 1" means their own list. Admins edit the agency profile and billing; members can use everything else.
 - **Connecting iMessage:** in Settings a member gets a one-time code (`LINK ABCD-EFGH`, valid 15 minutes) and texts it to the StaffScout number. The handle is stored only as an HMAC hash. Leaving the agency disconnects it.
-- **Trial and plan:** every new agency gets 14 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_ID`; any trial days left carry over, so nothing is charged until the trial ends. Invoices, card and cancelling live in the Stripe customer portal.
+- **Trial and plan:** every new agency gets 7 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_ID`; any trial days left carry over, so nothing is charged until the trial ends. Invoices, card and cancelling live in the Stripe customer portal.
 - **Access rule** (`lib/billing.ts`): active or trialing subscription, or inside the free trial, works. A failed payment keeps working for 7 days after the period end. Otherwise the dashboard shows a banner and iMessage replies with a billing link; the pipeline is kept.
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
 - **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day.

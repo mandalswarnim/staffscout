@@ -2,8 +2,9 @@ import type { Profile } from "./types.ts";
 
 // Outreach email through Resend, sent from StaffScout's verified domain (OUTREACH_FROM) under the
 // agency's name, with replies going to the agency's own inbox.
-// Test mode sends every email to the agency's inbox instead of the venue. It is on unless the agency
-// has switched live outreach on in /settings, and OUTREACH_TEST_MODE=true forces it on for everyone.
+// Emails go to the venue. Test mode, which an agency can switch on in /settings, sends every email to
+// the agency's own inbox instead; OUTREACH_TEST_MODE=true forces it on for everyone.
+// A live email needs the agency's inbox for replies and opt-outs (PECR), so it isn't sent without one.
 export const testMode = (p: Pick<Profile, "outreachLive">) => process.env.OUTREACH_TEST_MODE === "true" || !p.outreachLive;
 
 export async function sendEmail(
@@ -16,6 +17,7 @@ export async function sendEmail(
   if (!key) return { ok: false, error: "email isn't set up yet (RESEND_API_KEY is missing)." };
   const test = testMode(p);
   const inbox = p.replyTo.trim() || process.env.OUTREACH_TEST_EMAIL;
+  if (!test && !p.replyTo.trim()) return { ok: false, error: "add your agency's email address in Settings first, so venues can reply." };
   const recipient = test ? inbox : to;
   if (!recipient) {
     return { ok: false, error: test ? "add your agency's email address in Settings first." : "I have no email address for this venue." };

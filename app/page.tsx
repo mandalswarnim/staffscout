@@ -23,7 +23,7 @@ const STEPS = [
   {
     you: "email 1",
     what: "Send it, or don’t.",
-    then: "It emails the venue from your agency. Until you switch outreach on in Settings, every email comes to your own inbox instead, so you can see exactly what would have gone out.",
+    then: "It emails the venue from your agency, with replies coming to your own inbox. Want to see what would go out first? Switch on test mode in Settings and every email comes to you instead.",
   },
   {
     you: "won 1",
@@ -39,7 +39,7 @@ const FAQ = [
   },
   {
     q: "Will it email venues without me knowing?",
-    a: "No. It only sends what you tell it to. Until you switch on live outreach, every email goes to your own inbox. When you do switch it on, it’s capped at 100 emails a day and never writes to anyone who has asked it to stop.",
+    a: "No. It only sends what you tell it to, it’s capped at 100 emails a day, and it never writes to anyone who has asked it to stop. Test mode in Settings sends every email to your own inbox instead.",
   },
   {
     q: "Do I need to install anything?",
