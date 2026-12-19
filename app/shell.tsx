@@ -1,4 +1,4 @@
-import "./app.css";
+// Its styles now come from app/(app)/legacy.css (scoped under .legacy), loaded by the app root layout.
 import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
 import { Instrument_Sans, Schibsted_Grotesk } from "next/font/google";
 import type { Access } from "@/lib/billing.ts";
@@ -43,7 +43,7 @@ function AccessLine({ access }: { access: Access }) {
 
 export default function Shell({ current, access, children }: { current?: Place; access?: Access; children: React.ReactNode }) {
   return (
-    <div className={`app ${display.variable} ${body.variable}`}>
+    <div className={`legacy app ${display.variable} ${body.variable}`}>
       <a href="#main" className="skip">Skip to content</a>
       <header className="appbar">
         <div className="wrap appbar__in">

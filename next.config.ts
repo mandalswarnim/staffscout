@@ -11,6 +11,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   serverExternalPackages: ["undici"],
   poweredByHeader: false,
+  // Two root layouts (app/(site) for the landing page, app/(app) for the signed-in app), so the
+  // 404 for unmatched URLs is app/global-not-found.tsx.
+  experimental: { globalNotFound: true },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
