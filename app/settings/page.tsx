@@ -10,7 +10,7 @@ export const metadata = { title: "Settings: StaffScout" };
 
 const NOTICES: Record<string, string> = {
   saved: "Saved.",
-  welcome: "Your 14-day free trial has started. Fill in your agency details, then connect your iMessage.",
+  welcome: "Your 7-day free trial has started. Fill in your agency details, then connect your iMessage.",
   success: "Thanks: your subscription is set up. It can take a few seconds to show here.",
   cancelled: "Checkout was cancelled. Nothing was charged.",
   email: "That email address doesn’t look right.",
@@ -77,11 +77,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <div className="field">
                   <label htmlFor="replyTo">Agency email</label>
                   <input type="email" id="replyTo" name="replyTo" defaultValue={org.replyTo} maxLength={200} />
-                  <small>Venue replies come here. While live outreach is off, every email is sent here instead of to the venue.</small>
+                  <small>Venue replies come here. Needed before any email goes to a venue.</small>
                 </div>
                 <label className="check">
                   <input type="checkbox" name="outreachLive" defaultChecked={org.outreachLive} />
-                  <span>Live outreach: send emails to venues. Every email says who it’s from and offers an opt-out. When someone replies “unsubscribe”, text “block their@email.com”.</span>
+                  <span>Send emails to venues. Every email says who it’s from and offers an opt-out. When someone replies “unsubscribe”, text “block their@email.com”. Untick for test mode: every email comes to your own inbox instead.</span>
                 </label>
                 <div className="actions"><button type="submit" className="btn btn--ink">Save</button></div>
               </fieldset>

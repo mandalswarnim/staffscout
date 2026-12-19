@@ -29,8 +29,8 @@ export async function POST(req: Request) {
     pitch: field(f, "pitch", 300),
     proof: field(f, "proof", 200),
     replyTo,
-    // Live outreach needs an inbox for replies and opt-outs.
-    outreachLive: f.get("outreachLive") === "on" && !!replyTo,
+    // Unticked is test mode. A live email still needs replyTo (checked in sendEmail).
+    outreachLive: f.get("outreachLive") === "on",
   });
   return Response.redirect(new URL("/settings?saved=1", req.url), 303);
 }

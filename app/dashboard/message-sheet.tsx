@@ -191,7 +191,7 @@ export default function MessageSheet({ target, profile, onClose }: { target: Tar
             ))}
           </div>
           {note && <p className="hint" role="alert">{note}</p>}
-          {msg.test && <p className="hint">Test mode is on, so this goes to your own inbox, not to {msg.company}. You can switch on live sending in Settings.</p>}
+          {msg.test && <p className="hint">Test mode is on, so this goes to your own inbox, not to {msg.company}. Tick “Send emails to venues” in Settings to change that.</p>}
         </div>
       )}
 

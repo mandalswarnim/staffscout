@@ -254,7 +254,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       await save();
       if (!res.ok) return `Not sent: ${res.error}`;
       return !live
-        ? `Test mode: sent the ${lead.company} email to your own inbox, not to the venue. Marked as contacted. Switch on live outreach in Settings when you're ready.`
+        ? `Test mode: sent the ${lead.company} email to your own inbox, not to the venue. Marked as contacted. Tick "Send emails to venues" in Settings when you're ready.`
         : `Sent to ${contact.email}. ${lead.company} marked as contacted.${lead.limitedCompany ? "" : SOLE_TRADER_NOTE}`;
     }
 

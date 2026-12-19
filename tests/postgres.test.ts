@@ -18,7 +18,7 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
   try {
     const o = await db.ensureOrg(org, "PG Agency");
     assert.equal(o.name, "PG Agency");
-    assert.ok(Date.parse(o.trialEndsAt) > Date.now() + 13 * 86_400_000);
+    assert.ok(Date.parse(o.trialEndsAt) > Date.now() + 6 * 86_400_000);
     assert.equal((await db.ensureOrg(org, "Renamed")).name, "PG Agency", "a set name is not overwritten");
     assert.equal((await db.getOrg("demo"))?.trialEndsAt.slice(0, 4), "9999");
 
