@@ -1,6 +1,24 @@
-# Lead quality: before and after (16 December 2026)
+# Lead quality on 19 December 2026
 
-What StaffScout's nightly research gets for 46 real London venues (hotels, restaurants, bars, clubs and event venues) and 4 national staffing agencies. "Before" is the code on `main`; "after" is this branch. Both ran on the same list (`scripts/report-venues.json`) with each venue's website given, on the same day, from the same network.
+**31 of 46 venues (67%)** had a usable email, UK phone and premises address. Research identified three of four known rivals and flagged no genuine venues. Only three venues yielded a named manager or hiring contact with their own email.
+
+| 46 London venues | 19 Dec 2026 |
+|---|---|
+| Website found | 45 (98%) |
+| Named GM / hiring person | 14 (30%) |
+| …with their own email | 3 (7%) |
+| Any usable email | 40 (87%) |
+| UK phone | 34 (74%) |
+| Venue's own address | 37 (80%) |
+| Ready to work (email + phone + address) | 31 (67%) |
+| Rival agencies caught (of 4) | 3 |
+| Real venues wrongly flagged as rivals | 0 |
+
+This run used `scripts/report-venues.json` at `e22f598` with supplied websites and no credentials. It measures public website research on a fixed sample. It does not measure discovery across London or the production store. Sites, redirects and network availability change between runs, so the difference from 16 December cannot be attributed to code alone.
+
+## Historical comparison from 16 December 2026
+
+What StaffScout's nightly research gets for 46 real London venues (hotels, restaurants, bars, clubs and event venues) and 4 national staffing agencies. "Before" is the baseline at the time; "after" was the research revision tested that day. Both ran on the same list (`scripts/report-venues.json`) with each venue's website given, on the same day, from the same network.
 
 | 46 London venues | Before | After |
 |---|---|---|
@@ -16,7 +34,7 @@ What StaffScout's nightly research gets for 46 real London venues (hotels, resta
 
 **Ready to work** means an email, a UK phone number and the venue's own address: the bar the dashboard and the morning message now use.
 
-## What changed the numbers
+### What changed the numbers
 
 - **Named GM / hiring person (2 → 12):** names are read in any common layout. Firmdale's contacts pages list the GM as "General Manager <name> E: <their address>", with no punctuation, which the old pattern never matched.
 - **With their own email (0 → 3):** all three Firmdale hotels now give the General Manager's own address as the email to use.
@@ -24,7 +42,7 @@ What StaffScout's nightly research gets for 46 real London venues (hotels, resta
 - **Venue's own address (0 → 30):** read from the venue's own pages (schema.org data, or the London postcode its contact page repeats). Before, only Google Maps filled it in, and no Google key is set.
 - **Rivals (0 → 3 of 4):** Berkeley Scott, Blue Arrow and Pertemps are recognised from their own websites. The Companies House SIC check (78xxx and 80xxx codes) catches them in production too; it isn't in these numbers because no Companies House key was set for this run. No real venue was flagged.
 
-## Why some venues still give nothing
+### Why some venues still give nothing
 
 - **Blocked by this test's network, not by StaffScout (7 venues):** Claridge's, The Connaught and The Berkeley redirect to maybourne.com; Barrafina, The Wolseley, Brat, Olympia and Adecco redirect to other domains the sandbox didn't allow. In production these are followed normally.
 - **The site blocks automated visitors (4 venues):** Gymkhana (Vercel checkpoint), Ronnie Scott's (Cloudflare), The Brewery and QEII Centre (403). StaffScout doesn't get round blocks, so these need Google Maps, OpenStreetMap or a human.
@@ -36,7 +54,7 @@ What StaffScout's nightly research gets for 46 real London venues (hotels, resta
 npm run report -- --store 50
 ```
 
-That uses the 50 best venues in your store: as stored now (before) against fresh research (after). It needs `DATABASE_URL`, writes nothing, and reads each venue's own website.
+That uses the 50 best venues in your store: as stored now (before) against fresh research (after). It needs `DATABASE_URL`, does not update venue records, and reads each venue's own website.
 
 ```bash
 npm run report -- --file scripts/report-venues.json --out after.json
@@ -44,7 +62,7 @@ npm run report -- --file scripts/report-venues.json --out after.json
 
 That runs any list of `{ "name", "website", "rival" }`. Add `--lib <path to another checkout>/lib` to run another version for "before", then `--compare before.json after.json`.
 
-## Per venue (after)
+## Per venue on 16 December (after)
 
 People's names and personal work addresses are left out of this file; StaffScout stores them on the venue as usual.
 
