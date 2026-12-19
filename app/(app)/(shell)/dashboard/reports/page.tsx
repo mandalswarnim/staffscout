@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import Legacy from "@/components/app/legacy.tsx";
+import PageHeader from "@/components/app/page-header.tsx";
 import Reports from "./view.tsx";
 import { session } from "@/lib/session.ts";
 
@@ -10,11 +10,9 @@ export default async function ReportsPage() {
   const me = await session();
   if (!me) redirect("/onboarding");
   return (
-    <Legacy>
-      <div className="wrap">
-        <div className="pagehead"><div><h1>Reports</h1><p>The numbers behind your venues and your week.</p></div></div>
-        <Reports />
-      </div>
-    </Legacy>
+    <div className="space-y-5">
+      <PageHeader title="Reports" description="New venues and your team’s progress." />
+      <Reports />
+    </div>
   );
 }
