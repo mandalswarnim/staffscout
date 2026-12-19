@@ -54,7 +54,7 @@ export default function Privacy() {
       <p><strong>To be removed:</strong> if you run a venue, or your name appears in StaffScout, contact us ({contact()}) with the venue or your name. We will delete it from the directory and make sure it is not collected again, and ask any agency that holds a copy to delete it. To stop emails from one agency, reply &ldquo;unsubscribe&rdquo; to its email.</p>
 
       <h2>The public demo</h2>
-      <p>The demo on our home page uses sample venues only. What you type is stored with numbers and emails masked and shown to other visitors in the demo conversation, so please don&rsquo;t enter personal information. We use your IP address briefly to limit abuse and do not store it.</p>
+      <p>The demo on our home page uses sample venues only. The conversation stays in your tab. We keep sample search results and drafts for your visit, which expires after an hour of inactivity. We use a coded version of your IP address to limit abuse. Nightly housekeeping removes expired visits and clears rate-limit identifiers older than a minute. Please don&rsquo;t enter personal information.</p>
 
       <h2>Cookies</h2>
       <p>We use only the cookies needed to keep you signed in (set by Clerk) and to take payment (set by Stripe on its checkout pages). We do not use advertising or analytics cookies.</p>

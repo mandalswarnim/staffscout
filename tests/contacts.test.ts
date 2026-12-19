@@ -1,3 +1,4 @@
+import { venueTransport } from "../lib/venue-fetch.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decodeCfEmail, domainGuesses, extract, inLondon, peopleIn, rankEmail, research, safeUrl, ukPhone, venueEmail } from "../lib/contacts.ts";
@@ -134,6 +135,7 @@ test("a namesake outside London is not the venue", async (t) => {
     if (u.startsWith("https://www.lumenrooms.com")) return site(`Lumen Rooms, 12 Greek St, London W1D 4DH. <a href="/careers">Jobs</a> ${u.endsWith("/careers") ? "jobs@lumenrooms.com" : "info@lumenrooms.com"}`);
     return new Response("", { status: 404 });
   });
+  t.mock.method(venueTransport, "get", (url: string) => fetch(url));
   const r = await research("Lumen Rooms", { timeoutMs: 3000 });
   assert.equal(r.contact.website, "https://www.lumenrooms.com");
   assert.equal(r.contact.email, "jobs@lumenrooms.com", "the London site, and its careers inbox over info@");

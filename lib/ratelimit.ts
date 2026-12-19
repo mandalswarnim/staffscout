@@ -1,5 +1,5 @@
 // Small fixed-window limiter for the public demo. Per instance, so it is a speed bump rather than
-// a wall; the daily demo cap in the database is the hard stop.
+// a wall; Postgres enforces both per-client and daily caps.
 const hits = new Map<string, { n: number; reset: number }>();
 
 export function allow(key: string, max: number, windowMs: number, now = Date.now()): boolean {
@@ -14,4 +14,4 @@ export function allow(key: string, max: number, windowMs: number, now = Date.now
 }
 
 export const clientIp = (req: Request) =>
-  req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";
+  req.headers.get("x-vercel-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";

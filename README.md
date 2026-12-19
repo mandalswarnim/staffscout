@@ -47,7 +47,7 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `wrong 1` (the contact is
 - **Trial and plan:** every new agency gets 7 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_ID`; any trial days left carry over, so nothing is charged until the trial ends. Invoices, card and cancelling live in the Stripe customer portal.
 - **Access rule** (`lib/billing.ts`): active or trialing subscription, or inside the free trial, works. A failed payment keeps working for 7 days after the period end. Otherwise the dashboard shows a banner and iMessage replies with a billing link; the pipeline is kept.
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
-- **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day.
+- **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day in PostgreSQL. Each tab has its own temporary sample pipeline. Run the schema migration before updating the app.
 
 ## Morning message and follow-ups
 Every morning (`/api/cron/morning`, 07:00 UTC) each linked member gets one iMessage: up to 5 venues that are new since yesterday (first seen, or a fresh job ad) and not already in the pipeline, plus follow-ups due on leads they contacted: one nudge at 3 days and one at 7, stopping once the lead moves on. The list becomes their "pitch 1" list. Members text "morning off" / "morning on". It goes only to agencies with access, at most once a day (a failed send is retried by the next run). The member's Linq chat id (an opaque id, not a phone number) is saved when they link or text.
@@ -62,7 +62,7 @@ Phone first. **Leads** (best venues today from the store, or your last search) a
 | `POST /api/stripe/webhook` | Stripe (signed) | Subscription status |
 | `POST /api/clerk/webhook` | Clerk (signed) | Agencies and members |
 | `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, dashboard buttons (`/api/app/act`), profile, iMessage link, checkout, portal |
-| `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo |
+| `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo. Send a random UUID as `session` for follow-ups. The old turns route returns an empty list. |
 | `GET /api/cron/morning` | Vercel Cron (`CRON_SECRET`) | The morning iMessage and follow-ups |
 | `GET /api/cron/nightly` | Vercel Cron (`CRON_SECRET`) | Nightly: every source, contact research, prune |
 | `GET /api/cron/collect?source=…` | `CRON_SECRET` | One nightly step by hand: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `enrich`, `prune` |

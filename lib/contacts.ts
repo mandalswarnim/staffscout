@@ -1,3 +1,5 @@
+import { safeUrl, venueFetch } from "./venue-fetch.ts";
+export { safeUrl };
 import type { Contact, Person } from "./types.ts";
 import { cleanPostcode } from "./geo.ts";
 import { ROLES, roleOrder } from "./people.ts";
@@ -401,16 +403,6 @@ export function peopleIn(html: string, ld = jsonLd(html)): Person[] {
     .map(([name, role]) => ({ name, role, source: "venue website" }));
 }
 
-// Only plain public websites: no IP addresses, local names or odd ports.
-export function safeUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return /^https?:$/.test(u.protocol) && !u.port && /\.[a-z]{2,}$/i.test(u.hostname) && !/^[\d.]+$|localhost|\.local$|\.internal$/i.test(u.hostname);
-  } catch {
-    return false;
-  }
-}
-
 // Some venue sites turn away anything that doesn't look like a browser.
 const HEADERS = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 StaffScout",
@@ -541,8 +533,8 @@ async function robotsFor(origin: string, deadline: number) {
   if (hit && Date.now() - hit.at < 864e5) return hit;
   let found = { rules: [] as Rule[], sitemaps: [] as string[] };
   try {
-    const res = await fetch(`${origin}/robots.txt`, { signal: AbortSignal.timeout(Math.max(300, Math.min(3000, deadline - Date.now()))), headers: HEADERS, redirect: "follow" });
-    if (res.ok && /text\/plain/.test(res.headers.get("content-type") ?? "text/plain")) found = parseRobots((await res.text()).slice(0, 200_000));
+    const res = await venueFetch(`${origin}/robots.txt`, HEADERS, AbortSignal.timeout(Math.max(300, Math.min(3000, deadline - Date.now()))), 200_000);
+    if (res.ok && /text\/plain/.test(res.headers.get("content-type") ?? "text/plain")) found = parseRobots(res.text);
   } catch {
     // Unreadable: allowed, and asked again tomorrow.
   }
@@ -567,8 +559,8 @@ async function sitemapLinks(home: Page, deadline: number): Promise<string[]> {
   const read = async (url: string) => {
     if (!safeUrl(url) || deadline - Date.now() < 1500) return "";
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(Math.min(4000, deadline - Date.now())), headers: HEADERS, redirect: "follow" });
-      return res.ok ? (await res.text()).slice(0, 2_000_000) : "";
+      const res = await venueFetch(url, HEADERS, AbortSignal.timeout(Math.min(4000, deadline - Date.now())), 2_000_000);
+      return res.ok ? res.text : "";
     } catch {
       return "";
     }
@@ -617,9 +609,9 @@ async function page(url: string, deadline: number, perPageMs = 5000): Promise<Pa
   if (!safeUrl(url) || ms < 300) return null;
   if (!(await allowedByRobots(url, deadline))) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(ms), headers: HEADERS, redirect: "follow" });
+    const res = await venueFetch(url, HEADERS, AbortSignal.timeout(ms), 500_000);
     if (!res.ok || !/text\/html|xhtml/.test(res.headers.get("content-type") ?? "") || !safeUrl(res.url || url)) return null;
-    return { html: (await res.text()).slice(0, 500_000), url: res.url || url };
+    return { html: res.text, url: res.url || url };
   } catch {
     return null;
   }

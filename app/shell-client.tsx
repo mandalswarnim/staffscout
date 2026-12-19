@@ -37,11 +37,9 @@ export function AskButton() {
       >
         <div className="ask">
           <Mirror
-            turnsUrl="/api/app/turns"
             brainUrl="/api/app/brain"
             tries={tries(top)}
             initial=""
-            session
             placeholder="For example: hotels hiring chefs"
             onSent={() => window.dispatchEvent(new Event("staffscout:changed"))}
           />

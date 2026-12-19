@@ -73,6 +73,7 @@ export async function collect(source: SourceName, now = new Date()): Promise<Sum
 
 /** Drops stale signals and venues with none left, and rescores the rest. */
 export async function pruneAll(now = new Date()): Promise<Summary> {
+  await db().pruneDemo();
   const start = Date.now();
   let after = "";
   let updated = 0;

@@ -117,3 +117,27 @@ alter table orgs alter column outreach_live set default true;
 insert into orgs (id, name, sender_name, pitch, trial_ends_at)
 values ('demo', 'Demo Staffing', 'Sam', 'London hospitality and security staffing', 'infinity')
 on conflict (id) do nothing;
+
+-- Only hashed demo identifiers, never raw addresses or chat transcripts.
+alter table usage add column if not exists demo_client text;
+create table if not exists demo_sessions (
+  id text primary key,
+  state jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- Lock first, then take a fresh READ COMMITTED snapshot for the count.
+-- Existing usage rows still count after rollout or a plan change.
+create or replace function reserve_usage(agency text, activity text, period_start timestamptz,
+  ceiling_count int, client_key text default null) returns boolean language plpgsql volatile as $$
+begin
+  perform 1 from orgs where id = agency for no key update;
+  if not found or ceiling_count <= 0 then return false; end if;
+  if (select count(*) from usage where org_id = agency and kind = activity and at >= period_start)
+      >= ceiling_count then return false; end if;
+  if client_key is not null and (select count(*) from usage where org_id = agency and kind = activity
+      and demo_client = client_key and at >= now() - interval '1 minute') >= 10 then return false; end if;
+  insert into usage (org_id, kind, demo_client) values (agency, activity, client_key);
+  return true;
+end;
+$$;

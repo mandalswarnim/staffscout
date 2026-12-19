@@ -1,3 +1,4 @@
+import { venueTransport } from "../lib/venue-fetch.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
@@ -55,6 +56,7 @@ test("a domain's mail servers decide whether it can receive email; unsure is nev
 
 test("research drops an address whose domain takes no mail, and never uses a bounced one", async (t) => {
   withLookups(t);
+  t.mock.method(venueTransport, "get", (url: string) => fetch(url));
   const table: Dns = {
     "www.lumenhalls.com A": { Status: 0, Answer: [{ type: 1 }] },
     "lumenhalls.com MX": { Status: 0, Answer: [{ type: 15, data: "0 ." }] },
@@ -99,6 +101,7 @@ test("OpenStreetMap: the venue near its address, with its own website, UK phone 
 
 test("nightly research asks OpenStreetMap before Google Maps when guessing finds no site", async (t) => {
   withLookups(t);
+  t.mock.method(venueTransport, "get", (url: string) => fetch(url));
   process.env.GOOGLE_PLACES_API_KEY = "test";
   t.after(() => delete process.env.GOOGLE_PLACES_API_KEY);
   const asked: string[] = [];

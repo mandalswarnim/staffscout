@@ -10,7 +10,13 @@ export type Member = { userId: string; orgId: string };
 export type Search = { leads: Lead[]; selected?: string };
 export type Billing = { customerId?: string; subscriptionId?: string; status?: string; periodStart?: string | null; periodEnd?: string | null };
 
+export type DemoState = { search: Search; pipeline: Lead[] };
+
 export interface Db {
+  demoState(id: string): Promise<DemoState | null>;
+  saveDemoState(id: string, state: DemoState): Promise<void>;
+  pruneDemo(): Promise<void>;
+  reserveUsage(orgId: string, kind: string, since: Date, limit: number, client?: string): Promise<boolean>;
   ensureOrg(id: string, name?: string): Promise<Org>;
   getOrg(id: string): Promise<Org | null>;
   orgByCustomer(customerId: string): Promise<Org | null>;
@@ -109,7 +115,8 @@ export function memoryDb(): Db {
   const leads = new Map<string, Map<string, Lead>>();
   const searches = new Map<string, Search>();
   const turns = new Map<string, Turn[]>();
-  const usage: { orgId: string; kind: string; at: number }[] = [];
+  const sessions = new Map<string, { state: DemoState; at: number }>();
+  const usage: { client?: string; orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
   const seen = new Set<string>();
   const venues = new Map<string, Venue>();
@@ -242,6 +249,26 @@ export function memoryDb(): Db {
     },
     async recentTurns(orgId, n) {
       return clone((turns.get(orgId) ?? []).slice(-n));
+    },
+    async demoState(id) {
+      const row = sessions.get(id);
+      return row && row.at > Date.now() - 3600000 ? clone(row.state) : null;
+    },
+    async saveDemoState(id, state) {
+      sessions.set(id, { state: clone(state), at: Date.now() });
+    },
+    async pruneDemo() {
+      for (const [id, row] of sessions) if (row.at <= Date.now() - 3600000) sessions.delete(id);
+      for (const row of usage) if (row.client && row.at < Date.now() - 60000) delete row.client;
+    },
+    async reserveUsage(orgId, kind, since, limit, client) {
+      // No await between checking and recording.
+      const now = Date.now();
+      const rows = usage.filter(u => u.orgId === orgId && u.kind === kind);
+      if (rows.filter(u => u.at >= since.getTime()).length >= limit) return false;
+      if (client && rows.filter(u => u.client === client && u.at >= now - 60000).length >= 10) return false;
+      usage.push({ orgId, kind, at: now, client });
+      return true;
     },
     async addUsage(orgId, kind) {
       usage.push({ orgId, kind, at: Date.now() });
@@ -448,6 +475,23 @@ export function postgresDb(url: string): Db {
     async recentTurns(orgId, n) {
       const rows = await sql`select user_id, role, text, at from turns where org_id = ${orgId} order by id desc limit ${n}`;
       return rows.reverse().map((r) => ({ at: iso(r.at)!, user: r.user_id, role: r.role, text: r.text }));
+    },
+    async demoState(id) {
+      const row = await one(sql`select state from demo_sessions where id = ${id} and updated_at > now() - interval '1 hour'`);
+      return row?.state ?? null;
+    },
+    async saveDemoState(id, state) {
+      await sql`insert into demo_sessions (id, state) values (${id}, ${JSON.stringify(state)})
+        on conflict (id) do update set state = excluded.state, updated_at = now()`;
+    },
+    async pruneDemo() {
+      await sql`delete from demo_sessions where updated_at <= now() - interval '1 hour'`;
+      await sql`update usage set demo_client = null where org_id = 'demo' and kind = 'demo'
+        and demo_client is not null and at < now() - interval '1 minute'`;
+    },
+    async reserveUsage(orgId, kind, since, limit, client) {
+      const row = await one(sql`select reserve_usage(${orgId}, ${kind}, ${since.toISOString()}, ${limit}, ${client ?? null}) as ok`);
+      return row.ok;
     },
     async addUsage(orgId, kind) {
       await sql`insert into usage (org_id, kind) values (${orgId}, ${kind})`;

@@ -1,3 +1,4 @@
+import { schemaStatements } from "./schema-statements.mjs";
 // Applies db/schema.sql to DATABASE_URL. Every statement is idempotent, so it runs on each deploy
 // (see the vercel-build script). A production build without a database fails here, on purpose,
 // rather than deploying an app that cannot start.
@@ -14,10 +15,6 @@ if (!url) {
   process.exit(0);
 }
 const sql = neon(url);
-const statements = readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8")
-  .replace(/--.*$/gm, "")
-  .split(/;\s*$/m)
-  .map((s) => s.trim())
-  .filter(Boolean);
+const statements = schemaStatements(readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"));
 for (const s of statements) await sql.query(s);
 console.log(`Database schema up to date (${statements.length} statements).`);

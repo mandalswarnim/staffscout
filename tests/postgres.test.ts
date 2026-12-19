@@ -63,6 +63,11 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     await db.addTurn(org, { at: new Date().toISOString(), user: "user_1", role: "agent", text: "hello" });
     assert.deepEqual((await db.recentTurns(org, 5)).map((t) => t.text), ["hi", "hello"]);
 
+    const attempts = await Promise.all(Array.from({ length: 8 }, () =>
+      db.reserveUsage(org, "email", new Date(0), 3)));
+    assert.equal(attempts.filter(Boolean).length, 3);
+    assert.equal(await db.usageSince(org, "email", new Date(0)), 3);
+
     await db.addUsage(org, "draft");
     await db.addUsage(org, "draft");
     assert.equal(await db.usageSince(org, "draft", new Date(Date.now() - 60_000)), 2);

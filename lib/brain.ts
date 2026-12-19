@@ -64,11 +64,11 @@ const defined = <T extends object>(o: T): Partial<T> =>
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 
 // One inbound text in, one reply out. Must finish well under 15s.
-export async function handle(ctx: Ctx, text: string): Promise<string> {
+export async function handle(ctx: Ctx, text: string, store = db()): Promise<string> {
   const t = text.trim().toLowerCase();
   const { org, userId } = ctx;
   const orgId = org.id;
-  const s = await db().getSearch(orgId, userId);
+  const s = await store.getSearch(orgId, userId);
   // Contact details a source already gave (phone, website) come first; the website lookup fills the rest.
   // Venues researched overnight answer straight away.
   const lookup = async (lead: Lead): Promise<Contact> =>
@@ -80,14 +80,14 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
   const block = t.match(/^(block|unsubscribe|optout|opt out)\s+(\S+)/);
   if (block && EMAIL.test(block[2])) {
     if (ctx.demo) return "Blocking works in your own account, not the demo.";
-    await db().suppress(orgId, block[2]);
+    await store.suppress(orgId, block[2]);
     return `Done. I won't email ${block[2]} again from your agency.`;
   }
 
   const morning = t.match(/^morning\s+(on|off)$/);
   if (morning) {
     if (ctx.demo) return "Morning messages work in your own account, not the demo.";
-    await db().setMorning(userId, orgId, morning[1] === "on");
+    await store.setMorning(userId, orgId, morning[1] === "on");
     return morning[1] === "on"
       ? "Morning messages on. Each morning I'll text you the best new venues and any follow-ups due."
       : `Morning messages off. Text "morning on" to start them again.`;
@@ -96,15 +96,15 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
   // "Who should I call today?": today's best venues that nobody in the agency has contacted yet.
   if (/^(who|which (venue|venues|ones?))\b.*\b(call|contact|ring|phone|email|message|today)\b/.test(t)) {
     if (ctx.demo) return `In your own account I'll list today's best venues to call. Here, try "hotels hiring chefs".`;
-    const worked = new Set((await db().pipeline(orgId)).filter((l) => !["new", "drafted"].includes(l.status)).map((l) => l.id));
-    const best = (await db().venuesNear(LONDON, 25, 2000))
+    const worked = new Set((await store.pipeline(orgId)).filter((l) => !["new", "drafted"].includes(l.status)).map((l) => l.id));
+    const best = (await store.venuesNear(LONDON, 25, 2000))
       .filter((v) => reachable(v) && !worked.has(v.id))
       .map((v) => venueToLead(v))
       .sort((a, b) => b.score - a.score)
       .slice(0, 3);
     if (!best.length) return `Nobody new to call today. Try a search, e.g. "restaurants hiring chefs".`;
     s.leads = best;
-    await db().saveSearch(orgId, userId, s);
+    await store.saveSearch(orgId, userId, s);
     return (
       `Today's best to call:\n\n` +
       best.map((l, i) => `${fmtLead(l, i)}${l.known?.phone ? `\n   ${l.known.phone}` : ""}`).join("\n\n") +
@@ -113,7 +113,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
   }
 
   if (/^(pipeline|deals|status|crm)\b/.test(t)) {
-    const all = await db().pipeline(orgId);
+    const all = await store.pipeline(orgId);
     if (!all.length) return `Pipeline is empty. Find leads first, e.g. "hotels hiring housekeeping".`;
     return (
       `Pipeline (${all.length}):\n` +
@@ -130,28 +130,28 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     const found = s.leads[parseInt(wrong[1], 10) - 1];
     if (!found) return `No venue #${wrong[1]} in your last list. Search first, then say "wrong 1".`;
     if (ctx.demo) return "Thanks! In your own account that sends the venue back for research.";
-    const venue = found.venueId ? await db().getVenue(found.venueId) : null;
+    const venue = found.venueId ? await store.getVenue(found.venueId) : null;
     if (venue?.contact) {
       const { checkedAt: _c, v: _v, ...rest } = venue.contact;
       venue.contact = rest;
-      await db().saveVenues([venue]);
+      await store.saveVenues([venue]);
     }
-    const lead = await db().getLead(orgId, found.id);
+    const lead = await store.getLead(orgId, found.id);
     if (lead) {
       lead.contact = undefined;
       lead.known = undefined;
-      await db().saveLead(orgId, lead);
+      await store.saveLead(orgId, lead);
     }
     return `Thanks, I'll research ${found.company} again tonight and look for the right person. Text "pitch ${wrong[1]}" tomorrow for the update.`;
   }
 
   const statusCmd = t.match(/^(replied|meeting|won|lost|contacted)\s*#?(\d{1,2})$/);
   if (statusCmd) {
-    const all = await db().pipeline(orgId);
+    const all = await store.pipeline(orgId);
     const l = all[parseInt(statusCmd[2], 10) - 1];
     if (!l) return `No deal #${statusCmd[2]}. Text "pipeline" to see the list.`;
     markStatus(l, statusCmd[1] as Lead["status"]);
-    await db().saveLead(orgId, l);
+    await store.saveLead(orgId, l);
     return `${l.company} marked as ${l.status}.${l.status === "won" ? " Nice one." : ""}`;
   }
 
@@ -166,21 +166,21 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       i = s.leads.findIndex((l) => same(l.company));
       if (i < 0) {
         const hit =
-          (await db().pipeline(orgId)).find((l) => same(l.company)) ??
-          (ctx.demo ? undefined : (await db().venuesNear(LONDON, 25, 2000)).filter((v) => same(v.name)).map((v) => venueToLead(v)).sort((a, b) => b.score - a.score)[0]);
+          (await store.pipeline(orgId)).find((l) => same(l.company)) ??
+          (ctx.demo ? undefined : (await store.venuesNear(LONDON, 25, 2000)).filter((v) => same(v.name)).map((v) => venueToLead(v)).sort((a, b) => b.score - a.score)[0]);
         if (!hit) return `I couldn't find ${named}. Try a search first, e.g. "restaurants hiring chefs", then "pitch 1".`;
         s.leads = [...s.leads, hit].slice(-30);
         i = s.leads.length - 1;
-        await db().saveSearch(orgId, userId, s);
+        await store.saveSearch(orgId, userId, s);
       }
     }
     const found = s.leads[i];
     if (!found) return `Search first, then say "pitch 1". e.g. "restaurants hiring chefs".`;
     // Keep what the team already knows about this venue: stage, draft, contact and owner.
-    const lead = (await db().getLead(orgId, found.id)) ?? { ...found, owner: userId };
+    const lead = (await store.getLead(orgId, found.id)) ?? { ...found, owner: userId };
     const n = i + 1;
     s.selected = lead.id;
-    const save = () => Promise.all([db().saveLead(orgId, lead), db().saveSearch(orgId, userId, s)]);
+    const save = () => Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
     const draft = async (instruction?: string) => {
       if (!ctx.demo && !(await use(orgId, "draft"))) return null;
       return draftPitch(lead, org, instruction);
@@ -213,7 +213,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       lead.draft = d;
       lead.contact = contact;
       const live = !testMode(org);
-      if (live && contact.email && (await db().isSuppressed(orgId, contact.email))) {
+      if (live && contact.email && (await store.isSuppressed(orgId, contact.email))) {
         await save();
         return `Not sent: ${contact.email} asked not to be emailed again.`;
       }
@@ -229,7 +229,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
       // Live only: Hunter checks the address first (free plan, cached 90 days, shared via the venue).
       // A clear "invalid" stops it; catch-all, unknown or no answer still sends.
       if (live && contact.email) {
-        const venue = lead.venueId ? await db().getVenue(lead.venueId) : null;
+        const venue = lead.venueId ? await store.getVenue(lead.venueId) : null;
         const check = await verifyBeforeSend(contact.email, [contact.verified, lead.known?.verified, venue?.contact?.verified]);
         if (check === "invalid") {
           const dead = contact.email;
@@ -244,7 +244,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
           contact.verified = check;
           if (venue?.contact?.email?.toLowerCase() === check.email && venue.contact.verified?.at !== check.at) {
             venue.contact.verified = check;
-            await db().saveVenues([venue]);
+            await store.saveVenues([venue]);
           }
         }
       }
@@ -279,11 +279,11 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     return `Draft for ${lead.company}:\n\n"${lead.draft}"\n\n${who}${ask}\n\nReply "email ${n}", "call ${n}" or "edit ${n} shorter".`;
   }
 
-  const selected = /^(sent|done|ok sent)\b/.test(t) && s.selected ? await db().getLead(orgId, s.selected) : null;
+  const selected = /^(sent|done|ok sent)\b/.test(t) && s.selected ? await store.getLead(orgId, s.selected) : null;
   if (selected) {
     const l = selected;
     markStatus(l, "contacted");
-    await db().saveLead(orgId, l);
+    await store.saveLead(orgId, l);
     return `Logged ${l.company} as contacted. I'll keep it in your pipeline. Text "pipeline" anytime.`;
   }
 
@@ -298,7 +298,7 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
     if (!ctx.demo && !(await use(orgId, "search"))) return overLimitMessage("search");
     const { leads, live } = await findLeads(role, area, hotels, { demo: ctx.demo });
     s.leads = leads.slice(0, 10);
-    await db().saveSearch(orgId, userId, s);
+    await store.saveSearch(orgId, userId, s);
     if (!leads.length) return `No fresh ads for ${ROLE_LABEL[role]} near ${area.split(",")[0]} right now. Try another role or "in Westminster".`;
     return (
       `${leads.length} venue${leads.length > 1 ? "s" : ""} ${leads.every((l) => l.adCount > 0) ? "hiring" : "that may need"} ${ROLE_LABEL[role]} ${area === "London" ? "in" : "near"} ${area.split(",")[0]}${live ? "" : " (sample data)"}. Top picks:\n\n` +

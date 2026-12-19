@@ -24,9 +24,7 @@ const since = (k: UsageKind, now: Date) =>
  * `unpaid`: the agency has no subscription yet (see `paying()`), so the lower trial email cap applies.
  */
 export async function use(orgId: string, kind: UsageKind, now = new Date(), unpaid = false): Promise<boolean> {
-  if ((await db().usageSince(orgId, kind, since(kind, now))) >= cap(kind, unpaid)) return false;
-  await db().addUsage(orgId, kind);
-  return true;
+  return db().reserveUsage(orgId, kind, since(kind, now), cap(kind, unpaid));
 }
 
 export function overLimitMessage(kind: UsageKind, unpaid = false): string {

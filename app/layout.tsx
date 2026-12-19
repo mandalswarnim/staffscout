@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 
@@ -18,9 +19,10 @@ function clerkOrigin(): string | null {
 }
 const clerk = clerkOrigin();
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <ClerkProvider afterSignOutUrl="/">
+    <ClerkProvider nonce={nonce} afterSignOutUrl="/">
       <html lang="en">
         <head>
           {clerk && <link rel="preconnect" href={clerk} crossOrigin="" />}

@@ -5,26 +5,16 @@ type Turn = { at: string; role: "user" | "agent"; text: string };
 
 const TRIES = ["hotels hiring chefs", "pitch 1", "security in Shoreditch", "pipeline"];
 
-// Live, redacted conversation plus a composer. On the landing page it is the public demo;
-// on the dashboard it is the agency's own conversation (iMessage and web).
-// `tries` are the example chips; `initial` is what the box starts with. With `session`, the box
-// shows only this visit's messages as they came back, so nothing is masked; stored history is
-// redacted for privacy and shows [phone] and [email] in place of contact details.
-type Props = { onSent?: () => void; turnsUrl?: string; brainUrl?: string; tries?: string[]; initial?: string; placeholder?: string; session?: boolean };
-export default function Mirror({ onSent, turnsUrl = "/api/turns", brainUrl = "/api/brain", tries = TRIES, initial = "hotels hiring chefs", placeholder = "Try: security in Shoreditch", session = false }: Props = {}) {
+// Each mounted chat has its own transcript. Only the sample demo needs a session token.
+type Props = { onSent?: () => void; brainUrl?: string; tries?: string[]; initial?: string; placeholder?: string };
+export default function Mirror({ onSent, brainUrl = "/api/brain", tries = TRIES, initial = "hotels hiring chefs", placeholder = "Try: security in Shoreditch" }: Props = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
 
-  const load = () => (session ? Promise.resolve() : fetch(turnsUrl).then((r) => r.json()).then((j) => setTurns(j.turns ?? [])).catch(() => {}));
-  useEffect(() => {
-    if (session) return;
-    load();
-    const id = setInterval(load, 4000);
-    return () => clearInterval(id);
-  }, [turnsUrl, session]);
+  const demoToken = useRef("");
   useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -35,25 +25,23 @@ export default function Mirror({ onSent, turnsUrl = "/api/turns", brainUrl = "/a
     setBusy(true);
     setHelp("");
     const at = new Date().toISOString();
-    if (session) setTurns((t) => [...t, { at, role: "user", text: msg }]);
+    setTurns((t) => [...t, { at, role: "user", text: msg }]);
     try {
-      const r = await fetch(brainUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: msg }) });
+      if (brainUrl === "/api/brain") demoToken.current ||= crypto.randomUUID();
+      const r = await fetch(brainUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: msg, session: demoToken.current || undefined }) });
       if (r.status === 429) {
         setHelp((await r.json().catch(() => ({}))).error ?? "Too many messages. Try again in a minute.");
         setBusy(false);
         return;
       }
       if (!r.ok) throw new Error();
-      if (session) {
-        const { reply } = await r.json();
-        setTurns((t) => [...t, { at, role: "agent", text: String(reply ?? "") }]);
-      }
+      const { reply } = await r.json();
+      setTurns((t) => [...t, { at, role: "agent", text: String(reply ?? "") }]);
       setText("");
     } catch {
       setHelp("That did not go through. Try again in a moment.");
     }
     setBusy(false);
-    load();
     onSent?.();
   }
   function send(e: React.FormEvent) {
@@ -63,12 +51,12 @@ export default function Mirror({ onSent, turnsUrl = "/api/turns", brainUrl = "/a
 
   return (
     <div>
-      <div className="thread" ref={threadRef} aria-live="polite" aria-label={session ? "Conversation" : "Live conversation, redacted"}>
-        {turns.length === 0 && <p className="thread__empty">{session ? "Ask a question below, or tap an example." : "No messages yet. Send one below and the reply lands here."}</p>}
+      <div className="thread" ref={threadRef} aria-live="polite" aria-label="Conversation">
+        {turns.length === 0 && <p className="thread__empty">Ask a question below, or tap an example.</p>}
         {turns.map((t, i) => (
           <div key={i} className={`bubble bubble--${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
         ))}
-        {session && busy && <div className="bubble bubble--agent bubble--wait">Working on it…</div>}
+        {busy && <div className="bubble bubble--agent bubble--wait">Working on it…</div>}
       </div>
       <form onSubmit={send} className="composer">
         <input

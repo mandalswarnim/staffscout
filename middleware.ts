@@ -13,12 +13,34 @@ const isPrivate = createRouteMatcher([
   "/api/billing(.*)",
 ]);
 
+// Dashboard map tiles (lib/tiles.ts): OpenStreetMap unless NEXT_PUBLIC_MAP_TILES names another provider.
+function tilesOrigin(): string {
+  try {
+    return new URL((process.env.NEXT_PUBLIC_MAP_TILES || "https://tile.openstreetmap.org/{z}/{x}/{y}.png").replace(/[{}]/g, "")).origin;
+  } catch {
+    return "https://tile.openstreetmap.org";
+  }
+}
+
 export default clerkMiddleware(async (auth, req) => {
   if (isPrivate(req)) await auth.protect();
   if (req.nextUrl.pathname === "/") {
     const to = homeRedirect(req.nextUrl.pathname, req.nextUrl.searchParams, await auth());
     if (to) return NextResponse.redirect(new URL(to, req.url));
   }
+}, {
+  contentSecurityPolicy: {
+    strict: true,
+    directives: {
+      "style-src": ["https://api.fontshare.com", "https://fonts.googleapis.com"],
+      "font-src": ["self", "data:", "https://cdn.fontshare.com", "https://fonts.gstatic.com"],
+      "img-src": ["data:", "blob:", tilesOrigin()],
+      "frame-ancestors": ["none"],
+      "object-src": ["none"],
+      "base-uri": ["self"],
+      "form-action": ["https://checkout.stripe.com", "https://billing.stripe.com"],
+    },
+  },
 });
 
 export const config = {
