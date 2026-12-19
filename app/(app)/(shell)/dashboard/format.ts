@@ -5,6 +5,17 @@ import type { Pt } from "@/lib/tiles.ts";
 export const SECTOR: Record<Lead["sector"], string> = { hotel: "Hotel", restaurant: "Restaurant", events: "Events", security: "Security", other: "Venue" };
 export const directions = (p: Pt) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
 export const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;
+/** A scraped link, only if it is an ordinary web address (never javascript:, data: and the like). */
+export function webHref(url?: string): string | undefined {
+  try {
+    // A bare "www.venue.co.uk" (as OpenStreetMap sometimes has it) is a web address too.
+    const raw = (url ?? "").trim();
+    const u = new URL(/^[\w-]+(\.[\w-]+)+(\/|$)/.test(raw) ? `https://${raw}` : raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
 export function kms(d?: number) {
   if (d == null) return "";
   return d < 1 ? `${Math.round(d * 1000)} m away` : `${d.toFixed(1)} km away`;
