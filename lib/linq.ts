@@ -20,7 +20,7 @@ export async function sendToChat(chatId: string, text: string): Promise<boolean>
 
 export async function typing(chatId: string, on: boolean) {
   if (!process.env.LINQ_API_KEY) return;
-  await fetch(`${BASE}/chats/${chatId}/typing`, { method: on ? "POST" : "DELETE", headers: headers() }).catch(() => {});
+  await fetch(`${BASE}/chats/${encodeURIComponent(chatId)}/typing`, { method: on ? "POST" : "DELETE", headers: headers() }).catch(() => {});
 }
 
 // Pull chat id, sender and text out of either webhook payload version.

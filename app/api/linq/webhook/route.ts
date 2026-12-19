@@ -5,6 +5,7 @@ import { access, blockedMessage } from "@/lib/billing.ts";
 import { stillMember } from "@/lib/membership.ts";
 import { hashUser, redact } from "@/lib/privacy.ts";
 import { parseInbound, sendToChat, typing, verify } from "@/lib/linq.ts";
+import { linkTryAllowed } from "@/lib/ratelimit.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -17,7 +18,13 @@ export async function POST(req: Request) {
     console.warn("webhook rejected: bad or missing signature");
     return Response.json({ ok: false }, { status: 401 });
   }
-  const msg = parseInbound(JSON.parse(raw || "{}"));
+  let body: unknown;
+  try {
+    body = JSON.parse(raw || "{}");
+  } catch {
+    return Response.json({ ok: false }, { status: 400 });
+  }
+  const msg = parseInbound(body);
   if (!msg || msg.isMe || !msg.chatId || !msg.from) return Response.json({ ok: true, ignored: true });
   // Group chats include people who are not members.
   if (msg.isGroup) return Response.json({ ok: true, ignored: true });
@@ -34,6 +41,8 @@ export async function POST(req: Request) {
   const chatId = msg.chatId;
   after(async () => {
     if (code) {
+      // A few tries per sender per 15 minutes; past that, silence, like any unlinked sender.
+      if (!(await linkTryAllowed(handleHash, store))) return;
       const linked = await store.consumeLinkCode(code, handleHash);
       if (linked) await store.setChat(linked.userId, linked.orgId, chatId);
       const org = linked && (await store.getOrg(linked.orgId));
