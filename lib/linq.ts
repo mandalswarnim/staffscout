@@ -1,4 +1,5 @@
 import { signedBy } from "./webhook.ts";
+import { redact } from "./privacy.ts";
 
 const BASE = "https://api.linqapp.com/api/partner/v3";
 const headers = () => ({ Authorization: `Bearer ${process.env.LINQ_API_KEY}`, "Content-Type": "application/json" });
@@ -6,7 +7,7 @@ const headers = () => ({ Authorization: `Bearer ${process.env.LINQ_API_KEY}`, "C
 /** True when Linq accepted the message (or, without a key in development, when it was logged). */
 export async function sendToChat(chatId: string, text: string): Promise<boolean> {
   if (!process.env.LINQ_API_KEY) {
-    console.log("[linq disabled] would send:", text);
+    console.log("[linq disabled] would send:", redact(text));
     return true;
   }
   const res = await fetch(`${BASE}/chats/${encodeURIComponent(chatId)}/messages`, {
@@ -14,7 +15,7 @@ export async function sendToChat(chatId: string, text: string): Promise<boolean>
     headers: headers(),
     body: JSON.stringify({ message: { parts: [{ type: "text", value: text }] } }),
   }).catch(() => null);
-  if (!res?.ok) console.warn("linq send failed", res?.status, await res?.text().catch(() => ""));
+  if (!res?.ok) console.warn("linq send failed", res?.status, redact(((await res?.text().catch(() => "")) ?? "").slice(0, 200)));
   return !!res?.ok;
 }
 
