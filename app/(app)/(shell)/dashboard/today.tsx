@@ -3,9 +3,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Building2, CheckCheck, MessageSquareReply, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import Legacy from "@/components/app/legacy.tsx";
 import PageHeader from "@/components/app/page-header.tsx";
 import StatCard from "@/components/app/stat-card.tsx";
 import EmptyState from "@/components/app/empty-state.tsx";
@@ -31,14 +38,20 @@ const s = (n: number, one: string, many: string) => (n === 1 ? one : many);
 function summary(best: VenueRow[], data: DashData) {
   const ready = data.progress.drafted;
   const readyLine = ready ? `${ready} ${s(ready, "message is", "messages are")} ready to send` : "";
-  if (!best.length) return readyLine ? `No new venues today, and ${readyLine}.` : "No new venues need you today. We look for more every night.";
+  if (!best.length)
+    return readyLine
+      ? `No new venues today, and ${readyLine}.`
+      : "No new venues need you today. We look for more every night.";
   const n = best.length;
   return `${n} ${s(n, "venue is", "venues are")} worth contacting today${readyLine ? `, and ${readyLine}` : ""}.`;
 }
 
 function encourage(best: VenueRow[], data: DashData) {
   const n = data.progress.contactedThisWeek;
-  if (!n) return best[0] ? `You haven't contacted anyone this week. Start with ${best[0].company}.` : "You haven't contacted anyone this week.";
+  if (!n)
+    return best[0]
+      ? `You haven't contacted anyone this week. Start with ${best[0].company}.`
+      : "You haven't contacted anyone this week.";
   return `You've contacted ${n} ${s(n, "venue", "venues")} this week. Follow-ups come in your morning message.`;
 }
 
@@ -51,7 +64,12 @@ const STAGES = [
 ] as const;
 
 function YourWeek({ data, best }: { data: DashData; best: VenueRow[] }) {
-  const rows = STAGES.map(([key, label, statuses, dot]) => ({ key, label, dot, n: data.pipeline.filter((l) => (statuses as readonly string[]).includes(l.status)).length }));
+  const rows = STAGES.map(([key, label, statuses, dot]) => ({
+    key,
+    label,
+    dot,
+    n: data.pipeline.filter((l) => (statuses as readonly string[]).includes(l.status)).length,
+  }));
   const most = Math.max(1, ...rows.map((r) => r.n));
   return (
     <Card className="shadow-xs">
@@ -59,16 +77,32 @@ function YourWeek({ data, best }: { data: DashData; best: VenueRow[] }) {
         <CardTitle>Your week</CardTitle>
         <CardDescription>Every venue you&rsquo;re working on, by stage.</CardDescription>
         <CardAction>
-          <Button asChild variant="ghost" size="sm"><Link href="/dashboard/progress">Progress <ArrowRight /></Link></Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/dashboard/progress">
+              Progress <ArrowRight />
+            </Link>
+          </Button>
         </CardAction>
       </CardHeader>
       <CardContent>
         <ul className="flex flex-col">
           {rows.map((r) => (
             <li key={r.key}>
-              <Link href={`/dashboard/progress?stage=${r.key}`} className="grid min-h-11 grid-cols-[7rem_1fr_2.5rem] items-center gap-3 rounded-md px-2 text-sm hover:bg-muted md:min-h-10" aria-label={`${r.label}: ${r.n} ${s(r.n, "venue", "venues")}. Open in Progress.`}>
-                <span className="flex items-center gap-2"><span className={cn("size-2 rounded-full", r.dot)} aria-hidden="true" />{r.label}</span>
-                <svg viewBox="0 0 100 4" preserveAspectRatio="none" className="h-1.5 w-full overflow-hidden rounded-full" aria-hidden="true">
+              <Link
+                href={`/dashboard/progress?stage=${r.key}`}
+                className="grid min-h-11 grid-cols-[7rem_1fr_2.5rem] items-center gap-3 rounded-md px-2 text-sm hover:bg-muted md:min-h-10"
+                aria-label={`${r.label}: ${r.n} ${s(r.n, "venue", "venues")}. Open in Progress.`}
+              >
+                <span className="flex items-center gap-2">
+                  <span className={cn("size-2 rounded-full", r.dot)} aria-hidden="true" />
+                  {r.label}
+                </span>
+                <svg
+                  viewBox="0 0 100 4"
+                  preserveAspectRatio="none"
+                  className="h-1.5 w-full overflow-hidden rounded-full"
+                  aria-hidden="true"
+                >
                   <rect width="100" height="4" className="fill-muted" />
                   <rect width={(r.n / most) * 100} height="4" className="fill-foreground/60" />
                 </svg>
@@ -86,9 +120,20 @@ function YourWeek({ data, best }: { data: DashData; best: VenueRow[] }) {
 function Loading() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading today's venues">
-      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-32 rounded-xl" />)}</div>
-      <div className="grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-64 rounded-xl" />)}</div>
-      <div className="grid gap-4 lg:grid-cols-3"><Skeleton className="h-80 rounded-xl lg:col-span-2" /><Skeleton className="h-80 rounded-xl" /></div>
+      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-32 rounded-xl" />
+        ))}
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-64 rounded-xl" />
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Skeleton className="h-80 rounded-xl lg:col-span-2" />
+        <Skeleton className="h-80 rounded-xl" />
+      </div>
     </div>
   );
 }
@@ -97,7 +142,9 @@ export default function Today({ name = "" }: { name?: string }) {
   const { data, failed, reload } = useDash();
   const [hello, setHello] = useState("Hello");
   const [open, setOpen] = useState<Target | null>(null);
-  useEffect(() => { setHello(partOfDay()); }, []);
+  useEffect(() => {
+    setHello(partOfDay());
+  }, []);
 
   const best = (data?.today ?? []).filter((l) => l.status === "new" || l.status === "drafted").slice(0, 3);
 
@@ -109,15 +156,16 @@ export default function Today({ name = "" }: { name?: string }) {
       />
 
       {!data ? (
-        failed ? <ErrorState what="your venues" onRetry={reload} /> : <Loading />
+        failed ? (
+          <ErrorState what="your venues" onRetry={reload} />
+        ) : (
+          <Loading />
+        )
       ) : (
         <Board data={data} best={best} onMessage={setOpen} />
       )}
 
-      {/* The message sheet keeps its old look until it is rebuilt (see docs/REDESIGN_HANDOFF.md). */}
-      <Legacy>
-        <MessageSheet target={open} profile={data?.profile} onClose={() => setOpen(null)} />
-      </Legacy>
+      <MessageSheet target={open} profile={data?.profile} onClose={() => setOpen(null)} />
     </div>
   );
 }
@@ -133,7 +181,11 @@ function Board({ data, best, onMessage }: { data: DashData; best: VenueRow[]; on
           label="New venues"
           value={data.found}
           icon={Building2}
-          delta={totals.length > 1 ? { value: totals[totals.length - 1] - totals[totals.length - 2], label: "since yesterday" } : undefined}
+          delta={
+            totals.length > 1
+              ? { value: totals[totals.length - 1] - totals[totals.length - 2], label: "since yesterday" }
+              : undefined
+          }
           spark={totals}
           note="Found in the last 24 hours"
           href="/dashboard/venues"
@@ -142,7 +194,11 @@ function Board({ data, best, onMessage }: { data: DashData; best: VenueRow[]; on
           label="Ready to contact"
           value={ready}
           icon={Send}
-          note={data.researching ? `${data.researching} more once we find their details` : "Each has an email or a phone number"}
+          note={
+            data.researching
+              ? `${data.researching} more once we find their details`
+              : "Each has an email or a phone number"
+          }
           href="/dashboard/venues"
         />
         <StatCard
@@ -152,22 +208,47 @@ function Board({ data, best, onMessage }: { data: DashData; best: VenueRow[]; on
           note={`${p.drafted} ${s(p.drafted, "message", "messages")} ready to send`}
           href="/dashboard/progress?stage=contacted"
         />
-        <StatCard label="Replies" value={p.replied} icon={MessageSquareReply} note={`${p.won} won so far`} href="/dashboard/progress?stage=talking" />
+        <StatCard
+          label="Replies"
+          value={p.replied}
+          icon={MessageSquareReply}
+          note={`${p.won} won so far`}
+          href="/dashboard/progress?stage=talking"
+        />
       </section>
 
       <section aria-labelledby="best-h" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="best-h" className="text-lg font-semibold tracking-tight">Today&rsquo;s best 3</h2>
-          <Button asChild variant="ghost" size="sm"><Link href="/dashboard/venues">See all venues <ArrowRight /></Link></Button>
+          <h2 id="best-h" className="text-lg font-semibold tracking-tight">
+            Today&rsquo;s best 3
+          </h2>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/dashboard/venues">
+              See all venues <ArrowRight />
+            </Link>
+          </Button>
         </div>
         {best.length ? (
           <div className="grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
             {best.map((l, i) => (
-              <VenueCard key={l.id} n={i + 1} lead={l} onMessage={() => onMessage({ id: l.id, company: l.company })} />
+              <VenueCard
+                key={l.id}
+                n={i + 1}
+                lead={l}
+                onMessage={() => onMessage({ id: l.id, company: l.company })}
+              />
             ))}
           </div>
         ) : (
-          <EmptyState title="You're all caught up" icon={CheckCheck} action={<Button asChild variant="outline"><Link href="/dashboard/venues">Browse every venue</Link></Button>}>
+          <EmptyState
+            title="You're all caught up"
+            icon={CheckCheck}
+            action={
+              <Button asChild variant="outline">
+                <Link href="/dashboard/venues">Browse every venue</Link>
+              </Button>
+            }
+          >
             We look for new venues every night. You can still browse every venue we&rsquo;ve found.
           </EmptyState>
         )}
