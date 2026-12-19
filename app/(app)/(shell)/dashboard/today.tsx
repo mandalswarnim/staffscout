@@ -1,15 +1,26 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Stages from "./stages.tsx";
-import VenueCard from "./venue-card.tsx";
+import { ArrowRight, Building2, CheckCheck, MessageSquareReply, Send } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import Legacy from "@/components/app/legacy.tsx";
+import PageHeader from "@/components/app/page-header.tsx";
+import StatCard from "@/components/app/stat-card.tsx";
+import EmptyState from "@/components/app/empty-state.tsx";
+import ErrorState from "@/components/app/error-state.tsx";
+import VenueCard from "@/components/app/venue-card.tsx";
+import VenueTrend from "@/components/app/venue-trend.tsx";
+import ImessageStrip from "@/components/app/imessage-strip.tsx";
 import MessageSheet, { type Target } from "./message-sheet.tsx";
 import { useDash } from "./use-dash.ts";
-import { moveTo } from "./act.tsx";
-import { IconAlert } from "@/app/icons.tsx";
 import type { DashData, VenueRow } from "./types.ts";
+import { cn } from "cn";
 
-// Today: a greeting with one plain sentence, today's three best venues, and how you're doing.
+// Today: a greeting with one plain sentence, four figures, today's three best venues with their
+// one-tap actions, the 14-day chart, your week, and the iMessage line. Data from /api/dashboard
+// through useDash() (every 8 seconds and after any change).
 
 function partOfDay() {
   const h = new Date().getHours();
@@ -26,96 +37,148 @@ function summary(best: VenueRow[], data: DashData) {
 }
 
 function encourage(best: VenueRow[], data: DashData) {
-  const p = data.progress;
-  if (!p.contactedThisWeek) return best[0] ? `You haven't contacted anyone this week. Start with ${best[0].company} above.` : "You haven't contacted anyone this week.";
-  const n = p.contactedThisWeek;
+  const n = data.progress.contactedThisWeek;
+  if (!n) return best[0] ? `You haven't contacted anyone this week. Start with ${best[0].company}.` : "You haven't contacted anyone this week.";
   return `You've contacted ${n} ${s(n, "venue", "venues")} this week. Follow-ups come in your morning message.`;
+}
+
+// The agency's venues in four plain stages, each a link to that stage in Progress.
+const STAGES = [
+  ["todo", "To contact", ["new", "drafted"], "bg-stage-todo"],
+  ["contacted", "Contacted", ["contacted"], "bg-stage-contacted"],
+  ["talking", "Talking", ["replied", "meeting"], "bg-stage-talking"],
+  ["won", "Won", ["won"], "bg-stage-won"],
+] as const;
+
+function YourWeek({ data, best }: { data: DashData; best: VenueRow[] }) {
+  const rows = STAGES.map(([key, label, statuses, dot]) => ({ key, label, dot, n: data.pipeline.filter((l) => (statuses as readonly string[]).includes(l.status)).length }));
+  const most = Math.max(1, ...rows.map((r) => r.n));
+  return (
+    <Card className="shadow-xs">
+      <CardHeader>
+        <CardTitle>Your week</CardTitle>
+        <CardDescription>Every venue you&rsquo;re working on, by stage.</CardDescription>
+        <CardAction>
+          <Button asChild variant="ghost" size="sm"><Link href="/dashboard/progress">Progress <ArrowRight /></Link></Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <ul className="flex flex-col">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <Link href={`/dashboard/progress?stage=${r.key}`} className="grid min-h-11 grid-cols-[7rem_1fr_2.5rem] items-center gap-3 rounded-md px-2 text-sm hover:bg-muted md:min-h-10" aria-label={`${r.label}: ${r.n} ${s(r.n, "venue", "venues")}. Open in Progress.`}>
+                <span className="flex items-center gap-2"><span className={cn("size-2 rounded-full", r.dot)} aria-hidden="true" />{r.label}</span>
+                <svg viewBox="0 0 100 4" preserveAspectRatio="none" className="h-1.5 w-full overflow-hidden rounded-full" aria-hidden="true">
+                  <rect width="100" height="4" className="fill-muted" />
+                  <rect width={(r.n / most) * 100} height="4" className="fill-foreground/60" />
+                </svg>
+                <span className="text-right font-medium tabular-nums">{r.n}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+      <CardFooter className="border-t text-sm text-muted-foreground">{encourage(best, data)}</CardFooter>
+    </Card>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading today's venues">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-32 rounded-xl" />)}</div>
+      <div className="grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-64 rounded-xl" />)}</div>
+      <div className="grid gap-4 lg:grid-cols-3"><Skeleton className="h-80 rounded-xl lg:col-span-2" /><Skeleton className="h-80 rounded-xl" /></div>
+    </div>
+  );
 }
 
 export default function Today({ name = "" }: { name?: string }) {
   const { data, failed, reload } = useDash();
   const [hello, setHello] = useState("Hello");
   const [open, setOpen] = useState<Target | null>(null);
-  const [skipped, setSkipped] = useState<{ lead: VenueRow } | null>(null);
-  useEffect(() => setHello(partOfDay()), []);
+  useEffect(() => { setHello(partOfDay()); }, []);
 
   const best = (data?.today ?? []).filter((l) => l.status === "new" || l.status === "drafted").slice(0, 3);
 
-  async function skip(lead: VenueRow) {
-    setSkipped({ lead });
-    await moveTo(lead.id, "lost");
-  }
-  async function undo() {
-    if (!skipped) return;
-    const { lead } = skipped;
-    setSkipped(null);
-    await moveTo(lead.id, lead.status);
-  }
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={`${hello}${name ? `, ${name}` : ""}.`}
+        description={data ? summary(best, data) : failed ? "" : "Getting today's venues…"}
+      />
 
+      {!data ? (
+        failed ? <ErrorState what="your venues" onRetry={reload} /> : <Loading />
+      ) : (
+        <Board data={data} best={best} onMessage={setOpen} />
+      )}
+
+      {/* The message sheet keeps its old look until it is rebuilt (see docs/REDESIGN_HANDOFF.md). */}
+      <Legacy>
+        <MessageSheet target={open} profile={data?.profile} onClose={() => setOpen(null)} />
+      </Legacy>
+    </div>
+  );
+}
+
+function Board({ data, best, onMessage }: { data: DashData; best: VenueRow[]; onMessage: (t: Target) => void }) {
+  const totals = data.trend.map((d) => d.hiring + d.new + d.event);
+  const p = data.progress;
+  const ready = data.today.filter((l) => l.status === "new" || l.status === "drafted").length;
   return (
     <>
-      <div className="wrap">
-        <header className="greet">
-          <h1>{hello}{name ? `, ${name}` : ""}.</h1>
-          <p className="greet__line">{data ? summary(best, data) : failed ? " " : "Getting today's venues…"}</p>
-        </header>
-      </div>
-
-      <section className="today" aria-labelledby="best-h">
-        <div className="wrap">
-          <div className="block__head">
-            <h2 id="best-h">Today&rsquo;s best venues</h2>
-          </div>
-          {skipped && (
-            <p className="toast" role="status">
-              Moved {skipped.lead.company} to Not now.{" "}
-              <button type="button" className="button button--plain" onClick={undo}>Undo</button>
-            </p>
-          )}
-          {!data ? (
-            failed ? (
-              <div className="status-box" role="alert">
-                <h3><IconAlert /> We couldn&rsquo;t load your venues</h3>
-                <p>Check your internet and try again.</p>
-                <button type="button" className="button button--quiet" onClick={reload}>Try again</button>
-              </div>
-            ) : (
-              <div className="vcards tray" aria-busy="true" aria-label="Loading today's venues">
-                {[0, 1, 2].map((i) => <div key={i} className="vcard vcard--skel" aria-hidden="true"><span /><span /><span /></div>)}
-              </div>
-            )
-          ) : best.length ? (
-            <div className="vcards tray">
-              {best.map((l, i) => (
-                <VenueCard key={l.id} n={i + 1} lead={l} onMessage={() => setOpen({ id: l.id, company: l.company })} onSkip={() => skip(l)} />
-              ))}
-            </div>
-          ) : (
-            <div className="status-box">
-              <h3>You&rsquo;re all caught up</h3>
-              <p>We look for new venues every night. You can still browse every venue we&rsquo;ve found.</p>
-            </div>
-          )}
-          <p className="more"><Link className="link" href="/dashboard/venues">See all venues</Link></p>
-        </div>
+      <section aria-label="Your figures" className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+        <StatCard
+          label="New venues"
+          value={data.found}
+          icon={Building2}
+          delta={totals.length > 1 ? { value: totals[totals.length - 1] - totals[totals.length - 2], label: "since yesterday" } : undefined}
+          spark={totals}
+          note="Found in the last 24 hours"
+          href="/dashboard/venues"
+        />
+        <StatCard
+          label="Ready to contact"
+          value={ready}
+          icon={Send}
+          note={data.researching ? `${data.researching} more once we find their details` : "Each has an email or a phone number"}
+          href="/dashboard/venues"
+        />
+        <StatCard
+          label="Contacted this week"
+          value={p.contactedThisWeek}
+          icon={CheckCheck}
+          note={`${p.drafted} ${s(p.drafted, "message", "messages")} ready to send`}
+          href="/dashboard/progress?stage=contacted"
+        />
+        <StatCard label="Replies" value={p.replied} icon={MessageSquareReply} note={`${p.won} won so far`} href="/dashboard/progress?stage=talking" />
       </section>
 
-      <section className="wrap block--doing" aria-labelledby="doing-h">
-        <div className="block__head">
-          <h2 id="doing-h">How you&rsquo;re doing</h2>
-          <Link className="link" href="/dashboard/reports">More in Reports</Link>
+      <section aria-labelledby="best-h" className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="best-h" className="text-lg font-semibold tracking-tight">Today&rsquo;s best 3</h2>
+          <Button asChild variant="ghost" size="sm"><Link href="/dashboard/venues">See all venues <ArrowRight /></Link></Button>
         </div>
-        {!data ? (
-          failed ? <p className="hint">This shows once your venues load.</p> : <div className="skel" aria-hidden="true"><span /></div>
+        {best.length ? (
+          <div className="grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
+            {best.map((l, i) => (
+              <VenueCard key={l.id} n={i + 1} lead={l} onMessage={() => onMessage({ id: l.id, company: l.company })} />
+            ))}
+          </div>
         ) : (
-          <>
-            <Stages pipeline={data.pipeline} />
-            <p className="doing__line">{encourage(best, data)}</p>
-          </>
+          <EmptyState title="You're all caught up" icon={CheckCheck} action={<Button asChild variant="outline"><Link href="/dashboard/venues">Browse every venue</Link></Button>}>
+            We look for new venues every night. You can still browse every venue we&rsquo;ve found.
+          </EmptyState>
         )}
       </section>
 
-      <MessageSheet target={open} profile={data?.profile} onClose={() => setOpen(null)} />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <VenueTrend days={data.trend} className="min-w-0 shadow-xs lg:col-span-2" />
+        <YourWeek data={data} best={best} />
+      </div>
+
+      <ImessageStrip linked={data.imessage.linked} number={data.imessage.number} />
     </>
   );
 }
