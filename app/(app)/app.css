@@ -2,15 +2,13 @@
  * app/(app)/layout.tsx, a root layout of its own, so it never reaches the landing page
  * (app/(site)/, which keeps app/globals.css). Moving between the two is a full page load. */
 
-/* "legacy" sits under components and utilities, so old page styles never beat a utility class. */
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss" source(none);
 @source "./";
 @source "../../components";
 @import "tw-animate-css";
 @import "./shadcn.css";
-@import "./legacy.css" layer(legacy);
 
 @custom-variant dark (&:is(.dark *));
 

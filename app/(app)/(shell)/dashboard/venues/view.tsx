@@ -39,7 +39,7 @@ import type { Pt } from "@/lib/tiles.ts";
 import type { VenueRow } from "../types.ts";
 
 // Venues: every venue worth contacting, best first, as a list or on a map. Search, type, area and
-// "has email" filters live in the address, so a filtered list can be bookmarked or shared.
+// stage filters live in the address, so a filtered list can be bookmarked or shared.
 
 const TYPES = [
   ["all", "All types"],
@@ -162,9 +162,9 @@ export default function VenuesView() {
     getPaginationRowModel: getPaginationRowModel(),
     autoResetPageIndex: false,
   });
+  useEffect(() => setQuery(q), [q]);
   const page = table.getState().pagination.pageIndex;
   useEffect(() => {
-    setQuery(q);
     table.setPageIndex(0);
   }, [q, type, stage, where, table]);
   useEffect(() => {
@@ -225,13 +225,13 @@ export default function VenuesView() {
               Search and filters
             </Button>
           </SheetTrigger>
-          <SheetContent className="gap-4 p-4">
+          <SheetContent aria-describedby={undefined} className="gap-4 overflow-y-auto p-4">
             <SheetHeader>
               <SheetTitle>Search and filters</SheetTitle>
             </SheetHeader>
             {filters}
             <SheetClose asChild>
-              <Button>Show venues</Button>
+              <Button onClick={() => set("q", query.trim(), "")}>Show venues</Button>
             </SheetClose>
           </SheetContent>
         </Sheet>
