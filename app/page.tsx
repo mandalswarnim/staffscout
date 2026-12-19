@@ -1,3 +1,4 @@
+import { auth } from "@clerk/nextjs/server";
 import { publicStats } from "@/lib/stats.ts";
 import { COMPANY } from "@/lib/company.ts";
 import Mirror from "./mirror.tsx";
@@ -60,7 +61,8 @@ const FAQ = [
 ];
 
 export default async function Home() {
-  const stats = await publicStats();
+  // Signed-in members only see this page through /?home; give them a way back to the app.
+  const [stats, { userId }] = await Promise.all([publicStats(), auth()]);
   return (
     <div className="lp">
       <header className="nav">
@@ -74,8 +76,14 @@ export default async function Home() {
             <a href="#cost">Pricing</a>
             <a href="#questions">Questions</a>
           </nav>
-          <a href="/sign-in" className="nav__signin">Sign in</a>
-          <a href="/sign-up" className="btn btn--sm">Start free trial</a>
+          {userId ? (
+            <a href="/dashboard" className="btn btn--sm">Open dashboard</a>
+          ) : (
+            <>
+              <a href="/sign-in" className="nav__signin">Sign in</a>
+              <a href="/sign-up" className="btn btn--sm">Start free trial</a>
+            </>
+          )}
         </div>
       </header>
 
@@ -187,7 +195,7 @@ export default async function Home() {
         <div className="wrap foot2__in">
           <p>StaffScout. Business development for staffing agencies, by text. Made in London.</p>
           <nav aria-label="Footer">
-            <a href="/sign-in">Sign in</a>
+            {userId ? <a href="/dashboard">Open dashboard</a> : <a href="/sign-in">Sign in</a>}
             <a href="/terms">Terms</a>
             <a href="/privacy">Privacy</a>
             {COMPANY.email && <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>}
