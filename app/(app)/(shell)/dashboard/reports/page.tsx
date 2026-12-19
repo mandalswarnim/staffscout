@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import Shell from "@/app/shell.tsx";
+import Legacy from "@/components/app/legacy.tsx";
 import Reports from "./view.tsx";
-import { access } from "@/lib/billing.ts";
 import { session } from "@/lib/session.ts";
 
 export const dynamic = "force-dynamic";
@@ -11,11 +10,11 @@ export default async function ReportsPage() {
   const me = await session();
   if (!me) redirect("/onboarding");
   return (
-    <Shell current="today" access={access(me.org)}>
+    <Legacy>
       <div className="wrap">
         <div className="pagehead"><div><h1>Reports</h1><p>The numbers behind your venues and your week.</p></div></div>
         <Reports />
       </div>
-    </Shell>
+    </Legacy>
   );
 }

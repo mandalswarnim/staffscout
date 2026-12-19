@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import Shell from "@/app/shell.tsx";
+import Legacy from "@/components/app/legacy.tsx";
 import LinkPhone from "./link.tsx";
 import { access } from "@/lib/billing.ts";
 import { db } from "@/lib/db.ts";
@@ -29,7 +29,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const ro = !isAdmin;
 
   return (
-    <Shell current="settings" access={a}>
+    <Legacy>
       <div className="wrap">
         <div className="pagehead"><div><h1>Settings</h1><p>{org.name || "Your agency"}</p></div></div>
         {notice && <p className="banner" role="status">{NOTICES[notice]}</p>}
@@ -118,6 +118,6 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           </section>
         </div>
       </div>
-    </Shell>
+    </Legacy>
   );
 }

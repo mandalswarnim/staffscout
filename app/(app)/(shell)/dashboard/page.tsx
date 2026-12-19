@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import Shell from "@/app/shell.tsx";
+import Legacy from "@/components/app/legacy.tsx";
 import Today from "./today.tsx";
-import { access } from "@/lib/billing.ts";
 import { currentUser } from "@clerk/nextjs/server";
 import { session } from "@/lib/session.ts";
 
@@ -18,8 +17,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (!me) redirect("/onboarding");
   const user = await currentUser().catch(() => null);
   return (
-    <Shell current="today" access={access(me.org)}>
+    <Legacy>
       <Today name={user?.firstName ?? ""} />
-    </Shell>
+    </Legacy>
   );
 }

@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import Shell from "@/app/shell.tsx";
+import Legacy from "@/components/app/legacy.tsx";
+import { PageCrumb } from "@/components/app/crumbs.tsx";
 import Actions from "./actions.tsx";
 import { MiniMap } from "../../map.tsx";
 import { directions, placeLine, STATUS_LABEL, telHref, whyNow } from "../../format.ts";
@@ -38,7 +39,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const profile = { ready: !needsProfile(me.org), name: me.org.name, senderName: me.org.senderName, canEdit: me.isAdmin };
 
   return (
-    <Shell current="venues" access={a}>
+    <Legacy>
+      <PageCrumb label={lead.company} />
       <div className="wrap">
         <p className="back"><Link href="/dashboard/venues" className="link">Back to venues</Link></p>
         <header className="detail-head">
@@ -130,6 +132,6 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </section>
         </div>
       </div>
-    </Shell>
+    </Legacy>
   );
 }

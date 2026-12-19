@@ -1,11 +1,11 @@
 import { OrganizationProfile } from "@clerk/nextjs";
-import Shell from "@/app/shell.tsx";
+import Legacy from "@/components/app/legacy.tsx";
 export const metadata = { title: "Team: StaffScout" };
 
 export default function Team() {
   return (
-    <Shell current="settings">
+    <Legacy>
       <div className="wrap center"><OrganizationProfile routing="hash" /></div>
-    </Shell>
+    </Legacy>
   );
 }

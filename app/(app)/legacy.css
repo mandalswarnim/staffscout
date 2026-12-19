@@ -997,3 +997,4 @@ button, input, select, textarea { font: inherit; }
 @keyframes legacy-auth-pulse { from { opacity: 0.25; transform: scale(0.8); } to { opacity: 1; transform: scale(1.2); } }
 /* The new shell draws the page; the old frame's height and paper grain step aside. */
 .legacy.app { min-height: 0; background: none; --face-display: var(--font-sans); --face-body: var(--font-sans); }
+.legacy.app .wrap { padding-inline: 0; }
