@@ -67,6 +67,10 @@ test("dashboard buttons run the agent on that venue and move pipeline stages; a 
   assert.equal((await db().getLead("org_btn", v.id))?.status, "drafted");
   assert.ok((await db().recentTurns("org_btn", 2)).some((t) => /^pitch \d+$/.test(t.text)), "shown in the conversation");
 
+  assert.equal(await setStage(u, v.id, "contacted"), true);
+  const contacted = await db().getLead("org_btn", v.id);
+  assert.ok(contacted?.contactedAt);
+  assert.equal(contacted.followUps, 0);
   assert.equal(await setStage(u, v.id, "meeting"), true);
   assert.equal((await db().getLead("org_btn", v.id))?.status, "meeting");
   assert.equal(await setStage(u, v.id, "nonsense" as never), false);

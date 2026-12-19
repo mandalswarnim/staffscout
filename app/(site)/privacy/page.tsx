@@ -1,0 +1,80 @@
+import { LegalPage } from "../../legal.tsx";
+import { COMPANY, contact } from "@/lib/company.ts";
+
+export const metadata = { title: "Privacy Policy: StaffScout" };
+
+const PROCESSORS: [string, string, string][] = [
+  ["Vercel", "Hosting and logs", "USA / EU"],
+  ["Neon", "Database", "UK (London)"],
+  ["Clerk", "Sign-in and team accounts", "USA"],
+  ["Stripe", "Payments and invoices", "USA / EU"],
+  ["Linq", "iMessage delivery", "USA"],
+  ["Resend", "Email delivery", "USA"],
+  ["Nebius", "AI drafting of outreach messages", "EU"],
+  ["Adzuna and Reed", "Public job ads (we send only search words)", "UK"],
+  ["Companies House", "Public company register (we send only venue names)", "UK"],
+  ["Food Standards Agency", "Public food hygiene register (we send only map areas)", "UK"],
+  ["Skiddle", "Public event listings (we send only map areas)", "UK"],
+  ["postcodes.io", "Postcode and map lookups (we send only postcodes and places)", "UK"],
+  ["Brave Search", "Finding a venue's own website (we send only venue names)", "USA"],
+  ["Google Maps (Places)", "Finding a venue's own website, phone and address (we send only venue names)", "USA"],
+  ["OpenStreetMap (Overpass API)", "Finding a venue's own website and phone (we send only map areas)", "Germany"],
+  ["Hunter", "Finding a venue's published work email, and checking that an email address exists before we send to it (we send the venue's web address, or the address being checked)", "France"],
+  ["Cloudflare DNS", "Checking that a likely venue website exists and that its email domain takes mail (we send only web addresses)", "USA"],
+];
+
+export default function Privacy() {
+  const us = COMPANY.legalName;
+  return (
+    <LegalPage title="Privacy Policy">
+      <p>This policy explains what personal data {us} (&ldquo;we&rdquo;) handles in StaffScout and why. Questions or requests: {contact()}.</p>
+
+      <h2>People who use StaffScout</h2>
+      <p>For agency staff with an account, we are the controller of:</p>
+      <ul>
+        <li><strong>Account details</strong>: name, email, and sign-in method (password or Google/LinkedIn), held by Clerk.</li>
+        <li><strong>Billing details</strong>: business name, address, VAT number and payment card, held by Stripe. We never see full card numbers.</li>
+        <li><strong>Your iMessage handle</strong>: stored only as a keyed one-way hash so we can recognise your messages; we do not keep the number or Apple ID itself. We also keep our messaging provider&rsquo;s reference for your conversation so we can send your morning summary; text &ldquo;morning off&rdquo; to stop it.</li>
+        <li><strong>Conversations with StaffScout</strong>: stored with phone numbers and email addresses masked, so your team can see its history.</li>
+        <li><strong>Usage counts</strong>: how many searches, drafts and emails your agency uses, for fair-use limits.</li>
+      </ul>
+      <p>We use this to provide the service, take payment, keep it secure and support you. The legal bases are performing our contract with your agency and our legitimate interest in running and protecting the service. We keep account data while your agency is a customer and delete it within 30 days of closure, except invoices and payment records, which we keep for 6 years as UK tax law requires.</p>
+
+      <h2>Venues and the people who run them</h2>
+      <p>To help agencies find hospitality and security venues that need staff, StaffScout keeps a directory of London venues. We are the controller of this directory. It holds:</p>
+      <ul>
+        <li><strong>Business details</strong>: the venue&rsquo;s name, address, location on a map, website, phone number, Instagram and LinkedIn company pages and a business email address published on its own website or found published under its web address by Hunter (such as info@ or jobs@). The work email address of a manager named on the venue&rsquo;s website when the website shows it next to their name (for example a General Manager listed on a hotel&rsquo;s contacts page). Where none is published, the work email address of a manager named on the venue&rsquo;s website, at the venue&rsquo;s own web address, but only once Hunter&rsquo;s email check confirms that it exists. We only keep email addresses on the venue&rsquo;s own web address or its group&rsquo;s (for example a hotel group&rsquo;s domain), never personal addresses such as Gmail.</li>
+        <li><strong>Names and job titles</strong> of people who run venues: company directors listed at Companies House (used only to confirm the business is a company; we do not show them to agencies as a contact), and managers named on the venue&rsquo;s own website (for example a General Manager or Head Chef).</li>
+        <li><strong>Why the venue may need staff</strong>: its job adverts, that it has newly registered or opened, or that it has events coming up.</li>
+      </ul>
+      <p>We collect this only from public sources: the Food Standards Agency&rsquo;s food hygiene register, the Companies House register, job adverts on Adzuna and Reed, event listings on Skiddle and Ticketmaster, OpenStreetMap&rsquo;s map of event venues, the venue&rsquo;s own website, its OpenStreetMap entry, its Google Maps listing, web search results that lead to it, and Hunter&rsquo;s index of email addresses published on the web. We do not collect home addresses, dates of birth, personal phone numbers or personal email addresses.</p>
+      <p>Our legal basis is legitimate interests: helping staffing agencies offer their services to businesses that are hiring. We have weighed this against the privacy of the people concerned. The data is limited to business contact details, almost all of them already published by venues or public registers (a manager&rsquo;s work address at the venue&rsquo;s own domain is used only once verified), it is used only for business-to-business contact, and anyone can object at any time. Because we collect it from public sources rather than from each person, we publish this notice instead of contacting everyone individually.</p>
+      <p>We keep a venue only while it shows a recent reason to need staff: job adverts drop off after 30 days, new openings after 120 days and events once they have happened. Contact details are checked again every 30 days. A venue with nothing recent is deleted.</p>
+      <p>When an agency researches, pitches or emails a venue, a copy goes into that agency&rsquo;s own pipeline. For that copy the agency is the controller and we are its processor. Agencies must follow UK direct marketing rules: every email names the agency and offers an opt-out, and limited companies can be emailed about business services, but sole traders and partnerships need to have agreed first.</p>
+      <p><strong>To be removed:</strong> if you run a venue, or your name appears in StaffScout, contact us ({contact()}) with the venue or your name. We will delete it from the directory and make sure it is not collected again, and ask any agency that holds a copy to delete it. To stop emails from one agency, reply &ldquo;unsubscribe&rdquo; to its email.</p>
+
+      <h2>The public demo</h2>
+      <p>The demo on our home page uses sample venues only. The conversation stays in your tab. We keep sample search results and drafts for your visit, which expires after an hour of inactivity. We use a coded version of your IP address to limit abuse. Nightly housekeeping removes expired visits and clears rate-limit identifiers older than a minute. Please don&rsquo;t enter personal information.</p>
+
+      <h2>Cookies</h2>
+      <p>We use only the cookies needed to keep you signed in (set by Clerk) and to take payment (set by Stripe on its checkout pages). We do not use advertising or analytics cookies.</p>
+
+      <h2>Who we share data with</h2>
+      <p>We use these providers. Those that hold your data (hosting, database, sign-in, payments, messaging, email and AI drafting) work under contracts that protect it. The public data sources receive only search words, venue names, postcodes or map areas, never information about you or your agency. Where data leaves the UK it is covered by UK adequacy regulations or the International Data Transfer Addendum.</p>
+      <table className="table">
+        <thead><tr><th scope="col">Provider</th><th scope="col">Purpose</th><th scope="col">Location</th></tr></thead>
+        <tbody>{PROCESSORS.map(([n, p, l]) => <tr key={n}><td>{n}</td><td>{p}</td><td>{l}</td></tr>)}</tbody>
+      </table>
+      <p>We do not sell personal data.</p>
+
+      <h2>Your rights</h2>
+      <p>You can ask to access, correct, delete or export your personal data, or object to how we use it, by contacting us ({contact()}). We reply within one month. If you are unhappy with our answer you can complain to the Information Commissioner&rsquo;s Office at ico.org.uk.</p>
+
+      <h2>Security</h2>
+      <p>Data is encrypted in transit and at rest by our hosting and database providers. Access is limited to people who need it to run StaffScout. Each agency&rsquo;s data is kept separate from every other agency&rsquo;s.</p>
+
+      <h2>Changes</h2>
+      <p>We will update this page when our practices change and email account admins about significant changes.</p>
+    </LegalPage>
+  );
+}
