@@ -1,3 +1,4 @@
+// Next 16 calls this file proxy.ts (it was middleware.ts). It runs before every matched request.
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { homeRedirect } from "./lib/home.ts";
