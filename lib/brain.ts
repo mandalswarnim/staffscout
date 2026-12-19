@@ -10,6 +10,7 @@ import { bounced, retire } from "./bounce.ts";
 import { verifyBeforeSend } from "./hunter.ts";
 import { db } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
+import { paying } from "./billing.ts";
 import { nameKey, reachable, venueToLead } from "./venues.ts";
 import { LONDON } from "./geo.ts";
 
@@ -247,7 +248,8 @@ export async function handle(ctx: Ctx, text: string): Promise<string> {
           }
         }
       }
-      if (!(await use(orgId, "email"))) return overLimitMessage("email");
+      const unpaid = !paying(org);
+      if (!(await use(orgId, "email", new Date(), unpaid))) return overLimitMessage("email", unpaid);
       const res = await sendEmail(contact.email, emailFor(lead, org), org);
       if (res.ok) markStatus(lead, "contacted");
       else if (lead.status === "new") lead.status = "drafted";
