@@ -6,7 +6,7 @@ export type Pt = { lat: number; lon: number };
 export type Tile = { key: string; url: string; x: number; y: number };
 
 const SIZE = 256;
-export const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILES || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILES || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const ATTRIBUTION = process.env.NEXT_PUBLIC_MAP_ATTRIBUTION || "© OpenStreetMap contributors";
 
 /** Web Mercator pixel position at a zoom level. */

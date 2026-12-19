@@ -15,7 +15,7 @@ export function LegalPage({ title, children }: { title: string; children: React.
   );
 }
 
-export function Footer({ children }: { children?: React.ReactNode } = {}) {
+function Footer({ children }: { children?: React.ReactNode } = {}) {
   const who = [COMPANY.legalName, COMPANY.number && `Company no. ${COMPANY.number}`, COMPANY.address].filter(Boolean).join(" · ");
   return (
     <footer className="foot">

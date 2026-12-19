@@ -19,7 +19,7 @@ const MAX_NEW = 5;
 const fresh = (v: Venue, now: number) =>
   now - Date.parse(v.firstSeen) < NEW_WITHIN_MS || v.signals.some((s) => s.kind === "hiring" && now - Date.parse(s.at) < NEW_WITHIN_MS);
 
-export async function morningFor(m: Member, org: Org, venues: Venue[], now = new Date()): Promise<string | null> {
+async function morningFor(m: Member, org: Org, venues: Venue[], now = new Date()): Promise<string | null> {
   const t = now.getTime();
   const pipeline = await db().pipeline(org.id);
   const known = new Set(pipeline.map((l) => l.id));

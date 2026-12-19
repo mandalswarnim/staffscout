@@ -34,7 +34,7 @@ export async function notInterested(lead: Pick<VenueRow, "id" | "company" | "sta
 }
 
 /** Moves a venue to its next stage (contacted, talking, won) and says so. */
-export async function advance(lead: VenueRow) {
+async function advance(lead: VenueRow) {
   const step = nextStep(lead);
   if (!step?.to) return;
   const ok = await moveTo(lead.id, step.to);

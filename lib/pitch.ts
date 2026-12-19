@@ -33,7 +33,7 @@ export function dropClaims(body: string): string {
 
 // Why we're getting in touch: their job ads if they have any, otherwise the newest signal.
 // Most venues in the store have no ads (a new opening or upcoming events), so never assume roles.
-export function reasonFor(lead: Lead): string {
+function reasonFor(lead: Lead): string {
   const roles = lead.roles.slice(0, 2).join(" and ").toLowerCase();
   if (roles) return `I saw ${lead.company} is hiring for ${roles}.`;
   const kinds = new Set((lead.signals ?? []).map((s) => s.kind));

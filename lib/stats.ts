@@ -5,7 +5,7 @@ import { neon } from "@neondatabase/serverless";
 // demo org left out. A counter is only shown once it clears its floor, so the page never
 // advertises a small number.
 
-export type StatKey = "agencies" | "searches" | "emails" | "won";
+type StatKey = "agencies" | "searches" | "emails" | "won";
 export type Stat = { key: StatKey; label: string; value: number };
 
 const FLOORS: Record<StatKey, number> = {

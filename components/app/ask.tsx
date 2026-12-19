@@ -11,7 +11,7 @@ import { cn } from "cn";
 // number. Open it with the header button, the phone tab bar, useAsk().open(), the ASK_EVENT
 // window event or ?ask=1 in the address.
 
-export const ASK_EVENT = "staffscout:ask";
+const ASK_EVENT = "staffscout:ask";
 const CHANGED = "staffscout:changed";
 
 type Turn = { role: "user" | "agent"; text: string };
