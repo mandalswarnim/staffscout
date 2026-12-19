@@ -4,7 +4,7 @@ import { COMPANY } from "@/lib/company.ts";
 export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <>
-      <TopBar current="home" />
+      <TopBar />
       <main className="container page legal">
         <h1>{title}</h1>
         <p className="note">Last updated {COMPANY.updated}</p>

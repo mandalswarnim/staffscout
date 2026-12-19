@@ -5,7 +5,7 @@ import type { Lead } from "./types.ts";
 
 export const NUDGE_DAYS = [3, 7];
 
-/** Sets a lead's stage; marking it contacted starts the follow-up clock again. */
+/** Sets a lead's stage; only entering contacted from another stage starts the follow-up clock. */
 export function markStatus(lead: Lead, status: Lead["status"], now = new Date()): Lead {
   if (status === "contacted" && lead.status !== "contacted") {
     lead.contactedAt = now.toISOString();
