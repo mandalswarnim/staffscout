@@ -85,6 +85,7 @@ export async function message(me: Me, id: string): Promise<ActResult> {
 
 /** Keeps the agency's own edits to the subject and message before a rewrite or a send. */
 export async function keepEdits(me: Me, id: string, edits: { subject?: string; draft?: string }): Promise<boolean> {
+  if (!access(me.org).ok) return false;
   const lead = await db().getLead(me.org.id, id);
   if (!lead) return false;
   const draft = edits.draft?.trim().slice(0, 2000);
