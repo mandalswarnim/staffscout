@@ -189,7 +189,7 @@ export function whyOf(v: Venue, now = Date.now()): string {
 }
 
 /** "Soho" when the venue is near a known area, else the postcode district, else London. */
-export function areaLabel(v: Venue): string {
+function areaLabel(v: Venue): string {
   const hit = has(v)
     ? Object.entries(AREAS)
         .map(([n, a]) => [n, km(v as Point, a)] as const)
