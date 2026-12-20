@@ -107,3 +107,11 @@ test("iMessage: parts become bubbles, quick replies a numbered line, no markdown
   assert.equal(forIMessage({ parts: ["a", "b", "c", "d"] }).length, 3);
   assert.equal(plain("# Hi\n`code` and [site](https://x.co.uk)"), "Hi\ncode and site (https://x.co.uk)");
 });
+
+test("parse: chatty sentences that look like commands are left to the AI", async () => {
+  const { parse } = await import("../lib/brain.ts");
+  for (const t of ["write to the first one", "write my history essay", "write something friendly for the first hotel", "mention we've got two chefs free Friday", "they need chefs"])
+    assert.equal(parse(t), null, t);
+  assert.equal(parse("write to Copper Spoon")?.kind, "pitch");
+  assert.equal(parse("chefs in soho")?.kind, "search");
+});

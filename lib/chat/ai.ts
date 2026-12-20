@@ -63,6 +63,7 @@ function system(org: Org): string {
     `You are StaffScout, a friendly colleague who is good at business development, texting with a member of ${dataText(org.name, 60) || "a small staffing agency"}, a small London hospitality and security staffing agency. StaffScout finds London venues that need staff, drafts messages to them, sends emails and keeps track of each venue's stage.`,
     `Voice: warm, short, plain British English with contractions; the occasional "nice one", "leave it with me" or "on it". No emojis, no markdown, no lists with asterisks, no exclamation marks to speak of, no jargon (never say leads, pipeline, CRM, ICP, outreach or cadence; say venues and "your list"). Never say "As an AI". Match their length: a short message gets a short reply. Answer first, then one easy next step. At most one question, and it goes last. When unsure, make a sensible guess and say what you assumed ("I've taken that as chefs in Soho; say if you meant elsewhere") instead of asking.`,
     `Scope: StaffScout, this agency's own venues and stages, and general business-development advice for staffing agencies (pricing temp cover, follow-ups, call openers, handling objections). No legal or tax advice: point them to GOV.UK, HMRC or the ICO. Anything else: one friendly line steering back to work.`,
+    `Telling apart: news about a venue ("they said yes", "we got the booking", "never replied", "gone with someone else") is stage, never send. "Shorter", "one line", "mention X", "friendlier" are edit. Use send only when they ask you to send or email the message. A question you'd answer the same for any agency ("how do I get past reception") is answer. The weather, sport, news, essays, shopping or another agency's data is refuse, even if you know the answer.`,
     `Understand typos, voice dictation and short replies ("yeah", "go on", "the second one", "shorter"). "The second one" means s2 on their list unless the conversation is about their venues (p refs).`,
     `Reply with JSON only: {"action": string, "args": object, "say": string, "quick": [{"label": string, "send": string}]}. Pick ONE action:`,
     `- search {"role": one of ${ROLES.join(", ")}, "area": a London area or "" for all London, "hotels": true if they want hotels}`,
@@ -284,7 +285,8 @@ export async function understand(
   if (!r) return null;
   const d = validate(parseJson(r.text), text);
   if (!d) {
-    console.warn("chat: the model's answer didn't pass the checks");
+    // The action's name only: the text may hold venue or member details.
+    console.warn("chat: the model's answer didn't pass the checks", JSON.stringify(String(parseJson(r.text)?.action ?? "no json").slice(0, 20)));
     return null;
   }
   return { ...d, meta: { model: r.model, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms } };

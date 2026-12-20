@@ -5,7 +5,7 @@ import { access, blockedMessage } from "../billing.ts";
 import { redact } from "../privacy.ts";
 import { use } from "../limits.ts";
 import { llmReady } from "../llm.ts";
-import { parse, PENDING_MS, run, say, START, unknownReply } from "../brain.ts";
+import { helpReply, parse, PENDING_MS, run, say, START, unknownReply } from "../brain.ts";
 import { overBudget } from "./budget.ts";
 import { understand, type Decision } from "./ai.ts";
 import { asText } from "./format.ts";
@@ -28,7 +28,7 @@ export type ChatOpts = { onEvent?: (e: StreamEvent) => void; store?: Db };
 const NUMBER = /^\s*(?:#|no\.?\s*|number\s*|option\s*)?([1-3])\s*[.)!]?\s*$/i;
 const YES_WORD = "yes|yeah|yea|yep|yup|ye|go on|go for it|do it|go ahead|sure|ok|okay|please do|please|sounds good|perfect|great|lovely|then|that one";
 const YES = new RegExp(`^(?:\\s*(?:${YES_WORD})\\b[\\s,.!]*)+$`, "i");
-const NO = /^\s*(no|nah|nope|not now|not yet|no thanks|no thank you|leave it|leave it for now|skip it|cancel|don't|do not)\b[\s.!]*$/i;
+const NO = /^\s*(no|nah|nope|not now|not yet|no thanks|no thank you|leave it|leave it for now|skip it|cancel|don't|do not|hold off|hold on|wait|stop|don't send( it| that)?|do not send( it| that)?|not that one)\b[\s.!]*$/i;
 const AI_MS = 6000;
 
 /** What the member's text means once shortcuts are read: the command to run instead, if any. */
@@ -44,8 +44,9 @@ async function fromDecision(ctx: ChatCtx, d: Decision, store: Db, status: (t: st
   const meta = { action: d.kind, ...d.meta };
   if (!d.action) return { parts: d.say, ...(d.quick.length ? { quick: d.quick } : { quick: START }), meta };
   const r = await run(ctx, d.action, store, status);
-  // The model's line ("I've taken that as chefs in Soho.") goes first when the result has room.
-  const lead = d.action.kind === "help" || r.meta?.action === "missing" ? [] : d.say.slice(0, 1);
+  // Only a search keeps the model's line ("I've taken that as chefs in Soho."), so the model can
+  // never word a result itself (it might say "sent" when it was only asked).
+  const lead = d.action.kind === "search" && r.meta?.action === "search" ? d.say.slice(0, 1) : [];
   const parts = lead.length ? (r.parts.length < 3 ? [...lead, ...r.parts] : [`${lead[0]} ${r.parts[0]}`, ...r.parts.slice(1)]) : r.parts;
   return { ...r, parts, meta: { ...meta, action: r.meta?.action ?? d.kind } };
 }
@@ -70,6 +71,8 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
     if (NO.test(command)) return say("no", [`Fine, I won't send it. The draft for ${p.company} is saved if you change your mind.`], START);
   }
   if (NO.test(command)) return say("no", ["No problem. Just say when you want something else."], START);
+  // "yeah", "go on" or "2" with nothing offered: say what's on offer rather than guess.
+  if (command === text && (YES.test(text) || NUMBER.test(text)) && !s.quick?.length) return helpReply();
 
   const action = parse(command);
   if (action) return run(ctx, action, store, status);
