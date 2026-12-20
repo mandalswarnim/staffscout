@@ -14,7 +14,7 @@
     "rivals": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/rivals.ts",
     "report": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/report.ts",
     "eval:chat": "node --experimental-strip-types scripts/eval-chat.ts",
-    "test:mobile": "playwright test tests/mobile --workers=1"
+    "test:mobile": "playwright test -c tests/mobile/playwright.config.ts"
   },
   "dependencies": {
     "@clerk/backend": "^3.39.0",
