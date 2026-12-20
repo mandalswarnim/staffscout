@@ -4,12 +4,12 @@
   overflow: hidden;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 85% 85%, #ff907c, transparent 65%),
-    linear-gradient(130deg, #f8f5f2 15%, #ffd5b8 85%);
+    radial-gradient(ellipse at 85% 85%, #f5a695, transparent 65%),
+    linear-gradient(130deg, #dff1e5 15%, #ffd5b8 85%);
 }
 
 .shader-background[data-variant="ambient"] {
-  background: radial-gradient(ellipse at 80% 75%, #ffd5b8, #f8f5f2 80%);
+  background: radial-gradient(ellipse at 80% 75%, #ffd5b8, #dff1e5 80%);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { silk } from "./silk.ts";
 import "./shader-background.css";
 
 const ShaderScene = lazy(() => import("./shader-scene.tsx"));
@@ -27,10 +28,10 @@ class ShaderBoundary extends Component<{ children: ReactNode }> {
 }
 
 function ShaderBackground({
-  color1 = "#F8F5F2",
-  color2 = "#FF907C",
-  color3 = "#FFD5B8",
-  speed = 0.15,
+  color1 = silk.palette.ivory,
+  color2 = silk.palette.coral,
+  color3 = silk.palette.peach,
+  speed = silk.ambientSpeed,
   variant = "hero",
   className = "",
 }: Props) {

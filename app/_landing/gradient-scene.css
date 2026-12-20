@@ -1,4 +1,4 @@
-/* The coral signature: one slow WebGL gradient behind the hero demo, and one still echo of it
+/* The silk gradient: one slow WebGL gradient behind the hero demo, and one still echo of it
  * by the last call to action. The canvas itself lives in shader-background.tsx; this file only
  * places, masks and blends it into the paper, so there is never a visible rectangle.
  *
@@ -10,10 +10,11 @@
  */
 
 .lp {
-  --glow-ivory: oklch(98.4% 0.012 60);   /* #FFF8F2 */
-  --glow-coral: oklch(76% 0.13 32);      /* a touch deeper than #FF907C so it reads on paper */
-  --glow-apricot: oklch(89% 0.06 55);    /* #FFD5B8 */
-  --glow-blush: oklch(87% 0.055 30);     /* #FFC4B5 */
+  --glow-ivory: #f8f7f4;
+  --glow-coral: #f5a695;
+  --glow-apricot: #ffd5b8;
+  --glow-sage: #b8d5bc;
+  --glow-mint: #dff1e5;
 }
 
 /* One stacking context for the page, so the light sits behind the content and above the paper */
@@ -35,11 +36,11 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(44% 50% at 52% 54%, var(--glow-coral), transparent 76%),
-    radial-gradient(34% 40% at 32% 64%, var(--glow-blush), transparent 76%),
-    radial-gradient(38% 42% at 72% 36%, var(--glow-apricot), transparent 74%),
-    radial-gradient(22% 24% at 44% 30%, var(--glow-ivory), transparent 70%),
-    var(--color-paper);
+    radial-gradient(36% 48% at 30% 52%, var(--glow-sage), transparent 85%),
+    radial-gradient(40% 48% at 64% 56%, var(--glow-coral), transparent 80%),
+    radial-gradient(40% 40% at 74% 38%, var(--glow-apricot), transparent 85%),
+    radial-gradient(40% 44% at 40% 42%, var(--glow-mint), transparent 90%),
+    var(--glow-ivory);
 }
 /* The canvas sits over the still painting and fades in, so its first frame never pops */
 .glow .shader-background { background: none; animation: glow-in 1.6s var(--ease-out) both; }
@@ -75,7 +76,7 @@
   background:
     radial-gradient(46% 52% at 42% 60%, color-mix(in oklab, var(--glow-coral) 42%, transparent), transparent 74%),
     radial-gradient(42% 48% at 62% 44%, color-mix(in oklab, var(--glow-apricot) 60%, transparent), transparent 76%),
-    radial-gradient(30% 36% at 28% 40%, color-mix(in oklab, var(--glow-blush) 50%, transparent), transparent 74%);
+    radial-gradient(30% 36% at 28% 40%, color-mix(in oklab, var(--glow-sage) 50%, transparent), transparent 74%);
   -webkit-mask-image: radial-gradient(closest-side, #000 25%, transparent 100%);
   mask-image: radial-gradient(closest-side, #000 25%, transparent 100%);
 }

@@ -1,0 +1,206 @@
+/* Concept previews (/preview/<concept>, development only).
+ * The gradient leaves the demo and fills the whole hero, from under the nav to the counters,
+ * full-bleed. The shader keeps it calm behind the headline and fullest around the demo; a mask
+ * fades its foot into the page, so there is never an edge.
+ * Each concept retunes a handful of the landing page's own variables, nothing else. */
+
+.pv .hero { position: relative; }
+.pv-field {
+  position: absolute;
+  z-index: -1;
+  top: -72px;               /* up under the transparent nav */
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: var(--pv-still);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 80%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 80%, transparent 100%);
+}
+.pv-field__canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 900ms var(--ease-out); }
+.pv-field__canvas[data-live] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .pv-field__canvas { transition: none; } }
+
+/* The demo no longer needs a glow of its own; give it a little more air inside the field */
+.pv .hero__demo { margin-top: clamp(32px, 5vw, 64px); }
+
+/* A Organic Silk: ivory, peach, muted coral, sage. Ink actions; coral stays the signature. */
+.lp.pv[data-concept="silk"] {
+  --bg: #F7F3EC;
+  --pv-still:
+    radial-gradient(60% 50% at 70% 72%, #E9977F66, transparent 70%),
+    radial-gradient(50% 45% at 28% 80%, #B4C7A699, transparent 70%),
+    radial-gradient(55% 40% at 55% 55%, #F5D2B8aa, transparent 72%),
+    #F7F3EC;
+  --glow-coral: #E9977F;
+  --glow-apricot: #F5D2B8;
+  --glow-blush: #B4C7A6;
+}
+
+/* B Forest Aurora: white, mint, sage, emerald. The dashboard's forest green for actions. */
+.lp.pv[data-concept="aurora"] {
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --color-accent: #3E9A74;
+  --color-accent-2: #2E7A56;
+  --color-focus: #2E7A56;
+  --buff: #3E9A74;
+  --buff-hi: #2E7A56;
+  --color-board: #3B6B3D;
+  --color-board-type: #F5FAF6;
+  --pv-still:
+    radial-gradient(60% 45% at 62% 70%, #3E9A7440, transparent 72%),
+    radial-gradient(55% 40% at 30% 78%, #A6CDB0aa, transparent 70%),
+    radial-gradient(70% 45% at 50% 55%, #D3EEDFcc, transparent 72%),
+    #FFFFFF;
+  --glow-coral: #7FC3A0;
+  --glow-apricot: #D3EEDF;
+  --glow-blush: #B9DCC6;
+}
+.lp.pv[data-concept="aurora"] .btn:hover { background: #2F5A31; }
+
+/* C Liquid Porcelain: warm white, champagne, soft mint, forest in the depths. */
+.lp.pv[data-concept="porcelain"] {
+  --bg: #FBFAF6;
+  --surface: #FFFFFF;
+  --color-accent: #B8975E;
+  --color-accent-2: #8E7140;
+  --buff: #3B6B3D;
+  --buff-hi: #2F5A31;
+  --color-board: #23392A;
+  --color-board-type: #F7F4EC;
+  --pv-still:
+    radial-gradient(60% 45% at 66% 72%, #CFE8DAcc, transparent 72%),
+    radial-gradient(55% 45% at 30% 66%, #EBDDC3cc, transparent 70%),
+    radial-gradient(40% 30% at 52% 84%, #3B6B3D22, transparent 72%),
+    #FBFAF6;
+  --glow-coral: #CFE8DA;
+  --glow-apricot: #EBDDC3;
+  --glow-blush: #DCE9DF;
+}
+.lp.pv[data-concept="porcelain"] .btn:hover { background: #2F4A36; }
+
+/* The concept switcher: preview chrome only */
+.pv-switch {
+  position: fixed;
+  z-index: var(--z-toast);
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--color-cotton);
+  box-shadow: 0 0 0 1px oklch(20% 0.01 40 / 0.1), 0 10px 30px -10px oklch(20% 0.01 40 / 0.3);
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.lp .pv-switch a { padding: 7px 12px; border-radius: 8px; color: var(--color-muted); text-decoration: none; }
+.lp .pv-switch a:hover { color: var(--color-ink); background: var(--color-paper-2); }
+.lp .pv-switch a[aria-current="page"] { color: var(--color-cotton); background: var(--color-ink); }
+.pv-switch b { font-family: var(--font-outlier); font-weight: 400; opacity: 0.7; margin-right: 2px; }
+@media (max-width: 560px) {
+  .pv-switch { font-size: 0.72rem; }
+  .lp .pv-switch a { padding: 7px 8px; }
+  .pv-switch a:last-child { display: none; }
+}
+
+/* Green concepts: the demo's empty-state placeholders should not carry the coral paper tint */
+.lp.pv[data-concept="aurora"] .board-card { --color-paper-2: #EEF4F0; }
+.lp.pv[data-concept="porcelain"] .board-card { --color-paper-2: #F1F0EA; }
+
+/* Keep the control in reach independently of the height of the demo. */
+.pv .pv-motion {
+  position: fixed;
+  z-index: var(--z-toast);
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 15px 6px 8px;
+  border: 1px solid rgb(59 107 61 / 20%);
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 3px 14px rgb(20 55 35 / 10%);
+  color: #264b31;
+  font: 600 .8125rem/1.2 var(--font-body);
+  cursor: pointer;
+}
+.pv-motion__icon, .pv-motion__state {
+  display: inline-grid;
+  vertical-align: bottom;
+}
+.pv-motion__icon {
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e5f3e8;
+  color: #3b6b3d;
+}
+.pv-motion[aria-checked="true"] .pv-motion__icon { background: #3b6b3d; color: white; }
+.pv-motion svg { fill: currentColor; }
+.pv-motion__icon > *, .pv-motion__state > * { grid-area: 1 / 1; }
+.pv-motion[aria-checked="true"] :is(.pv-motion__icon, .pv-motion__state) > :last-child,
+.pv-motion[aria-checked="false"] :is(.pv-motion__icon, .pv-motion__state) > :first-child {
+  opacity: 0;
+  transform: translateY(3px) scale(.75);
+}
+.lp.pv .pv-motion:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+@media (hover: hover) {
+  .pv .pv-motion:hover { background: #f3faf5; border-color: #91b89b; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pv-motion, .pv-motion__icon, .pv-motion__icon > *, .pv-motion__state > * {
+    transition: transform 220ms var(--ease-out), opacity 160ms ease, background-color 220ms ease, color 220ms ease;
+  }
+  .pv-motion:active { transform: scale(.97); }
+}
+@media (max-width: 840px) {
+  .pv[data-concept="aurora"] .pv-switch { bottom: calc(70px + env(safe-area-inset-bottom)); }
+  .pv[data-concept="aurora"] { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+}
+
+/* Aurora's two phone demos share a light screen and graphite casing. */
+.pv[data-concept="aurora"] .phone {
+  --ink: #191c1b;
+  --muted: #616762;
+  --surface-2: #193c2b;
+  --green: var(--color-board);
+  --green-hi: var(--green);
+  --buff: var(--green);
+  --ink-2: #344539;
+  color-scheme: light;
+  background: #242627;
+  border-color: #141516;
+  box-shadow: inset 0 0 0 1px #494c4b, 0 28px 52px -22px rgb(20 60 41 / 32%), 0 8px 18px -10px rgb(18 40 28 / 22%);
+}
+.pv[data-concept="aurora"] .phone__screen { background: white; }
+.pv[data-concept="aurora"] .phone__head {
+  background: rgb(247 250 248 / 85%);
+  backdrop-filter: blur(12px);
+  border-color: #e1e6e2;
+}
+.pv[data-concept="aurora"] .phone :is(.im--bot, .bubble--agent) { background: #e9e9eb; color: var(--ink); }
+.pv[data-concept="aurora"] .phone :is(.im--me, .bubble--user, .composer .btn, .phone__send.is-on) {
+  background: var(--green);
+  color: white;
+}
+.pv[data-concept="aurora"] .phone :is(.phone__composer, .composer input, .chip) { border-color: #cbd4ce; }
+.pv[data-concept="aurora"] .phone__send { background: #e9e9eb; color: var(--muted); }
+.pv[data-concept="aurora"] .phone .chip:hover { background: #eef4f0; }
+.pv[data-concept="aurora"] .hd .phone { width: min(100%, 298px); }
+.pv[data-concept="aurora"] .hd .phone__screen { height: 596px; }
+.pv[data-concept="aurora"] .hd :is(.im, .phone__input) { font-size: .78rem; }
+@media (min-width: 861px) {
+  .pv[data-concept="aurora"] .hd__stage { grid-template-columns: 298px minmax(0, 1fr); }
+}
+@media (max-width: 400px) {
+  .pv[data-concept="aurora"] .hd__stage { padding-inline: 0; }
+}
