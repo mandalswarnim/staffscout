@@ -20,7 +20,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   if (!me) redirect("/onboarding");
   const open = (await cookies()).get("sidebar_state")?.value !== "false";
   return (
-    <AskProvider>
+    <AskProvider key={me.org.id + ":" + me.userId}>
       <CrumbProvider>
         <SidebarProvider defaultOpen={open}>
           <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:shadow">
