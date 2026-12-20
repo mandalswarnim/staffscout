@@ -23,7 +23,7 @@ import { LONDON } from "./geo.ts";
 // Who is talking: the pipeline is shared by everyone in the agency (org); each member keeps their
 // own last search, so "pitch 1" means their own list. The public demo only ever sees sample data
 // and cannot look up contacts or send email.
-export type Ctx = { org: Org; userId: string; demo?: boolean };
+export type Ctx = { org: Org; userId: string; demo?: boolean; outreachKey?: string };
 
 /** Which venue a command means: a number on the member's list (or the agency's list), a name, or an id. */
 export type Target = { n?: number; list?: "search" | "pipeline"; name?: string; id?: string };
@@ -516,7 +516,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
         }
         const unpaid = !paying(org);
         if (!(await use(orgId, "email", new Date(), unpaid))) return say("limit", [overLimitMessage("email", unpaid)]);
-        const res = await sendEmail(contact.email, emailFor(lead, org), org);
+        const res = await sendEmail(contact.email, emailFor(lead, org), org, undefined, ctx.outreachKey);
         if (res.ok) markStatus(lead, "contacted");
         else if (lead.status === "new") lead.status = "drafted";
         await save();

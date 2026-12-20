@@ -20,3 +20,19 @@ test("venues without job ads get a pitch and call script about why now, never 'h
   assert.doesNotMatch(callScript(base, p), /undefined|hiring a/);
   assert.match(templatePitch({ ...base, roles: ["Head Chef"] }, p), /is hiring for head chef/);
 });
+
+test("pitch edits redact both instructions and draft before contacting the model", async (t) => {
+  const { draftPitch } = await import("../lib/pitch.ts");
+  process.env.LLM_API_KEY = "stub";
+  process.env.LLM_BASE_URL = "https://example.test";
+  let body = "";
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    body = String(init.body);
+    return Response.json({ choices: [] });
+  });
+  const lead = { id: "v", company: "Venue", location: "London", roles: [], adCount: 0, newestAd: "", sector: "hotel" as const, score: 40, why: "", status: "new" as const, draft: "Call 07700 900123 or old@example.test" };
+  await draftPitch(lead, { name: "Agency", senderName: "Alex", pitch: "", proof: "" }, "Add 07700 900456 or new@example.test");
+  assert.doesNotMatch(body, /07700|example.test/);
+  assert.equal(body.match(/\[phone\]/g)?.length, 2);
+  assert.equal(body.match(/\[email\]/g)?.length, 2);
+});

@@ -44,11 +44,17 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.consumeLinkCode(code, `h_${run}`), null, "a code works once");
     assert.equal(await db.isLinked("user_1", org), true);
     assert.deepEqual(await db.memberByHandle(`h_${run}`), { userId: "user_1", orgId: org });
-    await db.setChat("user_1", org, `chat_${run}`);
+    const replacement = await db.createLinkCode("user_1", org);
+    await db.consumeLinkCode(replacement, `new_${run}`, `chat_${run}`);
+    assert.equal(await db.setChat("user_1", org, "stale", `h_${run}`), false);
     assert.ok((await db.morningMembers()).some((m) => m.chatId === `chat_${run}` && m.orgId === org));
     await db.setMorning("user_1", org, false);
     assert.equal((await db.morningMembers()).some((m) => m.chatId === `chat_${run}`), false, "morning off");
     await db.setMorning("user_1", org, true);
+    const pendingCode = await db.createLinkCode("user_1", org);
+    await db.unlink("user_1", org);
+    assert.equal(await db.consumeLinkCode(pendingCode, `new_${run}`, "old"), null);
+    await db.consumeLinkCode(await db.createLinkCode("user_1", org), `h_${run}`, `chat_${run}`);
 
     await db.saveSearch(org, "user_1", { leads: [lead("a"), lead("b")], selected: "a" });
     assert.deepEqual((await db.getSearch(org, "user_1")).leads.map((l) => l.id), ["a", "b"]);
@@ -89,6 +95,14 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.firstTime(evt), false);
     await db.forget(evt);
     assert.equal(await db.firstTime(evt), true);
+    await db.forget(evt);
+
+    assert.deepEqual(await db.claimLinq(evt), {});
+    assert.equal(await db.claimLinq(evt), "busy");
+    await db.saveLinq(evt, { remaining: ["last"] }, true);
+    assert.deepEqual(await db.claimLinq(evt), { remaining: ["last"] });
+    await db.saveLinq(evt, null);
+    assert.equal(await db.claimLinq(evt), "done");
     await db.forget(evt);
 
     await db.removeMember("user_1", org);

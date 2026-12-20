@@ -104,3 +104,20 @@ test("database dates: Infinity from the driver means never, bad values don't cra
   assert.equal(iso("not a date"), undefined);
   assert.equal(iso(null), undefined);
 });
+
+test("relinking replaces the chat, rejects stale refreshes and unlink revokes pending codes", async () => {
+  const store = db();
+  const user = "user_relink";
+  const org = "org_relink";
+  await ctx(user, org);
+  const issue = () => store.createLinkCode(user, org);
+  await store.consumeLinkCode(await issue(), "old_handle", "old_chat");
+  await store.consumeLinkCode(await issue(), "new_handle", "new_chat");
+  assert.equal(await store.setChat(user, org, "old_chat", "old_handle"), false);
+  assert.equal((await store.morningMembers()).find((m) => m.orgId === org)?.chatId, "new_chat");
+  assert.equal(await store.setChat(user, org, "updated_chat", "new_handle"), true);
+  const pending = await issue();
+  await store.unlink(user, org);
+  assert.equal(await store.consumeLinkCode(pending, "old_handle", "old_chat"), null);
+  assert.equal(await store.isLinked(user, org), false);
+});

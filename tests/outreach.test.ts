@@ -120,3 +120,17 @@ test("a new agency: 7-day trial, emails go to venues, but never without its own 
   assert.equal(sent[0].reply_to, "owner@fresh.co.uk");
   assert.equal(sent[0].subject, "Hi");
 });
+
+test("outreach retries carry the webhook's stable idempotency key", async (t) => {
+  process.env.RESEND_API_KEY = "stub";
+  const keys: (string | null)[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    keys.push(new Headers(init.headers).get("Idempotency-Key"));
+    return Response.json({});
+  });
+  const org = { name: "Agency", senderName: "Sam", replyTo: "sam@example.test", outreachLive: true };
+  for (let i = 0; i < 2; i++) {
+    await sendEmail("venue@example.test", { subject: "Hi", text: "Hello" }, org, undefined, "event-1");
+  }
+  assert.deepEqual(keys, ["event-1", "event-1"]);
+});

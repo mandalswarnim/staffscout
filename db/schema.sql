@@ -97,6 +97,9 @@ create table if not exists processed_events (
   at timestamptz not null default now()
 );
 
+-- Null for completed events. Pending Linq replies contain only redacted text.
+alter table processed_events add column if not exists pending jsonb;
+
 -- Venue store, filled nightly by /api/cron/collect from job boards, the food hygiene register,
 -- Companies House and event listings. Public business data shared by every agency, so no org_id;
 -- an agency's own copy of a venue lives in leads once they pitch it.
