@@ -238,8 +238,11 @@ const SOLE_TRADER_NOTE =
 const defined = <T extends object>(o: T): Partial<T> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
-/** Runs one action for this member. Every read and write is scoped to their agency. */
-export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply> {
+/**
+ * Runs one action for this member. Every read and write is scoped to their agency.
+ * `status` hears what it is doing ("Looking for venues near Soho…"), for the app's streaming chat.
+ */
+export async function run(ctx: Ctx, action: Action, store = db(), status: (text: string) => void = () => {}): Promise<Reply> {
   const { org, userId } = ctx;
   const orgId = org.id;
   const s = await store.getSearch(orgId, userId);
@@ -272,6 +275,7 @@ export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply
 
     case "today": {
       // Today's best venues that nobody in the agency has contacted yet.
+      status("Checking today's best venues…");
       if (ctx.demo) return say("today", [`In your own account I'll list today's best venues to call. Here, try "hotels hiring chefs".`], [Q.chefs]);
       const worked = new Set((await store.pipeline(orgId)).filter((l) => !["new", "drafted"].includes(l.status)).map((l) => l.id));
       const best = (await store.venuesNear(LONDON, 25, 2000))
@@ -395,6 +399,7 @@ export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply
 
     case "search": {
       const { role, area: place, hotels } = action;
+      status(`Looking for venues near ${place === "London" ? "you in London" : place.split(",")[0]}…`);
       if (!ctx.demo && !(await use(orgId, "search"))) return say("limit", [overLimitMessage("search")]);
       const { leads, live } = await findLeads(role, place, hotels, { demo: ctx.demo });
       if (s.leads.length) s.undo = { kind: "search", at: new Date().toISOString(), label: "the search", leads: s.leads };
@@ -433,6 +438,12 @@ export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply
         return draftPitch(lead, org, instruction);
       };
 
+      status(
+        action.kind === "pitch" ? `Researching ${lead.company} and writing a draft…`
+        : action.kind === "edit" ? "Rewriting the draft…"
+        : action.kind === "call" ? `Finding a number for ${lead.company}…`
+        : "Checking the address and sending…",
+      );
       if (action.kind === "edit") {
         if (!action.instruction.trim()) return say("edit", [`What should I change? For example "edit ${n} shorter".`], [Q.shorter(n), Q.friendlier(n)]);
         const d = await draft(action.instruction);

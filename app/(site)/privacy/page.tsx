@@ -10,7 +10,7 @@ const PROCESSORS: [string, string, string][] = [
   ["Stripe", "Payments and invoices", "USA / EU"],
   ["Linq", "iMessage delivery", "USA"],
   ["Resend", "Email delivery", "USA"],
-  ["Nebius", "AI drafting of outreach messages", "EU"],
+  ["Nebius", "AI that reads chat messages to StaffScout and drafts outreach messages", "EU"],
   ["Adzuna and Reed", "Public job ads (we send only search words)", "UK"],
   ["Companies House", "Public company register (we send only venue names)", "UK"],
   ["Food Standards Agency", "Public food hygiene register (we send only map areas)", "UK"],
@@ -35,8 +35,8 @@ export default function Privacy() {
         <li><strong>Account details</strong>: name, email, and sign-in method (password or Google/LinkedIn), held by Clerk.</li>
         <li><strong>Billing details</strong>: business name, address, VAT number and payment card, held by Stripe. We never see full card numbers.</li>
         <li><strong>Your iMessage handle</strong>: stored only as a keyed one-way hash so we can recognise your messages; we do not keep the number or Apple ID itself. We also keep our messaging provider&rsquo;s reference for your conversation so we can send your morning summary; text &ldquo;morning off&rdquo; to stop it.</li>
-        <li><strong>Conversations with StaffScout</strong>: stored with phone numbers and email addresses masked, so your team can see its history.</li>
-        <li><strong>Usage counts</strong>: how many searches, drafts and emails your agency uses, for fair-use limits.</li>
+        <li><strong>Conversations with StaffScout</strong>: stored with phone numbers and email addresses masked, so your team can see its history. When a message isn&rsquo;t an exact command, our AI provider (Nebius) reads it so StaffScout can understand and reply. It receives that message and your own last 10 messages with StaffScout, with phone numbers and email addresses masked, plus your agency&rsquo;s list of venues and counts such as how many you contacted this week. It never receives other agencies&rsquo; data, or the names, emails or phone numbers of venue staff. Exact commands such as &ldquo;pitch 1&rdquo; are not sent to it.</li>
+        <li><strong>Usage counts</strong>: how many searches, drafts, emails and AI-read chat messages your agency uses, for fair-use limits, and the AI&rsquo;s token counts and cost (no message content), for our spending cap.</li>
       </ul>
       <p>We use this to provide the service, take payment, keep it secure and support you. The legal bases are performing our contract with your agency and our legitimate interest in running and protecting the service. We keep account data while your agency is a customer and delete it within 30 days of closure, except invoices and payment records, which we keep for 6 years as UK tax law requires.</p>
 
@@ -60,7 +60,7 @@ export default function Privacy() {
       <p>We use only the cookies needed to keep you signed in (set by Clerk) and to take payment (set by Stripe on its checkout pages). We do not use advertising or analytics cookies.</p>
 
       <h2>Who we share data with</h2>
-      <p>We use these providers. Those that hold your data (hosting, database, sign-in, payments, messaging, email and AI drafting) work under contracts that protect it. The public data sources receive only search words, venue names, postcodes or map areas, never information about you or your agency. Where data leaves the UK it is covered by UK adequacy regulations or the International Data Transfer Addendum.</p>
+      <p>We use these providers. Those that hold your data (hosting, database, sign-in, payments, messaging, email and AI) work under contracts that protect it. The public data sources receive only search words, venue names, postcodes or map areas, never information about you or your agency. Where data leaves the UK it is covered by UK adequacy regulations or the International Data Transfer Addendum.</p>
       <table className="table">
         <thead><tr><th scope="col">Provider</th><th scope="col">Purpose</th><th scope="col">Location</th></tr></thead>
         <tbody>{PROCESSORS.map(([n, p, l]) => <tr key={n}><td>{n}</td><td>{p}</td><td>{l}</td></tr>)}</tbody>

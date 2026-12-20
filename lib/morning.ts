@@ -2,7 +2,9 @@ import { db, type Member } from "./db.ts";
 import { access } from "./billing.ts";
 import { LONDON } from "./geo.ts";
 import { stillMember, type OrgLister } from "./membership.ts";
-import { sendToChat } from "./linq.ts";
+import { sendBubbles } from "./linq.ts";
+import { asText, forIMessage } from "./chat/format.ts";
+import type { QuickReply, Reply } from "./chat/types.ts";
 import { redact } from "./privacy.ts";
 import { followUpDue } from "./followup.ts";
 import { reachable, venueToLead } from "./venues.ts";
@@ -19,7 +21,7 @@ const MAX_NEW = 5;
 const fresh = (v: Venue, now: number) =>
   now - Date.parse(v.firstSeen) < NEW_WITHIN_MS || v.signals.some((s) => s.kind === "hiring" && now - Date.parse(s.at) < NEW_WITHIN_MS);
 
-async function morningFor(m: Member, org: Org, venues: Venue[], now = new Date()): Promise<string | null> {
+async function morningFor(m: Member, org: Org, venues: Venue[], now = new Date()): Promise<Reply | null> {
   const t = now.getTime();
   const pipeline = await db().pipeline(org.id);
   const known = new Set(pipeline.map((l) => l.id));
@@ -37,23 +39,33 @@ async function morningFor(m: Member, org: Org, venues: Venue[], now = new Date()
   // The numbers in the text are the member's list, so "pitch 2" works straight away.
   const s = await db().getSearch(org.id, m.userId);
   s.leads = [...picks, ...due.map((x) => x.l)];
-  await db().saveSearch(org.id, m.userId, s);
   for (const { l } of due) await db().saveLead(org.id, { ...l, followUps: (l.followUps ?? 0) + 1 });
 
-  const lines: string[] = ["Good morning."];
+  // One bubble for the new venues, one for follow-ups, then the next step as quick replies.
+  const f = picks.length + 1;
+  const parts: string[] = [];
   if (picks.length) {
-    lines.push(`${picks.length} new venue${picks.length > 1 ? "s" : ""} that may need staff:`);
-    picks.forEach((l, i) => lines.push(`${i + 1}. ${l.company} (${l.location.split(",")[0]}), score ${l.score}\n   ${l.why}`));
+    parts.push(
+      `Good morning. ${picks.length} new venue${picks.length > 1 ? "s" : ""} that may need staff:\n\n` +
+        picks.map((l, i) => `${i + 1}. ${l.company} (${l.location.split(",")[0]})\n   ${l.why}`).join("\n"),
+    );
   }
   if (due.length) {
-    lines.push(`Follow up${due.length > 1 ? " these" : ""}, no reply yet:`);
-    due.forEach(({ l, days }, i) => lines.push(`${picks.length + i + 1}. ${l.company}: contacted ${days} days ago`));
+    parts.push(
+      `${picks.length ? "" : "Good morning. "}Worth a follow-up, no reply yet:\n` +
+        due.map(({ l, days }, i) => `${picks.length + i + 1}. ${l.company}: contacted ${days} days ago`).join("\n"),
+    );
   }
-  const f = picks.length + 1;
-  if (picks.length) lines.push(`Say "pitch 1" to write to the first one.${due.length ? ` For a follow-up: "edit ${f} short follow-up", then "email ${f}".` : ""}`);
-  else lines.push(`For a follow-up: "edit 1 short follow-up", then "email 1".`);
-  lines.push(`Text "morning off" to stop these.`);
-  return lines.join("\n\n");
+  parts.push(picks.length ? `Want me to write to the first one? (Say "morning off" to stop these.)` : `Want me to write a short follow-up? (Say "morning off" to stop these.)`);
+  const quick: QuickReply[] = [
+    ...(picks.length ? [{ label: "Write to the first one", send: "pitch 1" }] : []),
+    ...(due.length ? [{ label: "Write a follow-up", send: `edit ${f} short follow-up` }] : []),
+    ...(picks.length > 1 ? [{ label: "Write to the second one", send: "pitch 2" }] : []),
+  ].slice(0, 3);
+  // The quick replies are kept with the list, so "1" works as a reply to the text.
+  s.quick = quick;
+  await db().saveSearch(org.id, m.userId, s);
+  return { parts, quick, meta: { action: "morning" } };
 }
 
 export async function runMorning(now = new Date(), list?: OrgLister): Promise<{ members: number; sent: number; skipped: number }> {
@@ -82,13 +94,13 @@ export async function runMorning(now = new Date(), list?: OrgLister): Promise<{ 
       continue;
     }
     try {
-      const text = await morningFor(m, org, venues, now);
-      if (!text) {
+      const reply = await morningFor(m, org, venues, now);
+      if (!reply) {
         skipped++;
         continue;
       }
-      if (!(await sendToChat(m.chatId, text))) throw new Error("Linq did not accept the message");
-      await db().addTurn(org.id, { at: now.toISOString(), user: m.userId, role: "agent", text: redact(text) });
+      if (!(await sendBubbles(m.chatId, forIMessage(reply)))) throw new Error("Linq did not accept the message");
+      await db().addTurn(org.id, { at: now.toISOString(), user: m.userId, role: "agent", text: redact(asText(reply)) });
       sent++;
     } catch (e) {
       await db().forget(id);

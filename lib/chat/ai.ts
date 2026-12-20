@@ -6,6 +6,7 @@ import { normaliseRole } from "../jobs.ts";
 import { STAGE_WORD, type Action, type Target } from "../brain.ts";
 import { factsFor } from "./facts.ts";
 import { plain } from "./format.ts";
+import { redact } from "../privacy.ts";
 
 // The AI layer: one LLM call reads a free-text message and picks ONE action from a fixed list,
 // returning JSON { action, args, say, quick }. The result is checked strictly here before anything
@@ -199,14 +200,60 @@ export function validate(out: Record<string, unknown> | null, userText: string):
       if (typeof args.on !== "boolean") return null;
       return words("morning") ? reply("morning", { kind: "morning", on: args.on }) : refused(`Say "morning off" or "morning on" to change the daily text.`);
     case "block": {
-      const email = typeof args.email === "string" ? args.email.trim().toLowerCase() : "";
       const typed = (userText.match(EMAIL) ?? []).map((e) => e.toLowerCase());
+      // The model sees "[email]" in place of an address, so it may hand that back: use the one typed.
+      const asked = typeof args.email === "string" ? args.email.trim().toLowerCase() : "";
+      const email = typed.includes(asked) ? asked : typed.length === 1 && (!asked || asked.includes("[email]")) ? typed[0] : "";
       // Only an address the member typed themselves, in a message that asks to stop emailing it.
-      if (!email || !typed.includes(email) || !words("block")) return refused(`To stop emailing someone, say "block" and their address.`);
+      if (!email || !words("block")) return refused(`To stop emailing someone, say "block" and their address.`);
       return reply("block", { kind: "block", email });
     }
   }
   return null;
+}
+
+/**
+ * Streams the "say" value out of JSON as the model writes it, decoding escapes, so the app can show
+ * the words as they come. Whatever is streamed is replaced by the final, checked reply.
+ */
+export function sayStreamer(onText: (s: string) => void): (chunk: string) => void {
+  let buf = "";
+  let pos = -1;
+  let done = false;
+  const ESC: Record<string, string> = { n: "\n", t: " ", r: "", '"': '"', "\\": "\\", "/": "/", b: "", f: "" };
+  return (chunk) => {
+    if (done) return;
+    buf += chunk;
+    if (pos < 0) {
+      const m = /"say"\s*:\s*"/.exec(buf);
+      if (!m) return;
+      pos = m.index + m[0].length;
+    }
+    let out = "";
+    while (pos < buf.length) {
+      const c = buf[pos];
+      if (c === "\\") {
+        if (pos + 1 >= buf.length) break;
+        const n = buf[pos + 1];
+        if (n === "u") {
+          if (pos + 6 > buf.length) break;
+          out += String.fromCharCode(parseInt(buf.slice(pos + 2, pos + 6), 16) || 32);
+          pos += 6;
+          continue;
+        }
+        out += ESC[n] ?? n;
+        pos += 2;
+        continue;
+      }
+      if (c === '"') {
+        done = true;
+        break;
+      }
+      out += c;
+      pos++;
+    }
+    if (out) onText(out);
+  };
 }
 
 /**
@@ -218,7 +265,7 @@ export async function understand(
   text: string,
   s: Search,
   store: Db,
-  { timeoutMs = 6000 }: { timeoutMs?: number } = {},
+  { timeoutMs = 6000, onSay }: { timeoutMs?: number; onSay?: (text: string) => void } = {},
 ): Promise<Decision | null> {
   const [history, pipeline, facts] = await Promise.all([
     store.memberTurns(ctx.org.id, ctx.userId, 10),
@@ -228,9 +275,10 @@ export async function understand(
   const messages: LlmMessage[] = [
     { role: "system", content: system(ctx.org) },
     ...history.map((t: Turn): LlmMessage => ({ role: t.role === "user" ? "user" : "assistant", content: t.text.slice(0, 600) })),
-    { role: "user", content: context(text, s, pipeline, facts) },
+    // Phone numbers and email addresses are masked, as in stored turns; validate() reads the original.
+    { role: "user", content: context(redact(text), s, pipeline, facts) },
   ];
-  const r = await llm(messages, { json: true, timeoutMs, maxTokens: 350, temperature: 0.3 });
+  const r = await llm(messages, { json: true, timeoutMs, maxTokens: 350, temperature: 0.3, ...(onSay ? { onDelta: sayStreamer(onSay) } : {}) });
   if (!r) return null;
   const d = validate(parseJson(r.text), text);
   if (!d) {
