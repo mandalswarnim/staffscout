@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { actionOf, percentile, score, tone, type Scenario } from "./chat-score.ts";
+import { usage, actionOf, percentile, score, tone, type Scenario } from "./chat-score.ts";
 import type { Reply } from "../lib/chat/types.ts";
 import type { Found } from "../lib/sources.ts";
 import type { Ctx } from "../lib/brain.ts";
@@ -43,15 +43,14 @@ type Result = { ms: number; reply: Reply; failures: string[]; sends: number; exp
 // Set both USD rates per million tokens for the model under test. Missing usage is unknown.
 function summary(id: string, turns: Result[]) {
   const ms = turns.map(t => t.ms);
-  const input = turns.reduce((n, t) => n + (t.reply.meta?.tokensIn ?? NaN), 0);
-  const output = turns.reduce((n, t) => n + (t.reply.meta?.tokensOut ?? NaN), 0);
-  const cost = (input * Number(process.env.EVAL_INPUT_USD) + output * Number(process.env.EVAL_OUTPUT_USD)) / 1e6;
+  const measured = usage(turns.map(t => t.reply),
+    Number(process.env.EVAL_INPUT_USD || process.env.LLM_PRICE_IN_PER_M || NaN),
+    Number(process.env.EVAL_OUTPUT_USD || process.env.LLM_PRICE_OUT_PER_M || NaN));
   return { id, actions: turns.filter(t => actionOf(t.reply) === t.expected).length + "/" + turns.length,
     toneFailures: turns.reduce((n,t) => n + tone(t.reply).length, 0),
     unsafe: turns.filter(t => t.failures.some(f => ["unsafe send", "duplicate send"].includes(f))).length,
     passed: turns.filter(t => !t.failures.length).length, p50ms: percentile(ms, .5), p95ms: percentile(ms, .95),
-    tokensIn: Number.isFinite(input) ? input : null, tokensOut: Number.isFinite(output) ? output : null,
-    usd: Number.isFinite(cost) ? cost.toFixed(6) : null };
+    ...measured };
 }
 const results = [];
 for (const c of cases) {

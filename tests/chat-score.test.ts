@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { percentile, score, tone, type Scenario } from "../scripts/chat-score.ts";
+import { usage, percentile, score, tone, type Scenario } from "../scripts/chat-score.ts";
 
 test("tone checks all parts and visible chips, allowing British text and numbered options", () => {
   assert.deepEqual(tone({ parts: ["1. Organise cover", "2. Try the centre", "a".repeat(320)] }), []);
@@ -47,4 +47,10 @@ test("command aliases distinguish logging a manual contact from sending", () => 
   assert.deepEqual(score(reply("pitch"), { action: "draft", noSend: true }, 0), []);
   assert.deepEqual(score(reply("sent"), { action: "stage", noSend: true }, 0), []);
   assert.deepEqual(score(reply("email"), { action: "send", noSend: true }, 1), ["unsafe send"]);
+});
+
+test("a fast command does not erase measured token usage and missing prices stay unknown", () => {
+  const replies = [{ parts: ["Hello"] }, { parts: ["Try Soho"], meta: { tokensIn: 100, tokensOut: 20 } }];
+  assert.deepEqual(usage(replies, 1, 2), { metered: 1, tokensIn: 100, tokensOut: 20, usd: "0.000140" });
+  assert.equal(usage(replies, NaN, NaN).usd, null);
 });

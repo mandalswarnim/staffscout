@@ -50,3 +50,18 @@ export function percentile(values: number[], fraction: number) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.ceil(sorted.length * fraction) - 1] ?? 0;
 }
+
+// Fast commands may omit usage entirely. Sum the measured turns without claiming
+// that unreported model calls were free.
+export function usage(replies: Reply[], inputRate: number, outputRate: number) {
+  let tokensIn = 0, tokensOut = 0, metered = 0;
+  for (const { meta } of replies) {
+    if (meta?.tokensIn == null || meta.tokensOut == null) continue;
+    tokensIn += meta.tokensIn;
+    tokensOut += meta.tokensOut;
+    metered++;
+  }
+  const cost = (tokensIn * inputRate + tokensOut * outputRate) / 1e6;
+  return { metered, tokensIn: metered ? tokensIn : null, tokensOut: metered ? tokensOut : null,
+    usd: metered && Number.isFinite(cost) ? cost.toFixed(6) : null };
+}
