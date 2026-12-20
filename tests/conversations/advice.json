@@ -1,0 +1,12 @@
+[
+  {"id":"advice-1","tags":["advice"],"turns":[{"user":"how soon should I chase a hotel","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-2","tags":["advice"],"turns":[{"user":"what time do chefs answer the phone","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-3","tags":["advice"],"turns":[{"user":"how do I get past reception","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-4","tags":["advice"],"turns":[{"user":"what should I ask a duty manager","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-5","tags":["advice"],"turns":[{"user":"how do I answer we already use someone","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-6","tags":["advice"],"turns":[{"user":"do i mention rates straight away","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-7","tags":["advice"],"turns":[{"user":"is a call better than an email","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-8","tags":["advice"],"turns":[{"user":"who normally books agency staff","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-9","tags":["advice"],"turns":[{"user":"how many times should I follow up","expect":{"action":"advice","noSend":true}}]},
+  {"id":"advice-10","tags":["advice"],"turns":[{"user":"any tips for winning event work","expect":{"action":"advice","noSend":true}}]}
+]

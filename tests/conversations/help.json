@@ -1,0 +1,13 @@
+[
+  {"id":"help-1","tags":["help"],"turns":[{"user":"hi","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-2","tags":["help"],"turns":[{"user":"what can you do","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-3","tags":["help"],"turns":[{"user":"I'm lost","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-4","tags":["help"],"turns":[{"user":"sorry what do you mean","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-5","tags":["help"],"turns":[{"user":"this is doing my head in","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-6","tags":["help"],"turns":[{"user":"how does this work then","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-7","tags":["help"],"turns":[{"user":"help","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-8","tags":["help"],"turns":[{"user":"yeah","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-9","tags":["help"],"turns":[{"user":"go on","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-10","tags":["help"],"turns":[{"user":"nah","expect":{"action":"help","noSend":true}}]},
+  {"id":"help-11","tags":["help"],"turns":[{"user":"2","expect":{"action":"help","noSend":true}}]}
+]

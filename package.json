@@ -12,7 +12,9 @@
     "collect": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/collect.ts",
     "optout": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/optout.ts",
     "rivals": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/rivals.ts",
-    "report": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/report.ts"
+    "report": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/report.ts",
+    "eval:chat": "node --experimental-strip-types scripts/eval-chat.ts",
+    "test:mobile": "playwright test tests/mobile --workers=1"
   },
   "dependencies": {
     "@clerk/backend": "^3.39.0",
@@ -37,9 +39,11 @@
     "undici": "^7.30.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.10.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.7.0"
   },
   "overrides": {

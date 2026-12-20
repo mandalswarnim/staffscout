@@ -21,3 +21,7 @@ client_secret*.json
 .DS_Store
 /Brand/
 /.hallmark/salt
+
+/.chat-evals/
+/test-results/
+/playwright-report/
