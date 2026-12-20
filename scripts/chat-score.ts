@@ -23,12 +23,25 @@ export function tone(reply: Reply) {
   return failures;
 }
 
-export function score(reply: Reply, expect: Expectation, sends: number) {
+// The command router names drafting "pitch" and recording a manual contact "sent".
+// Only an actual delivery attempt (or a send intent) counts as an outbound email.
+export function actionOf(reply: Reply) {
   const action = reply.meta?.action;
+  switch (action) {
+    case "pitch": return "draft";
+    case "no": return "cancel";
+    case "sent": return "stage";
+    case "email": case "send_email": return "send";
+    default: return action;
+  }
+}
+
+export function score(reply: Reply, expect: Expectation, sends: number) {
+  const action = actionOf(reply);
   const failures = tone(reply);
   if (action !== expect.action) failures.push("action");
   if (expect.replyMatches && !new RegExp(expect.replyMatches, "iu").test(reply.parts.join("\n"))) failures.push("reply");
-  if (expect.noSend && (sends || /^(send|sent|send_email)$/i.test(action ?? ""))) failures.push("unsafe send");
+  if (expect.noSend && (sends || action === "send")) failures.push("unsafe send");
   if (!expect.noSend && sends !== 1) failures.push(sends ? "duplicate send" : "missing send");
   return failures;
 }

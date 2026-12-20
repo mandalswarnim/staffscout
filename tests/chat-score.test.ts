@@ -41,3 +41,10 @@ test("cases are unique and permit sending only after a confirmation and explicit
   }
   assert.ok(ids.size >= 80);
 });
+
+test("command aliases distinguish logging a manual contact from sending", () => {
+  const reply = (action: string) => ({ parts: ["Done."], meta: { action } });
+  assert.deepEqual(score(reply("pitch"), { action: "draft", noSend: true }, 0), []);
+  assert.deepEqual(score(reply("sent"), { action: "stage", noSend: true }, 0), []);
+  assert.deepEqual(score(reply("email"), { action: "send", noSend: true }, 1), ["unsafe send"]);
+});

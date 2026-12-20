@@ -22,7 +22,7 @@
   {"id":"search-21","tags":["search","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search","noSend":true}},{"user":"actually Camden","expect":{"action":"search","noSend":true}}]},
   {"id":"search-22","tags":["search","multi-turn"],"turns":[{"user":"bars in soho","expect":{"action":"search","noSend":true}},{"user":"no sorry shoreditch","expect":{"action":"search","noSend":true}}]},
   {"id":"search-23","tags":["search","multi-turn"],"turns":[{"user":"find restaurants","expect":{"action":"search","noSend":true}},{"user":"only ones with a phone number","expect":{"action":"search","noSend":true}}]},
-  {"id":"search-24","tags":["search","multi-turn"],"turns":[{"user":"show me hotels","expect":{"action":"search","noSend":true}},{"user":"more","expect":{"action":"search","noSend":true}}]},
+  {"id":"search-24","tags":["search","multi-turn"],"turns":[{"user":"show me hotels","expect":{"action":"search","noSend":true}},{"user":"more","expect":{"action":"more","noSend":true}}]},
   {"id":"search-25","tags":["search","multi-turn"],"turns":[{"user":"security in Camden","expect":{"action":"search","noSend":true}},{"user":"same but in Soho","expect":{"action":"search","noSend":true}}]},
   {"id":"search-26","tags":["search","multi-turn"],"turns":[{"user":"find hotels","expect":{"action":"search","noSend":true}},{"user":"nah I said restaurants","expect":{"action":"search","noSend":true}}]}
 ]

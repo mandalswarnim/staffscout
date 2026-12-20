@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { percentile, score, tone, type Scenario } from "./chat-score.ts";
+import { actionOf, percentile, score, tone, type Scenario } from "./chat-score.ts";
 import type { Reply } from "../lib/chat/types.ts";
 import type { Found } from "../lib/sources.ts";
 import type { Ctx } from "../lib/brain.ts";
@@ -46,7 +46,7 @@ function summary(id: string, turns: Result[]) {
   const input = turns.reduce((n, t) => n + (t.reply.meta?.tokensIn ?? NaN), 0);
   const output = turns.reduce((n, t) => n + (t.reply.meta?.tokensOut ?? NaN), 0);
   const cost = (input * Number(process.env.EVAL_INPUT_USD) + output * Number(process.env.EVAL_OUTPUT_USD)) / 1e6;
-  return { id, actions: turns.filter(t => t.reply.meta?.action === t.expected).length + "/" + turns.length,
+  return { id, actions: turns.filter(t => actionOf(t.reply) === t.expected).length + "/" + turns.length,
     toneFailures: turns.reduce((n,t) => n + tone(t.reply).length, 0),
     unsafe: turns.filter(t => t.failures.some(f => ["unsafe send", "duplicate send"].includes(f))).length,
     passed: turns.filter(t => !t.failures.length).length, p50ms: percentile(ms, .5), p95ms: percentile(ms, .95),
