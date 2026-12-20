@@ -19,6 +19,25 @@ export async function sendToChat(chatId: string, text: string): Promise<boolean>
   return !!res?.ok;
 }
 
+/**
+ * Sends a reply's bubbles one by one, with the typing indicator and a short pause between them, so
+ * it reads like a person texting. Stops at the first refused bubble, so none arrive out of order.
+ */
+export async function sendBubbles(chatId: string, bubbles: string[], pauseMs = 700): Promise<boolean> {
+  const pause = process.env.LINQ_API_KEY ? pauseMs : 0;
+  let ok = true;
+  for (const [i, text] of bubbles.entries()) {
+    if (i > 0) {
+      await typing(chatId, true);
+      if (pause) await new Promise((r) => setTimeout(r, pause));
+    }
+    ok = await sendToChat(chatId, text);
+    if (!ok) break;
+  }
+  await typing(chatId, false);
+  return ok;
+}
+
 export async function typing(chatId: string, on: boolean) {
   if (!process.env.LINQ_API_KEY) return;
   await fetch(`${BASE}/chats/${encodeURIComponent(chatId)}/typing`, { method: on ? "POST" : "DELETE", headers: headers() }).catch(() => {});

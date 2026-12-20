@@ -4,7 +4,7 @@ import { forIMessage } from "@/lib/chat/format.ts";
 import { db } from "@/lib/db.ts";
 import { stillMember } from "@/lib/membership.ts";
 import { hashUser } from "@/lib/privacy.ts";
-import { parseInbound, sendToChat, typing, verify } from "@/lib/linq.ts";
+import { parseInbound, sendBubbles, sendToChat, typing, verify } from "@/lib/linq.ts";
 import { linkTryAllowed } from "@/lib/ratelimit.ts";
 
 export const dynamic = "force-dynamic";
@@ -63,8 +63,8 @@ export async function POST(req: Request) {
     await typing(chatId, true);
     // chat() checks access() first, then records both turns redacted.
     const reply = await chat({ org, userId: member!.userId }, msg.text);
-    await sendToChat(chatId, forIMessage(reply).join("\n\n"));
-    await typing(chatId, false);
+    // One bubble per part, the typing indicator between them.
+    await sendBubbles(chatId, forIMessage(reply));
   });
   return Response.json({ ok: true });
 }

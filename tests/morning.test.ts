@@ -42,7 +42,8 @@ test("morning message: new venues and due follow-ups, numbered so 'pitch 1' work
   process.env.LINQ_API_KEY = "test";
   t.after(() => delete process.env.LINQ_API_KEY);
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-    sent.push({ url: String(url), text: JSON.parse(String(init.body)).message.parts[0].value });
+    // Typing indicators have no body; only messages are recorded.
+    if (String(url).endsWith("/messages")) sent.push({ url: String(url), text: JSON.parse(String(init.body)).message.parts[0].value });
     return new Response("{}");
   });
 
@@ -57,9 +58,10 @@ test("morning message: new venues and due follow-ups, numbered so 'pitch 1' work
 
   const r = await runMorning(now);
   const mine = sent.filter((s) => s.url.includes("chat_user_am"));
-  assert.equal(mine.length, 1);
+  assert.equal(mine.length, 3, "three bubbles: new venues, follow-ups, next step");
   assert.ok(r.sent >= 1);
-  const text = mine[0].text;
+  const text = mine.map((m) => m.text).join("\n\n");
+  assert.match(mine[2].text, /Reply 1 to write to the first one/);
   assert.match(text, /Good morning/);
   assert.match(text, /1\. (Morning Grill|Dawn Bar)/);
   assert.match(text, /3\. Old Cafe: contacted 3 days ago/);
@@ -69,7 +71,7 @@ test("morning message: new venues and due follow-ups, numbered so 'pitch 1' work
   assert.match(await handle(u, "pitch 1"), /Draft for (Morning Grill|Dawn Bar)/, "the text's numbers are the member's list");
 
   await runMorning(now);
-  assert.equal(sent.filter((s) => s.url.includes("chat_user_am")).length, 1, "only once a day");
+  assert.equal(sent.filter((s) => s.url.includes("chat_user_am")).length, 3, "only once a day");
 });
 
 test("no morning message when turned off, when unlinked, or when the agency has lapsed", async (t) => {
@@ -109,7 +111,7 @@ test("a failed send is retried by the next run the same day", async (t) => {
   process.env.LINQ_API_KEY = "test";
   t.after(() => delete process.env.LINQ_API_KEY);
   t.mock.method(globalThis, "fetch", async (url: string) => {
-    if (String(url).includes("chat_user_retry")) sent.push(String(url));
+    if (String(url).includes("chat_user_retry") && String(url).endsWith("/messages")) sent.push(String(url));
     return new Response("{}", { status: ok ? 200 : 500 });
   });
   const now = new Date();
@@ -122,5 +124,5 @@ test("a failed send is retried by the next run the same day", async (t) => {
   await runMorning(now);
   ok = true;
   await runMorning(now);
-  assert.equal(sent.length, 2, "tried, failed, tried again");
+  assert.equal(sent.length, 3, "one refused bubble (the rest held back), then the whole message the next run");
 });

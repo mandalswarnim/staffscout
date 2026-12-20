@@ -5,7 +5,7 @@ import { access, blockedMessage } from "../billing.ts";
 import { redact } from "../privacy.ts";
 import { use } from "../limits.ts";
 import { llmReady } from "../llm.ts";
-import { PENDING_MS, route, run, say, START, unknownReply } from "../brain.ts";
+import { parse, PENDING_MS, run, say, START, unknownReply } from "../brain.ts";
 import { overBudget } from "./budget.ts";
 import { understand, type Decision } from "./ai.ts";
 import { asText } from "./format.ts";
@@ -40,17 +40,18 @@ export function expand(text: string, quick: { send: string }[] | undefined): str
 }
 
 /** A Reply from what the AI decided: its own words, or the action's result after an optional line. */
-async function fromDecision(ctx: ChatCtx, d: Decision, store: Db): Promise<Reply> {
+async function fromDecision(ctx: ChatCtx, d: Decision, store: Db, status: (t: string) => void): Promise<Reply> {
   const meta = { action: d.kind, ...d.meta };
   if (!d.action) return { parts: d.say, ...(d.quick.length ? { quick: d.quick } : { quick: START }), meta };
-  const r = await run(ctx, d.action, store);
+  const r = await run(ctx, d.action, store, status);
   // The model's line ("I've taken that as chefs in Soho.") goes first when the result has room.
   const lead = d.action.kind === "help" || r.meta?.action === "missing" ? [] : d.say.slice(0, 1);
   const parts = lead.length ? (r.parts.length < 3 ? [...lead, ...r.parts] : [`${lead[0]} ${r.parts[0]}`, ...r.parts.slice(1)]) : r.parts;
   return { ...r, parts, meta: { ...meta, action: r.meta?.action ?? d.kind } };
 }
 
-async function respond(ctx: ChatCtx, text: string, store: Db): Promise<Reply> {
+async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): Promise<Reply> {
+  const status = (t: string) => opts.onEvent?.({ type: "status", text: t });
   const { org, userId } = ctx;
   const s: Search = await store.getSearch(org.id, userId);
   const command = expand(text, s.quick) ?? text;
@@ -64,24 +65,27 @@ async function respond(ctx: ChatCtx, text: string, store: Db): Promise<Reply> {
       if (Date.now() - Date.parse(p.at) > PENDING_MS) {
         return say("confirm", [`That was a while ago, so I didn't send it. Say "send it" again if you still want it to go to ${p.company}.`], [{ label: "See my venues", send: "pipeline" }]);
       }
-      return run(ctx, { kind: "email", target: { id: p.leadId }, confirmEmail: p.email }, store);
+      return run(ctx, { kind: "email", target: { id: p.leadId }, confirmEmail: p.email }, store, status);
     }
     if (NO.test(command)) return say("no", [`Fine, I won't send it. The draft for ${p.company} is saved if you change your mind.`], START);
   }
   if (NO.test(command)) return say("no", ["No problem. Just say when you want something else."], START);
 
-  const fast = await route(ctx, command, store);
-  if (fast) return fast;
+  const action = parse(command);
+  if (action) return run(ctx, action, store, status);
 
   if (!ctx.demo && llmReady()) {
     if (await overBudget()) {
       // Commands only until next month (one warning is logged).
     } else if (await use(org.id, "chat")) {
-      const d = await understand(ctx, command, s, store, { timeoutMs: AI_MS });
-      if (d) return fromDecision(ctx, d, store);
+      status("On it…");
+      const onSay = opts.onEvent ? (t: string) => opts.onEvent!({ type: "delta", text: t }) : undefined;
+      const d = await understand(ctx, command, s, store, { timeoutMs: AI_MS, onSay });
+      if (d) return fromDecision(ctx, d, store, status);
     }
   }
-  return (await route(ctx, command, store, { loose: true })) ?? unknownReply();
+  const loose = parse(command, { loose: true });
+  return loose ? run(ctx, loose, store, status) : unknownReply();
 }
 
 export async function chat(ctx: ChatCtx, text: string, opts: ChatOpts = {}): Promise<Reply> {
@@ -91,7 +95,7 @@ export async function chat(ctx: ChatCtx, text: string, opts: ChatOpts = {}): Pro
   const input = String(text ?? "").slice(0, 500);
   let reply: Reply;
   try {
-    reply = !ctx.demo && !access(ctx.org).ok ? say("blocked", [blockedMessage(ctx.org)]) : await respond(ctx, input, store);
+    reply = !ctx.demo && !access(ctx.org).ok ? say("blocked", [blockedMessage(ctx.org)]) : await respond(ctx, input, store, opts);
   } catch (e) {
     console.error("chat failed", (e as Error).message);
     opts.onEvent?.({ type: "error", text: "Sorry, something went wrong there. Try again in a moment." });
