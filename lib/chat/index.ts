@@ -1,26 +1,35 @@
 import type { Org } from "../types.ts";
 import type { Reply, StreamEvent } from "./types.ts";
-import { db, memoryDb, type Db } from "../db.ts";
+import { db, memoryDb, type Db, type Search } from "../db.ts";
 import { access, blockedMessage } from "../billing.ts";
 import { redact } from "../privacy.ts";
-import { route, say, START, unknownReply } from "../brain.ts";
+import { use } from "../limits.ts";
+import { llmReady } from "../llm.ts";
+import { PENDING_MS, route, run, say, START, unknownReply } from "../brain.ts";
+import { overBudget } from "./budget.ts";
+import { understand, type Decision } from "./ai.ts";
 import { asText } from "./format.ts";
 
 // The conversational entry point for the app chat, iMessage and the evaluation script.
 // One text in, one Reply out:
-//   1. access(): a lapsed agency gets the billing message and nothing runs.
-//   2. Shortcuts: a bare "1", "2" or "3" picks that quick reply; "yes" takes the first.
+//   1. access(): a lapsed agency gets the billing reply and nothing runs.
+//   2. Shortcuts: a bare "1", "2" or "3" picks that quick reply; "yes" confirms a pending send or
+//      takes the first quick reply; "no" drops a pending send.
 //   3. The fast path: exact commands ("pitch 1", "pipeline", "won 2") run with no AI call.
-//   4. Anything else falls back to the command router, then a short, warm help reply.
+//   4. The AI reads anything else and picks one allowed action (lib/chat/ai.ts), which runs through
+//      the same code as a command. A send it infers is only ever a question: "Reply yes to send."
+//   5. If the AI is off, over budget or over the agency's chat cap, slow, or returns nonsense: the
+//      old command router, then a short, warm help reply.
 // Both turns are stored redacted, and the quick replies offered are kept with the member's state.
 
 export type ChatCtx = { org: Org; userId: string; demo?: boolean };
 export type ChatOpts = { onEvent?: (e: StreamEvent) => void; store?: Db };
 
 const NUMBER = /^\s*(?:#|no\.?\s*|number\s*|option\s*)?([1-3])\s*[.)!]?\s*$/i;
-const YES_WORD = "yes|yeah|yea|yep|yup|ye|go on|go for it|do it|go ahead|sure|ok|okay|please do|please|sounds good|perfect|great|lovely|then|mate|that one";
+const YES_WORD = "yes|yeah|yea|yep|yup|ye|go on|go for it|do it|go ahead|sure|ok|okay|please do|please|sounds good|perfect|great|lovely|then|that one";
 const YES = new RegExp(`^(?:\\s*(?:${YES_WORD})\\b[\\s,.!]*)+$`, "i");
-const NO = /^\s*(no|nah|nope|not now|no thanks|no thank you|leave it|skip it|cancel)\b[\s.!]*$/i;
+const NO = /^\s*(no|nah|nope|not now|not yet|no thanks|no thank you|leave it|leave it for now|skip it|cancel|don't|do not)\b[\s.!]*$/i;
+const AI_MS = 6000;
 
 /** What the member's text means once shortcuts are read: the command to run instead, if any. */
 export function expand(text: string, quick: { send: string }[] | undefined): string | null {
@@ -30,11 +39,49 @@ export function expand(text: string, quick: { send: string }[] | undefined): str
   return null;
 }
 
+/** A Reply from what the AI decided: its own words, or the action's result after an optional line. */
+async function fromDecision(ctx: ChatCtx, d: Decision, store: Db): Promise<Reply> {
+  const meta = { action: d.kind, ...d.meta };
+  if (!d.action) return { parts: d.say, ...(d.quick.length ? { quick: d.quick } : { quick: START }), meta };
+  const r = await run(ctx, d.action, store);
+  // The model's line ("I've taken that as chefs in Soho.") goes first when the result has room.
+  const lead = d.action.kind === "help" || r.meta?.action === "missing" ? [] : d.say.slice(0, 1);
+  const parts = lead.length ? (r.parts.length < 3 ? [...lead, ...r.parts] : [`${lead[0]} ${r.parts[0]}`, ...r.parts.slice(1)]) : r.parts;
+  return { ...r, parts, meta: { ...meta, action: r.meta?.action ?? d.kind } };
+}
+
 async function respond(ctx: ChatCtx, text: string, store: Db): Promise<Reply> {
-  const s = await store.getSearch(ctx.org.id, ctx.userId);
-  if (NO.test(text)) return say("no", ["No problem. Just say when you want something else."], START);
+  const { org, userId } = ctx;
+  const s: Search = await store.getSearch(org.id, userId);
   const command = expand(text, s.quick) ?? text;
-  return (await route(ctx, command, store)) ?? (await route(ctx, command, store, { loose: true })) ?? unknownReply();
+
+  // A send waiting for "yes": only an explicit yes (or its quick reply) within 10 minutes sends.
+  if (s.pending) {
+    const p = s.pending;
+    s.pending = undefined;
+    await store.saveSearch(org.id, userId, s);
+    if (YES.test(command)) {
+      if (Date.now() - Date.parse(p.at) > PENDING_MS) {
+        return say("confirm", [`That was a while ago, so I didn't send it. Say "send it" again if you still want it to go to ${p.company}.`], [{ label: "See my venues", send: "pipeline" }]);
+      }
+      return run(ctx, { kind: "email", target: { id: p.leadId }, confirmEmail: p.email }, store);
+    }
+    if (NO.test(command)) return say("no", [`Fine, I won't send it. The draft for ${p.company} is saved if you change your mind.`], START);
+  }
+  if (NO.test(command)) return say("no", ["No problem. Just say when you want something else."], START);
+
+  const fast = await route(ctx, command, store);
+  if (fast) return fast;
+
+  if (!ctx.demo && llmReady()) {
+    if (await overBudget()) {
+      // Commands only until next month (one warning is logged).
+    } else if (await use(org.id, "chat")) {
+      const d = await understand(ctx, command, s, store, { timeoutMs: AI_MS });
+      if (d) return fromDecision(ctx, d, store);
+    }
+  }
+  return (await route(ctx, command, store, { loose: true })) ?? unknownReply();
 }
 
 export async function chat(ctx: ChatCtx, text: string, opts: ChatOpts = {}): Promise<Reply> {
