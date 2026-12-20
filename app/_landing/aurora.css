@@ -1,0 +1,130 @@
+.aurora .hero { position: relative; }
+.aurora-field {
+  position: absolute;
+  z-index: -1;
+  top: -72px;               /* up under the transparent nav */
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: var(--aurora-still);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 80%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 80%, transparent 100%);
+}
+.aurora-field__canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 900ms var(--ease-out); }
+.aurora-field__canvas[data-live] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .aurora-field__canvas { transition: none; } }
+
+/* The demo no longer needs a glow of its own; give it a little more air inside the field */
+.aurora .hero__demo { margin-top: clamp(32px, 5vw, 64px); }
+
+.lp.aurora {
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --color-accent: #3E9A74;
+  --color-accent-2: #2E7A56;
+  --color-focus: #2E7A56;
+  --buff: #3E9A74;
+  --buff-hi: #2E7A56;
+  --color-board: #3B6B3D;
+  --color-board-type: #F5FAF6;
+  --aurora-still:
+    radial-gradient(60% 45% at 62% 70%, #3E9A7440, transparent 72%),
+    radial-gradient(55% 40% at 30% 78%, #A6CDB0aa, transparent 70%),
+    radial-gradient(70% 45% at 50% 55%, #D3EEDFcc, transparent 72%),
+    #FFFFFF;
+  --glow-coral: #7FC3A0;
+  --glow-apricot: #D3EEDF;
+  --glow-blush: #B9DCC6;
+}
+.lp.aurora .btn:hover { background: #2F5A31; }
+.lp.aurora .board-card { --color-paper-2: #EEF4F0; }
+/* Keep the control in reach independently of the height of the demo. */
+.aurora .aurora-motion {
+  position: fixed;
+  z-index: var(--z-toast);
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 15px 6px 8px;
+  border: 1px solid rgb(59 107 61 / 20%);
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 3px 14px rgb(20 55 35 / 10%);
+  color: #264b31;
+  font: 600 .8125rem/1.2 var(--font-body);
+  cursor: pointer;
+}
+.aurora-motion__icon, .aurora-motion__state {
+  display: inline-grid;
+  vertical-align: bottom;
+}
+.aurora-motion__icon {
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e5f3e8;
+  color: #3b6b3d;
+}
+.aurora-motion[aria-checked="true"] .aurora-motion__icon { background: #3b6b3d; color: white; }
+.aurora-motion svg { fill: currentColor; }
+.aurora-motion__icon > *, .aurora-motion__state > * { grid-area: 1 / 1; }
+.aurora-motion[aria-checked="true"] :is(.aurora-motion__icon, .aurora-motion__state) > :last-child,
+.aurora-motion[aria-checked="false"] :is(.aurora-motion__icon, .aurora-motion__state) > :first-child {
+  opacity: 0;
+  transform: translateY(3px) scale(.75);
+}
+.lp.aurora .aurora-motion:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+@media (hover: hover) {
+  .aurora .aurora-motion:hover { background: #f3faf5; border-color: #91b89b; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .aurora-motion, .aurora-motion__icon, .aurora-motion__icon > *, .aurora-motion__state > * {
+    transition: transform 220ms var(--ease-out), opacity 160ms ease, background-color 220ms ease, color 220ms ease;
+  }
+  .aurora-motion:active { transform: scale(.97); }
+}
+.aurora .foot2 { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+/* The two phone demos share a light screen and graphite casing. */
+.aurora .phone {
+  --ink: #191c1b;
+  --muted: #616762;
+  --surface-2: #193c2b;
+  --green: var(--color-board);
+  --green-hi: var(--green);
+  --buff: var(--green);
+  --ink-2: #344539;
+  color-scheme: light;
+  background: #242627;
+  border-color: #141516;
+  box-shadow: inset 0 0 0 1px #494c4b, 0 28px 52px -22px rgb(20 60 41 / 32%), 0 8px 18px -10px rgb(18 40 28 / 22%);
+}
+.aurora .phone__screen { background: white; }
+.aurora .phone__head {
+  background: rgb(247 250 248 / 85%);
+  backdrop-filter: blur(12px);
+  border-color: #e1e6e2;
+}
+.aurora .phone :is(.im--bot, .bubble--agent) { background: #e9e9eb; color: var(--ink); }
+.aurora .phone :is(.im--me, .bubble--user, .composer .btn, .phone__send.is-on) {
+  background: var(--green);
+  color: white;
+}
+.aurora .phone :is(.phone__composer, .composer input, .chip) { border-color: #cbd4ce; }
+.aurora .phone__send { background: #e9e9eb; color: var(--muted); }
+.aurora .phone .chip:hover { background: #eef4f0; }
+.aurora .hd .phone { width: min(100%, 298px); }
+.aurora .hd .phone__screen { height: 596px; }
+.aurora .hd :is(.im, .phone__input) { font-size: .78rem; }
+@media (min-width: 861px) {
+  .aurora .hd__stage { grid-template-columns: 298px minmax(0, 1fr); }
+}
+@media (max-width: 400px) {
+  .aurora .hd__stage { padding-inline: 0; }
+}

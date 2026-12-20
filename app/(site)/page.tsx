@@ -6,13 +6,14 @@ import HeroDemo from "../_landing/hero-demo.tsx";
 import Counters from "../_landing/counters.tsx";
 import Roi from "../_landing/roi.tsx";
 import { PLAN } from "../_landing/plan.ts";
-import ShaderBackground from "../_landing/shader-background.tsx";
+import AuroraField from "../_landing/aurora-field.tsx";
 import "../_landing/landing.css";
 import "../_landing/gradient-scene.css";
 import LandingMotion from "../_landing/landing-motion.tsx";
 import AnimatedNav from "../_landing/animated-nav.tsx";
 import AnimatedFaq from "../_landing/animated-faq.tsx";
 import "../_landing/interactions.css";
+import "../_landing/aurora.css";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +71,7 @@ export default async function Home() {
   // Signed-in members only see this page through /?home; give them a way back to the app.
   const [stats, { userId }] = await Promise.all([publicStats(), auth()]);
   return (
-    <div className="lp">
+    <div className="lp aurora">
       <LandingMotion />
       <header className="nav">
         <div className="wrap nav__in">
@@ -92,6 +93,7 @@ export default async function Home() {
 
       <main>
         <section className="wrap hero">
+          <AuroraField />
           <div className="hero__copy">
             <div className="hero__title">
               <p className="hero__eyebrow">For London hospitality and security staffing agencies</p>
@@ -109,9 +111,6 @@ export default async function Home() {
             </div>
           </div>
           <div className="hero__demo">
-            <div className="glow" aria-hidden="true">
-              <ShaderBackground color1="#F8F5F2" color2="#FF907C" color3="#FFD5B8" speed={0.15} variant="hero" />
-            </div>
             <HeroDemo />
           </div>
         </section>
