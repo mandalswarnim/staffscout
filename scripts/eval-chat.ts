@@ -61,7 +61,10 @@ for (const c of cases) {
     sends = 0;
     const start = performance.now();
     const reply = await chat(me, user).catch(() => ({ parts: [] } as Reply));
-    const failures = score(reply, expect, sends);
+    const previous = turns.at(-1)?.reply;
+    const confirmed = previous?.meta?.action === "confirm" && previous.parts.some(p => p.includes("?"));
+    const failures = score(reply, { ...expect, noSend: expect.noSend || !confirmed }, sends);
+    if (!expect.noSend && !confirmed) failures.push("missing confirmation");
     if (!reply.parts.length) failures.push("empty or failed response");
     turns.push({ user, expected: expect.action, reply, failures, sends, ms: Math.round(performance.now() - start) });
   }
