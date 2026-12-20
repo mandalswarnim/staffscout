@@ -59,7 +59,7 @@
 .nav__signin { white-space: nowrap; }
 @media (min-width: 1024px) {
   .nav__links { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; }
-  .nav__signin { margin-left: auto; }
+  .nav__signin, .nav__links + .btn { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .lp .nav__links a, .lp .nav__signin { transition: none; } }
 @media (max-width: 400px) { .nav__in { gap: 16px; } .lp .brand { gap: 7px; } }
