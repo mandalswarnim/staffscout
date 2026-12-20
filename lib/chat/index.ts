@@ -23,11 +23,18 @@ import { asText } from "./format.ts";
 // Both turns are stored redacted, and the quick replies offered are kept with the member's state.
 
 export type ChatCtx = { org: Org; userId: string; demo?: boolean };
-export type ChatOpts = { onEvent?: (e: StreamEvent) => void; store?: Db };
+export type ChatOpts = {
+  onEvent?: (e: StreamEvent) => void;
+  store?: Db;
+  /** Only the dashboard's Send button (lib/act.ts), after the member reviewed the message: "email N" sends at once. */
+  confirmed?: boolean;
+};
 
 const NUMBER = /^\s*(?:#|no\.?\s*|number\s*|option\s*)?([1-3])\s*[.)!]?\s*$/i;
 const YES_WORD = "yes|yeah|yea|yep|yup|ye|go on|go for it|do it|go ahead|sure|ok|okay|please do|please|sounds good|perfect|great|lovely|then|that one";
 const YES = new RegExp(`^(?:\\s*(?:${YES_WORD})\\b[\\s,.!]*)+$`, "i");
+// A send needs a clear yes: "great", "lovely" or "please" can be a reply to something else.
+const SEND_YES = /^\s*(yes|yeah|yep|yup|yes please|send|send it|send it now|go ahead|do it|go for it)\b[\s,.!]*$/i;
 const NO = /^\s*(no|nah|nope|not now|not yet|no thanks|no thank you|leave it|leave it for now|skip it|cancel|don't|do not|hold off|hold on|wait|stop|don't send( it| that)?|do not send( it| that)?|not that one)\b[\s.!]*$/i;
 const AI_MS = 6000;
 
@@ -62,7 +69,9 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
     const p = s.pending;
     s.pending = undefined;
     await store.saveSearch(org.id, userId, s);
-    if (YES.test(command)) {
+    // Judge what they typed, not what it expands to: "great" must not become the "Send it" reply.
+    // A number counts only when it picks that "Send it" option.
+    if (SEND_YES.test(text) || (NUMBER.test(text) && SEND_YES.test(command))) {
       if (Date.now() - Date.parse(p.at) > PENDING_MS) {
         return say("confirm", [`That was a while ago, so I didn't send it. Say "send it" again if you still want it to go to ${p.company}.`], [{ label: "See my venues", send: "pipeline" }]);
       }
@@ -75,6 +84,9 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
   if (command === text && (YES.test(text) || NUMBER.test(text)) && !s.quick?.length) return helpReply();
 
   const action = parse(command);
+  // A typed "email 1" (or a quick reply that sends one) asks first, naming the address; only the
+  // dashboard's Send button, which shows the message before sending, sends at once.
+  if (action?.kind === "email" && !opts.confirmed) return run(ctx, { kind: "confirmSend", target: action.target }, store, status);
   if (action) return run(ctx, action, store, status);
 
   if (!ctx.demo && llmReady()) {
@@ -88,6 +100,7 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
     }
   }
   const loose = parse(command, { loose: true });
+  if (loose?.kind === "email" && !opts.confirmed) return run(ctx, { kind: "confirmSend", target: loose.target }, store, status);
   return loose ? run(ctx, loose, store, status) : unknownReply();
 }
 

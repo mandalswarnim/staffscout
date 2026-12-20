@@ -32,6 +32,9 @@ export function actionOf(reply: Reply) {
     case "no": return "cancel";
     case "sent": return "stage";
     case "email": case "send_email": return "send";
+    case "answer": return "advice";
+    case "today": return "pipeline";
+    case "unknown": return "help";
     default: return action;
   }
 }

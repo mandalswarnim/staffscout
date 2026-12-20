@@ -276,3 +276,48 @@ test("chat: 'hold off' drops a waiting send; 'yeah' or '2' with nothing offered 
   assert.equal((await chat(v, "yeah")).meta?.action, "help");
   assert.equal((await chat(await ctx("user_fresh_2", "org_fresh_2"), "2")).meta?.action, "help");
 });
+
+test("send: a typed 'email 1' asks first and names the address; 'yes' sends", async (t) => {
+  const { sent, llm } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
+  const { u } = await withDraft("user_email_ask", "org_email_ask");
+  process.env.RESEND_API_KEY = "re_test";
+  t.after(() => delete process.env.RESEND_API_KEY);
+
+  const ask = await chat(u, "email 1");
+  assert.equal(ask.meta?.action, "confirm");
+  assert.match(ask.parts[0], /^Send this to jobs@copperspoon\.co\.uk at Copper Spoon\? Reply yes to send\./);
+  assert.equal(sent.length, 0, "nothing sent on the command alone");
+  assert.equal(llm.length, 0, "still the fast path, no AI call");
+
+  assert.match((await chat(u, "yes")).parts[0], /^Sent to jobs@copperspoon\.co\.uk/);
+  assert.equal(sent.length, 1);
+});
+
+test("send: only a clear yes confirms; 'great', 'lovely' or 'please' send nothing", async (t) => {
+  const { sent } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
+  const { u } = await withDraft("user_email_yes", "org_email_yes");
+  process.env.RESEND_API_KEY = "re_test";
+  t.after(() => delete process.env.RESEND_API_KEY);
+
+  for (const word of ["great", "lovely", "please", "perfect", "then", "that one", "ok"]) {
+    await chat(u, "email 1");
+    await chat(u, word);
+    assert.equal(sent.length, 0, `"${word}" must not send`);
+    assert.equal((await db().getSearch("org_email_yes", "user_email_yes")).pending, undefined, `"${word}" drops the pending send`);
+  }
+  // Picking the "Send it" option by its number is a clear yes.
+  await chat(u, "email 1");
+  assert.match((await chat(u, "1")).parts[0], /^Sent to/);
+  assert.equal(sent.length, 1);
+});
+
+test("send: the dashboard Send button, after the member reviewed the message, sends at once", async (t) => {
+  const { sent } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
+  const { u, lead } = await withDraft("user_email_button", "org_email_button");
+  process.env.RESEND_API_KEY = "re_test";
+  t.after(() => delete process.env.RESEND_API_KEY);
+  const { send } = await import("../lib/act.ts");
+  const r = await send(u, lead.id, {});
+  assert.equal(r.sent, true, r.reply);
+  assert.equal(sent.length, 1);
+});
