@@ -58,5 +58,5 @@ test("'wrong 1' sends the venue back for research and clears the agency's saved 
   assert.equal(after?.contact?.checkedAt, undefined, "first in tonight's research queue");
   assert.equal(after?.contact?.email, "old.gm@lumenrooms.co.uk", "kept until research finds better");
   assert.equal((await db().getLead("org_wrong", "wrong-1"))?.contact, undefined);
-  assert.match(await handle(u, "wrong 9"), /No venue #9/);
+  assert.match(await handle(u, "wrong 9"), /no number 9 on your list/);
 });

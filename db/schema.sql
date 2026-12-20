@@ -54,6 +54,8 @@ create table if not exists searches (
   selected text,
   primary key (org_id, user_id)
 );
+-- Quick replies last offered, a send waiting for "yes" and the last change to undo (lib/chat).
+alter table searches add column if not exists state jsonb not null default '{}';
 
 create table if not exists turns (
   id bigserial primary key,

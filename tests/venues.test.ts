@@ -118,7 +118,7 @@ test("a text search uses the venue store, and the pitch asks for the GM, never a
   assert.match(reply, /newly opened/);
   const i = (await db().getSearch("org_store", "user_store")).leads.findIndex((l) => l.company === "Saffron Rooms");
   const pitch = await handle(u, `pitch ${i + 1}`);
-  assert.match(pitch, /Ask for: the General Manager/);
+  assert.match(pitch, /Ask for the General Manager/);
   assert.doesNotMatch(pitch, /Priya Shah/);
   assert.match(pitch, /020 7946 0000/);
 });

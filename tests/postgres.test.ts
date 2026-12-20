@@ -52,6 +52,14 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
 
     await db.saveSearch(org, "user_1", { leads: [lead("a"), lead("b")], selected: "a" });
     assert.deepEqual((await db.getSearch(org, "user_1")).leads.map((l) => l.id), ["a", "b"]);
+    // The chat state kept beside the list: quick replies, a send awaiting "yes", the last change.
+    const quick = [{ label: "Send it", send: "email 1" }];
+    const pending = { leadId: "a", email: "gm@a.co.uk", company: "A", at: new Date().toISOString() };
+    await db.saveSearch(org, "user_1", { leads: [lead("a")], selected: "a", quick, pending });
+    const st = await db.getSearch(org, "user_1");
+    assert.deepEqual(st.quick, quick);
+    assert.deepEqual(st.pending, pending);
+    assert.equal(st.undo, undefined);
     await db.saveLead(org, lead("a", "drafted"));
     await db.saveLead(org, lead("b"));
     await db.saveLead(org, lead("a", "won"));

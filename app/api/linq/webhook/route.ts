@@ -1,9 +1,9 @@
 import { after } from "next/server";
-import { handle } from "@/lib/brain.ts";
+import { chat } from "@/lib/chat/index.ts";
+import { forIMessage } from "@/lib/chat/format.ts";
 import { db } from "@/lib/db.ts";
-import { access, blockedMessage } from "@/lib/billing.ts";
 import { stillMember } from "@/lib/membership.ts";
-import { hashUser, redact } from "@/lib/privacy.ts";
+import { hashUser } from "@/lib/privacy.ts";
 import { parseInbound, sendToChat, typing, verify } from "@/lib/linq.ts";
 import { linkTryAllowed } from "@/lib/ratelimit.ts";
 
@@ -49,8 +49,8 @@ export async function POST(req: Request) {
       await sendToChat(
         chatId,
         org
-          ? `You're connected to ${org.name || "your agency"} on StaffScout. Try "hotels hiring chefs".`
-          : "That code didn't work or has expired. Get a new one in Settings.",
+          ? `You're connected to ${org.name || "your agency"} on StaffScout. Text me what you're after, like "hotels hiring chefs".`
+          : "That code didn't work or has expired. Grab a new one in Settings and text it again.",
       );
       return;
     }
@@ -61,12 +61,10 @@ export async function POST(req: Request) {
     // Keep the chat id current, so the morning message reaches the chat they use.
     await store.setChat(member!.userId, member!.orgId, chatId);
     await typing(chatId, true);
-    const reply = access(org).ok ? await handle({ org, userId: member!.userId }, msg.text) : blockedMessage(org);
-    await sendToChat(chatId, reply);
+    // chat() checks access() first, then records both turns redacted.
+    const reply = await chat({ org, userId: member!.userId }, msg.text);
+    await sendToChat(chatId, forIMessage(reply).join("\n\n"));
     await typing(chatId, false);
-    const at = new Date().toISOString();
-    await store.addTurn(org.id, { at, user: member!.userId, role: "user", text: redact(msg.text) });
-    await store.addTurn(org.id, { at, user: member!.userId, role: "agent", text: redact(reply) });
   });
   return Response.json({ ok: true });
 }

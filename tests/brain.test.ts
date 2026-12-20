@@ -36,7 +36,7 @@ test("the pipeline is shared by the agency, searches are per member", async () =
   const b = await ctx("user_b", "org_team");
   await handle(a, "hotels hiring chefs");
   await handle(a, "pitch 1");
-  assert.match(await handle(b, "pipeline"), /Riverside Grand Hotel: drafted/);
+  assert.match(await handle(b, "pipeline"), /Riverside Grand Hotel: message ready/);
   assert.match(await handle(b, "pitch 1"), /Search first/);
 });
 
@@ -45,7 +45,7 @@ test("one agency never sees another's pipeline", async () => {
   const b = await ctx("user_y", "org_two");
   await handle(a, "hotels hiring chefs");
   await handle(a, "pitch 1");
-  assert.match(await handle(b, "pipeline"), /Pipeline is empty/);
+  assert.match(await handle(b, "pipeline"), /Nothing on your list yet/);
 });
 
 test("pitches use the agency's own profile", async () => {
