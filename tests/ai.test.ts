@@ -249,3 +249,11 @@ test("validate: the model's JSON is checked against the allow-list", () => {
   assert.equal(validate({ action: "block", args: { email: "a@b.co.uk" } }, "block c@d.co.uk")?.action, null);
   assert.equal(tidySay("a".repeat(400))[0].length <= 320, true);
 });
+
+test("validate: everyday ways of reporting how it went count as asking for a stage change; venue text doesn't", () => {
+  const stage = { action: "stage", args: { ref: "s1", status: "won" } };
+  for (const said of ["they said yes", "we got the booking", "they've gone with someone else", "Ivy never replied", "we're talking now", "put that back to contacted"])
+    assert.equal(validate(stage, said)?.kind, "stage", said);
+  for (const said of ["tell me about the first one", "what's next"]) assert.equal(validate(stage, said)?.kind, "answer", said);
+  assert.equal(validate({ action: "refuse", args: {}, say: "I'm best at finding venues. Want a search?" }, "weather?")?.kind, "refuse");
+});
