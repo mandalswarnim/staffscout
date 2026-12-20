@@ -1,0 +1,80 @@
+/* The coral signature: one slow WebGL gradient behind the hero demo, and one still echo of it
+ * places, masks and blends it into the paper, so there is never a visible rectangle.
+ *
+ * Layers, back to front, inside .glow:
+ *   ::before  a still CSS painting of the same colours (shows while the canvas loads, without
+ *             WebGL and with reduced motion, so the page looks finished either way)
+ *   canvas    ShaderBackground, absolutely filling .glow
+ * .glow is masked to a soft ellipse that touches none of its edges.
+ */
+
+.lp {
+  --glow-ivory: oklch(98.4% 0.012 60);   /* #FFF8F2 */
+  --glow-coral: oklch(76% 0.13 32);      /* a touch deeper than #FF907C so it reads on paper */
+  --glow-apricot: oklch(89% 0.06 55);    /* #FFD5B8 */
+  --glow-blush: oklch(87% 0.055 30);     /* #FFC4B5 */
+}
+
+/* One stacking context for the page, so the light sits behind the content and above the paper */
+.lp { isolation: isolate; overflow-x: clip; }
+.lp .nav { border-bottom-color: transparent; }
+
+/* The glow is anchored to the demo, so it follows it at every width */
+.hero__demo { position: relative; }
+.glow {
+  position: absolute;
+  inset: -34% -26% -30%;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(closest-side, #000 38%, rgb(0 0 0 / 0.55) 66%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 38%, rgb(0 0 0 / 0.55) 66%, transparent 100%);
+}
+.glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(44% 50% at 52% 54%, var(--glow-coral), transparent 76%),
+    radial-gradient(34% 40% at 32% 64%, var(--glow-blush), transparent 76%),
+    radial-gradient(38% 42% at 72% 36%, var(--glow-apricot), transparent 74%),
+    radial-gradient(22% 24% at 44% 30%, var(--glow-ivory), transparent 70%),
+    var(--color-paper);
+}
+/* The canvas sits over the still painting and fades in, so its first frame never pops */
+
+/* Desktop: the demo is wide, so the light can be broad and low */
+@media (min-width: 861px) {
+  .glow { inset: -36% -32% -34%; }
+}
+/* Tablets and phones show only the phone: keep the light around it, clear of the screen edges */
+@media (max-width: 860px) {
+  .glow { inset: -24% -6% -20%; }
+}
+@media (max-width: 560px) {
+  .glow { inset: -26% -50% -22%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+}
+
+/* A still echo of the signature by the last call to action. No canvas. */
+.echo { position: relative; isolation: isolate; }
+.echo::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 8%;
+  bottom: -18%;
+  width: min(1000px, 100%);
+  aspect-ratio: 2.4;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 52% at 42% 60%, color-mix(in oklab, var(--glow-coral) 42%, transparent), transparent 74%),
+    radial-gradient(42% 48% at 62% 44%, color-mix(in oklab, var(--glow-apricot) 60%, transparent), transparent 76%),
+    radial-gradient(30% 36% at 28% 40%, color-mix(in oklab, var(--glow-blush) 50%, transparent), transparent 74%);
+  -webkit-mask-image: radial-gradient(closest-side, #000 25%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 25%, transparent 100%);
+}
+@media (max-width: 760px) {
+  .echo::before { left: -20%; width: 140%; aspect-ratio: 1.4; bottom: -8%; }
+}

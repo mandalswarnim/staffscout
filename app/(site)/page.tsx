@@ -7,6 +7,7 @@ import Counters from "../_landing/counters.tsx";
 import Roi from "../_landing/roi.tsx";
 import { PLAN } from "../_landing/plan.ts";
 import "../_landing/landing.css";
+import "../_landing/gradient-scene.css";
 
 export const dynamic = "force-dynamic";
 
@@ -90,16 +91,23 @@ export default async function Home() {
       <main>
         <section className="wrap hero">
           <div className="hero__copy">
-            <h1>Find the London venues that need staff this week.</h1>
-            <p className="hero__lead">
-              StaffScout reads every new hospitality and security job ad in London, works out which venues are the most short-staffed, and writes your first message to them. You run it by text, from the phone you already have.
-            </p>
-            <p className="hero__act">
-              <a href="/sign-up" className="btn">Start your {PLAN.trialDays}-day trial</a>
-            </p>
-            <p className="hero__fine">No card needed. Then £{PLAN.price} a month for up to {PLAN.seats} people.</p>
+            <div className="hero__title">
+              <p className="hero__eyebrow">For London hospitality and security staffing agencies</p>
+              <h1>Find the London venues that need staff this week.</h1>
+            </div>
+            <div className="hero__side">
+              <p className="hero__lead">
+                StaffScout reads every new hospitality and security job ad in London, works out which venues are the most short-staffed, and writes your first message to them. You run it by text, from the phone you already have.
+              </p>
+              <p className="hero__act">
+                <a href="/sign-up" className="btn">Start your {PLAN.trialDays}-day trial</a>
+                <a href="#try" className="hero__more">Try it here</a>
+              </p>
+              <p className="hero__fine">No card needed. Then £{PLAN.price} a month for up to {PLAN.seats} people.</p>
+            </div>
           </div>
           <div className="hero__demo">
+            <div className="glow" aria-hidden="true" />
             <HeroDemo />
           </div>
         </section>
@@ -157,7 +165,7 @@ export default async function Home() {
           </div>
         </section>
 
-        <section className="wrap sec" id="cost" aria-labelledby="cost-h">
+        <section className="wrap sec echo" id="cost" aria-labelledby="cost-h">
           <h2 id="cost-h">What it costs</h2>
           <div className="sec__body prose">
             <p className="price">
