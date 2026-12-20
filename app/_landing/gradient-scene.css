@@ -1,4 +1,5 @@
 /* The coral signature: one slow WebGL gradient behind the hero demo, and one still echo of it
+ * by the last call to action. The canvas itself lives in shader-background.tsx; this file only
  * places, masks and blends it into the paper, so there is never a visible rectangle.
  *
  * Layers, back to front, inside .glow:
@@ -41,6 +42,8 @@
     var(--color-paper);
 }
 /* The canvas sits over the still painting and fades in, so its first frame never pops */
+.glow .shader-background { background: none; animation: glow-in 1.6s var(--ease-out) both; }
+@keyframes glow-in { from { opacity: 0; } }
 
 /* Desktop: the demo is wide, so the light can be broad and low */
 @media (min-width: 861px) {
@@ -55,6 +58,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .glow .shader-background { animation: none; }
 }
 
 /* A still echo of the signature by the last call to action. No canvas. */

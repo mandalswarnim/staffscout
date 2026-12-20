@@ -1,0 +1,19 @@
+.shader-background {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 85% 85%, #ff907c, transparent 65%),
+    linear-gradient(130deg, #f8f5f2 15%, #ffd5b8 85%);
+}
+
+.shader-background[data-variant="ambient"] {
+  background: radial-gradient(ellipse at 80% 75%, #ffd5b8, #f8f5f2 80%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shader-background canvas {
+    display: none;
+  }
+}
