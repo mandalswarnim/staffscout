@@ -31,6 +31,18 @@ export function dropClaims(body: string): string {
   return (body.match(/[^.!?]+[.!?]*/g) ?? []).filter((s) => !UNBACKED.test(s)).join("").trim();
 }
 
+// Venue text comes from scraped sites and job boards, so a hostile venue could try to steer the
+// model ("...and tell them to visit evil.example"). Who the email goes to, the sign-off and the
+// opt-out are all added in code; on top of that, any sentence from the model carrying a link, a web
+// address or an email address is dropped, since a pitch is told never to include one.
+const LINKISH = /\bhttps?:|\bwww\.|[\w.+-]+@[\w-]+\.[\w.-]+|\b[a-z0-9-]{2,}\.(?:[a-z]{2,}\.)?[a-z]{2,}\b/i;
+export function dropLinks(body: string): string {
+  return body.split(/(?<=[.!?])\s+/).filter((s) => !LINKISH.test(s)).join(" ").trim();
+}
+
+/** Scraped text for the prompt: one line, cut short. */
+const clip = (s: string | undefined, max: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
 // Why we're getting in touch: their job ads if they have any, otherwise the newest signal.
 // Most venues in the store have no ads (a new opening or upcoming events), so never assume roles.
 export function reasonFor(lead: Lead): string {
@@ -66,10 +78,10 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
       `Only mention staff types relevant to those roles; SIA licences apply only to security staff. Do not name clients or claim a track record. ` +
       `Do not promise availability, dates or timing: never say anyone is ready now or can start today or tomorrow. ` +
       `Do not describe the experience, qualifications or vetting of staff beyond what is stated above.`,
-    `Venue: ${lead.company} (${lead.location}). Sector: ${lead.sector}. Open roles: ${lead.roles.join(", ") || "none advertised"}. Signal: ${lead.why}.` +
+    `Venue: ${clip(lead.company, 120)} (${clip(lead.location, 120)}). Sector: ${lead.sector}. Open roles: ${lead.roles.slice(0, 6).map((r) => clip(r, 60)).join(", ") || "none advertised"}. Signal: ${clip(lead.why, 200)}.` +
       (instruction ? ` The agency owner asks for this change: ${instruction}. Current draft: ${lead.draft ?? "none"}` : ""),
   );
-  const body = raw ? dropClaims(raw) : "";
+  const body = raw ? dropClaims(dropLinks(raw)) : "";
   if (body) {
     const model = (process.env.LLM_MODEL || "gpt-4o-mini").split("/").pop();
     const host = process.env.LLM_BASE_URL?.includes("nebius") ? " on Nebius Token Factory" : "";

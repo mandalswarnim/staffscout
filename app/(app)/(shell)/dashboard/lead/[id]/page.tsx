@@ -7,7 +7,7 @@ import { followUpDue } from "@/lib/followup.ts";
 import { PageCrumb } from "@/components/app/crumbs.tsx";
 import Actions from "./actions.tsx";
 import { MiniMap } from "../../map.tsx";
-import { directions, placeLine, telHref, whyNow } from "../../format.ts";
+import { directions, placeLine, telHref, webHref, whyNow } from "../../format.ts";
 import Link from "next/link";
 import { needsProfile } from "@/lib/profile.ts";
 import { access } from "@/lib/billing.ts";
@@ -130,13 +130,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                     <dd>{others.join(", ")}</dd>
                   </div>
                 )}
-                {c.website && (
+                {webHref(c.website) && c.website && (
                   <div>
                     <dt>Website</dt>
                     <dd>
                       <a
                         className="inline-flex items-center text-primary underline-offset-4 hover:underline max-md:min-h-11"
-                        href={c.website}
+                        href={webHref(c.website)}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -145,13 +145,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                     </dd>
                   </div>
                 )}
-                {c.linkedin && (
+                {webHref(c.linkedin) && (
                   <div>
                     <dt>LinkedIn</dt>
                     <dd>
                       <a
                         className="inline-flex items-center text-primary underline-offset-4 hover:underline max-md:min-h-11"
-                        href={c.linkedin}
+                        href={webHref(c.linkedin)}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -160,13 +160,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                     </dd>
                   </div>
                 )}
-                {c.instagram && (
+                {webHref(c.instagram) && c.instagram && (
                   <div>
                     <dt>Instagram</dt>
                     <dd>
                       <a
                         className="inline-flex items-center text-primary underline-offset-4 hover:underline max-md:min-h-11"
-                        href={c.instagram}
+                        href={webHref(c.instagram)}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -222,10 +222,10 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                     <span className="block text-sm text-muted-foreground">
                       {" "}
                       Found on{" "}
-                      {p.url ? (
+                      {webHref(p.url) ? (
                         <a
                           className="inline-flex items-center text-primary underline-offset-4 hover:underline max-md:min-h-11"
-                          href={p.url}
+                          href={webHref(p.url)}
                           target="_blank"
                           rel="noreferrer"
                         >
@@ -282,10 +282,10 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                   <li key={`${s.source}:${s.ref}`}>
                     <span className="font-medium">
                       {KIND[s.kind]}:{" "}
-                      {s.url ? (
+                      {webHref(s.url) ? (
                         <a
                           className="inline-flex items-center text-primary underline-offset-4 hover:underline max-md:min-h-11"
-                          href={s.url}
+                          href={webHref(s.url)}
                           target="_blank"
                           rel="noreferrer"
                         >

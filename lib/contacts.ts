@@ -517,12 +517,39 @@ export function parseRobots(txt: string): { rules: Rule[]; sitemaps: string[] } 
   return { rules, sitemaps };
 }
 
+/**
+ * Does a robots.txt path rule match? `*` is any run of characters and a final `$` ends the path.
+ * Matched in linear-ish time without building a regular expression from the site's text, so a
+ * hostile rule like "/*a*a*a*a*a*b" can't stall the nightly run.
+ */
+export function robotsMatch(rule: string, path: string): boolean {
+  const anchored = rule.endsWith("$");
+  const pat = anchored ? rule.slice(0, -1) : rule + "*";
+  let i = 0;
+  let j = 0;
+  let star = -1;
+  let mark = 0;
+  while (i < path.length) {
+    if (j < pat.length && pat[j] === "*") {
+      star = j++;
+      mark = i;
+    } else if (j < pat.length && pat[j] === path[i]) {
+      i++;
+      j++;
+    } else if (star >= 0) {
+      j = star + 1;
+      i = ++mark;
+    } else return false;
+  }
+  while (j < pat.length && pat[j] === "*") j++;
+  return j === pat.length;
+}
+
 /** May this path be read? The longest matching rule wins, and Allow wins a tie (RFC 9309). */
 export function robotsAllow(rules: Rule[], path: string): boolean {
   let best: Rule | undefined;
   for (const r of rules) {
-    const re = new RegExp("^" + r.path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\\$$/, "$"));
-    if (!re.test(path)) continue;
+    if (!robotsMatch(r.path, path)) continue;
     if (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow)) best = r;
   }
   return !best || best.allow;
