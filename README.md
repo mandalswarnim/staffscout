@@ -37,7 +37,7 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `wrong 1` (the contact is
 - **PECR:** a live email to a venue not confirmed as a limited company carries a reminder that sole traders and partnerships need consent.
 - **Search:** `lib/leads.ts` answers from the venue store (within 2km of a named area), and tops up from a live Adzuna search when it has fewer than 5 venues. The demo uses sample data only.
 - **Scoring:** open roles, how many departments are short, freshness, newly opened, upcoming events, known contact, sector fit; chains score low.
-- **Outreach:** a sub-70-word personal message from `Qwen/Qwen3-30B-A3B-Instruct-2507` on Nebius Token Factory (`lib/llm.ts`), with a template fallback. The agency's name, sender, offer and proof point come from its profile in Settings.
+- **Outreach:** a sub-70-word personal message from the OpenAI-compatible endpoint configured by `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` (`lib/llm.ts`), with a template fallback. The agency's name, sender, offer and proof point come from its profile in Settings.
 - **Contacts and sending:** `pitch 1` looks for the venue's website, email and phone. `email 1` sends through Resend as "Sender at Agency" with replies going to the agency's inbox. Emails go to the venue; an agency needs its own inbox set in Settings first, for replies and opt-outs. Unticking "Send emails to venues" in Settings is test mode: every email goes to the agency's own inbox. Every email names the sender and offers an opt-out; `block someone@venue.com` adds an address to the agency's do-not-email list.
 - **Linq:** `POST /api/linq/webhook` receives `message.received`, acks immediately, shows typing, and replies via `POST /v3/chats/{id}/messages`. Only handles linked to a member get a reply.
 
@@ -45,15 +45,26 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `wrong 1` (the contact is
 - **Agencies are Clerk Organizations.** Everyone in an agency shares one pipeline (each lead records who first worked it); each member keeps their own last search, so "pitch 1" means their own list. Admins edit the agency profile and billing; members can use everything else.
 - **Connecting iMessage:** in Settings a member gets a one-time code (`LINK ABCD-EFGH`, valid 15 minutes) and texts it to the StaffScout number. The handle is stored only as an HMAC hash. Leaving the agency disconnects it.
 - **Trial and plan:** every new agency gets 7 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_ID`; any trial days left carry over, so nothing is charged until the trial ends. Invoices, card and cancelling live in the Stripe customer portal.
-- **Access rule** (`lib/billing.ts`): active or trialing subscription, or inside the free trial, works. A failed payment keeps working for 7 days after the period end. Otherwise the dashboard shows a banner and iMessage replies with a billing link; the pipeline is kept.
+- **Access rule** (`lib/billing.ts`): active or trialing subscription, or inside the free trial, works. A failed payment keeps working for 7 days from the start of the failed billing period (period end for older records). Otherwise the dashboard shows a banner and iMessage replies with a billing link; the pipeline is kept.
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
 - **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day in PostgreSQL. Each tab has its own temporary sample pipeline. Run the schema migration before updating the app.
 
 ## Morning message and follow-ups
 Every morning (`/api/cron/morning`, 07:00 UTC) each linked member gets one iMessage: up to 5 venues that are new since yesterday (first seen, or a fresh job ad) and not already in the pipeline, plus follow-ups due on leads they contacted: one nudge at 3 days and one at 7, stopping once the lead moves on. The list becomes their "pitch 1" list. Members text "morning off" / "morning on". It goes only to agencies with access, at most once a day (a failed send is retried by the next run). The member's Linq chat id (an opaque id, not a phone number) is saved when they link or text.
 
-## Dashboard
-Phone first. **Leads** (best venues today from the store, or your last search) as cards: score, why now, who to ask for, contact details, a small map, and one-tap **Call**, **Email** and **Pitch**. **Map** shows the same list as pins (drag, zoom, "Near me" for distances). **Pipeline** columns with a stage picker on each card (they swipe sideways on a phone). **Chat** is a tab on a phone and a sidebar on a computer. Each venue has its own page with every signal, contact, person and a map. Buttons run the same agent commands as texts (`/api/app/act`), so limits, test mode and opt-outs apply. Contacts show only while the agency has access. Maps use OpenStreetMap tiles; set `NEXT_PUBLIC_MAP_TILES` to a paid provider when traffic grows.
+## Web and dashboard
+
+The public site at `/` includes a sample chat. Signed-in visitors go to Today or `/onboarding` to choose an agency. Use `/?home` to revisit the site. Sign-in and sign-up live at `/sign-in` and `/sign-up`.
+
+| Page | What members can do |
+|---|---|
+| `/dashboard` | Review today's best three, the 14-day trend and weekly progress. Link iMessage. |
+| `/dashboard/venues` | Filter venues, use the map and open `/dashboard/lead/[id]` for contacts and signals. |
+| `/dashboard/progress` | Move leads between stages in the shared pipeline. |
+| `/dashboard/reports` | Review venue trends and team progress. |
+| `/settings` and `/settings/team` | Manage iMessage, agency details, membership and billing according to role. |
+
+Ask StaffScout opens chat in a sheet. Buttons run the same commands as texts, including limits, test mode and opt-outs. Maps use OpenStreetMap tiles by default. Configure `NEXT_PUBLIC_MAP_TILES` and `NEXT_PUBLIC_MAP_ATTRIBUTION` together when switching providers.
 
 ## Endpoints
 | Route | Who | What |
@@ -61,28 +72,40 @@ Phone first. **Leads** (best venues today from the store, or your last search) a
 | `POST /api/linq/webhook` | Linq (signed) | iMessage in, reply out |
 | `POST /api/stripe/webhook` | Stripe (signed) | Subscription status |
 | `POST /api/clerk/webhook` | Clerk (signed) | Agencies and members |
-| `GET /api/dashboard`, `/api/app/*`, `/api/billing/*` | Signed-in member | Dashboard data, chat, dashboard buttons (`/api/app/act`), profile, iMessage link, checkout, portal |
+| `POST /api/resend/webhook` | Resend (signed) | Bounces and complaints |
+| `GET /api/dashboard` | Member | Agency overview, pipeline and venue data |
+| `POST /api/app/brain`, `GET /api/app/turns` | Member | Send a command or read the last 20 agency turns |
+| `POST /api/app/act` | Member | Run an action or change a stage |
+| `POST` or `DELETE /api/app/link` | Member | Request a code or disconnect iMessage |
+| `POST /api/app/profile` | Admin | Update agency profile or signing names |
+| `POST /api/billing/checkout`, `POST /api/billing/portal` | Admin | Start Checkout or manage a subscription |
+| `GET /api/stats` | Public | Aggregate counts above configured thresholds |
 | `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo. Send a random UUID as `session` for follow-ups. The old turns route returns an empty list. |
 | `GET /api/cron/morning` | Vercel Cron (`CRON_SECRET`) | The morning iMessage and follow-ups |
 | `GET /api/cron/nightly` | Vercel Cron (`CRON_SECRET`) | Nightly: every source, contact research, prune |
-| `GET /api/cron/collect?source=…` | `CRON_SECRET` | One nightly step by hand: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `enrich`, `prune` |
+| `GET /api/cron/collect?source=…` | `CRON_SECRET` | One nightly step by hand: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `ticketmaster`, `osm`, `enrich`, `prune` |
 | `GET /api/health` | Public | Health check |
 
-## Web
-- **`/`**: the pitch, sign-up and the demo conversation.
-- **`/onboarding`**: create or pick your agency.
-- **`/dashboard`**: four figures, the ranked venue table (sector filter in the URL), the shared pipeline, the agency's conversation and the latest draft.
-- **`/settings`**: your iMessage, agency profile, team (`/settings/team`), plan and billing.
-- **Design:** built with [Hallmark](https://github.com/Nutlope/hallmark) in its Coral theme. Styles live in `app/tokens.css`, `app/base.css` and `app/globals.css`; there are no inline styles.
+## Development
+
+Use Node 22.20 or compatible with native TypeScript stripping. This is a Next.js 16 App Router project with React 19 and strict TypeScript. Keep local `.ts` and `.tsx` extensions for Node tests. See [the UI guide](docs/REDESIGN_HANDOFF.md) and [the latest research sample](docs/lead-quality-report.md).
 
 ## Run
 ```bash
-cp .env.example .env.local   # Clerk keys are required; the rest falls back to sample data or test mode
-npm install
+cp .env.example .env.local   # Clerk keys are required; use development Clerk keys with Organisations enabled
+npm ci
 npm run db:migrate           # once DATABASE_URL is set; without it, dev uses an in-memory store
 npm run dev                  # http://localhost:3000
 npm test
+npx tsc --noEmit
+npm run build
 ```
+
+Use `db()` for application data. Keep the in-memory and Postgres implementations aligned and migrations repeatable. Set `TEST_DATABASE_URL` only to a disposable test branch for the optional Postgres test. Development memory is process-local. Sample data belongs to the demo. Force `OUTREACH_TEST_MODE=true` before testing with Resend.
+
+## Configuration
+
+[.env.example](.env.example) lists provider credentials, limits and optional settings. Match `NEXT_PUBLIC_PLAN_PRICE_GBP` to Stripe and check `COMPANY_*` before publishing. Public variables are bundled at build time. Keep `ALLOW_MEMORY_DB` unset on deployments. Trial agencies have a separate daily email cap of 20 by default. `LEAD_NEEDS` controls the minimum contact details for recommendations.
 
 ## Go-live setup
 1. **Postgres:** add Neon from the Vercel marketplace (sets `DATABASE_URL`), then `npm run db:migrate`. Run it again after schema changes; it is idempotent.
@@ -98,6 +121,5 @@ npm test
 5. **Resend:** verify your sending domain and set `OUTREACH_FROM` to an address on it.
 6. Set `HASH_SECRET` (long random string) and `APP_URL`.
 
-## TODO
-- More signals: new premises licence applications, venue openings, event calendars
-- Find the GM/HR contact per venue, and send email outreach directly
+7. Set `CRON_SECRET` for both schedules in `vercel.json`. Configure `LINQ_PHONE_NUMBER` and the provider keys in the example file. Subscribe Resend to `email.bounced` and `email.complained` at `/api/resend/webhook` and set `RESEND_WEBHOOK_SECRET`.
+8. Vercel runs `npm run vercel-build` to migrate before building. Give previews their own database branch and test credentials. Check `/api/health` for liveness, then verify sign-in, organisation selection and a test-mode draft and send before enabling live delivery.
