@@ -156,3 +156,24 @@ test("keyboard users can open, type, escape and return to the header", async ({ 
   await button.press("Enter");
   await expect(input).toHaveValue("Unsent");
 });
+
+test("copy takes only the draft and handles clipboard refusal", async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: async (value: string) => {
+        if (document.title) throw new Error("Permission denied");
+        document.title = value;
+      },
+    } });
+  });
+  await page.route("**/api/app/brain", r => r.fulfill({ json: {
+    reply: 'Draft for Ivy Hotel:\n\n"Hi Jo, can we help on Friday?"\n\nAsk for Jo. Reply "email 1" to send.',
+  } }));
+  const input = page.getByLabel("Message to StaffScout");
+  await input.fill("pitch 1");
+  await input.press("Enter");
+  await page.getByRole("button", { name: "Copy draft" }).tap();
+  await expect(page).toHaveTitle("Hi Jo, can we help on Friday?");
+  await page.getByRole("button", { name: "Copied" }).tap();
+  await expect(page.getByText(/copy it manually/)).toBeVisible();
+});
