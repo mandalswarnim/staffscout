@@ -249,3 +249,30 @@ test("validate: the model's JSON is checked against the allow-list", () => {
   assert.equal(validate({ action: "block", args: { email: "a@b.co.uk" } }, "block c@d.co.uk")?.action, null);
   assert.equal(tidySay("a".repeat(400))[0].length <= 320, true);
 });
+
+test("validate: everyday ways of reporting how it went count as asking for a stage change; venue text doesn't", () => {
+  const stage = { action: "stage", args: { ref: "s1", status: "won" } };
+  for (const said of ["they said yes", "we got the booking", "they've gone with someone else", "Ivy never replied", "we're talking now", "put that back to contacted"])
+    assert.equal(validate(stage, said)?.kind, "stage", said);
+  for (const said of ["tell me about the first one", "what's next"]) assert.equal(validate(stage, said)?.kind, "answer", said);
+  assert.equal(validate({ action: "refuse", args: {}, say: "I'm best at finding venues. Want a search?" }, "weather?")?.kind, "refuse");
+});
+
+test("ai: the model never words a send, a stage change or a draft itself", async (t) => {
+  mockLlm(t, { action: "send", args: { ref: "s1" }, say: "Done, I've sent it to them." });
+  const { u } = await withDraft("user_ai_words", "org_ai_words");
+  const r = await chat(u, "one line please and send");
+  assert.match(r.parts[0], /^Send this to jobs@copperspoon\.co\.uk at Copper Spoon\?/);
+  assert.doesNotMatch(r.parts.join(" "), /I've sent it/);
+});
+
+test("chat: 'hold off' drops a waiting send; 'yeah' or '2' with nothing offered gets help", async (t) => {
+  const { sent } = mockLlm(t, { action: "send", args: { ref: "s1" }, say: "" });
+  const { u } = await withDraft("user_hold", "org_hold");
+  await chat(u, "send that to them please");
+  assert.match((await chat(u, "hold off")).parts[0], /won't send it/);
+  assert.equal(sent.length, 0);
+  const v = await ctx("user_fresh_yes", "org_fresh_yes");
+  assert.equal((await chat(v, "yeah")).meta?.action, "help");
+  assert.equal((await chat(await ctx("user_fresh_2", "org_fresh_2"), "2")).meta?.action, "help");
+});

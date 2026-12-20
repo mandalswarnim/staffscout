@@ -127,6 +127,8 @@ function pickIndex(t: string): number | null {
 }
 
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+// Sentences that mention a role but aren't a search ("mention we've got two chefs free").
+const CHATTY = /^(write|pitch|draft|email|call|contact|text|edit|mention|say|add|include|make|change|put|use|ask|they|they're|they've|we've|we're|we|just|also|and|but|so|actually|no|not)\b/;
 const QUESTIONY = /\?|^(how|what|why|when|where|which|should|could|can|would|will|do|does|did|is|are|tell|give|any|i|i'm|im|we|my|our|please|thanks|cheers)\b/;
 
 /**
@@ -158,7 +160,7 @@ export function parse(text: string, { loose = false } = {}): Action | null {
   const strictCmd =
     /^\S+\s*#?\d{1,2}\b/.test(t) ||
     /^\S+$/.test(t) ||
-    (t.split(" ").length <= 7 && /^(write|pitch|draft|email|call|contact|text) (a message |an email )?(to |for )?(?!(it|them|that|this|him|her|they|the (first|second|third|last|next|same) one)\b)[^?]{2,48}$/.test(t));
+    (t.split(" ").length <= 7 && /^(write|pitch|draft|email|call|contact|text) (a message |an email )?(to |for )?(?!(to|for|it|them|that|this|him|her|they|me|my|our|something|some|a|an|the (first|second|third|last|next|same|other) ?\w*)\b)[^?]{2,48}$/.test(t));
   if (cmd && (loose || strictCmd)) {
     const verb = cmd[1];
     const n = pickIndex(t);
@@ -178,7 +180,7 @@ export function parse(text: string, { loose = false } = {}): Action | null {
   // A search: "hotels hiring chefs", "security in Shoreditch". Without `loose`, only short
   // command-like text; questions and longer sentences go to the AI.
   const role = normaliseRole(t);
-  if (role && (loose || (!QUESTIONY.test(t) && t.split(" ").length <= 7))) {
+  if (role && (loose || (!QUESTIONY.test(t) && !CHATTY.test(t) && t.split(" ").length <= 7))) {
     return { kind: "search", role, area: parseArea(t), hotels: /hotel/.test(t) };
   }
   return null;
