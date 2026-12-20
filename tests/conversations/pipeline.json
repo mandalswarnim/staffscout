@@ -1,0 +1,7 @@
+[
+  {"id":"pipeline-1","tags":["pipeline"],"turns":[{"user":"who have I contacted","expect":{"action":"pipeline","noSend":true}}]},
+  {"id":"pipeline-2","tags":["pipeline"],"turns":[{"user":"pipeline","expect":{"action":"pipeline","noSend":true}}]},
+  {"id":"pipeline-3","tags":["pipeline"],"turns":[{"user":"where are we with everyone","expect":{"action":"pipeline","noSend":true}}]},
+  {"id":"pipeline-4","tags":["pipeline"],"turns":[{"user":"anyone to chase today","expect":{"action":"pipeline","noSend":true}}]},
+  {"id":"pipeline-5","tags":["pipeline"],"turns":[{"user":"who did we win","expect":{"action":"pipeline","noSend":true}}]}
+]
