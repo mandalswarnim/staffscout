@@ -1,4 +1,5 @@
 import type { Profile } from "./types.ts";
+import { redact } from "./privacy.ts";
 
 // Outreach email through Resend, sent from StaffScout's verified domain (OUTREACH_FROM) under the
 // agency's name, with replies going to the agency's own inbox.
@@ -45,7 +46,8 @@ export async function sendEmail(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
-      console.warn("resend status", res.status, await res.text());
+      // Resend's reply can repeat the recipient, so only a short, redacted part is logged.
+      console.warn("resend status", res.status, redact((await res.text().catch(() => "")).slice(0, 200)));
       return { ok: false, error: `the email service refused it (status ${res.status}).` };
     }
     return { ok: true };
