@@ -37,6 +37,8 @@ const YES = new RegExp(`^(?:\\s*(?:${YES_WORD})\\b[\\s,.!]*)+$`, "i");
 const SEND_YES = /^\s*(yes|yeah|yep|yup|yes please|send|send it|send it now|go ahead|do it|go for it)\b[\s,.!]*$/i;
 const NO = /^\s*(no|nah|nope|not now|not yet|no thanks|no thank you|leave it|leave it for now|skip it|cancel|don't|do not|hold off|hold on|wait|stop|don't send( it| that)?|do not send( it| that)?|not that one)\b[\s.!]*$/i;
 const AI_MS = 6000;
+// The same options as the send question in lib/brain.ts ("confirmSend").
+const SEND_QUICK = [{ label: "Send it", send: "yes" }, { label: "Leave it for now", send: "no" }];
 
 /** What the member's text means once shortcuts are read: the command to run instead, if any. */
 export function expand(text: string, quick: { send: string }[] | undefined): string | null {
@@ -62,22 +64,32 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
   const status = (t: string) => opts.onEvent?.({ type: "status", text: t });
   const { org, userId } = ctx;
   const s: Search = await store.getSearch(org.id, userId);
-  const command = expand(text, s.quick) ?? text;
+  let command = expand(text, s.quick) ?? text;
 
   // A send waiting for "yes": only an explicit yes (or its quick reply) within 10 minutes sends.
   if (s.pending) {
     const p = s.pending;
-    s.pending = undefined;
-    await store.saveSearch(org.id, userId, s);
+    const stale = Date.now() - Date.parse(p.at) > PENDING_MS;
     // Judge what they typed, not what it expands to: "great" must not become the "Send it" reply.
     // A number counts only when it picks that "Send it" option.
-    if (SEND_YES.test(text) || (NUMBER.test(text) && SEND_YES.test(command))) {
-      if (Date.now() - Date.parse(p.at) > PENDING_MS) {
+    const yes = SEND_YES.test(text) || (NUMBER.test(text) && SEND_YES.test(command));
+    // "ok", "great" or a number that isn't an option: not a clear answer. Nothing is sent and the
+    // question stands, and the reply says so, since the member may think it went.
+    const unclear = !yes && !NO.test(command) && (YES.test(text) || NUMBER.test(text));
+    if (unclear && !stale) {
+      return say("confirm", [`I haven't sent it yet. Reply yes to send it to ${p.email} at ${p.company}, or no to leave it.`], SEND_QUICK);
+    }
+    s.pending = undefined;
+    await store.saveSearch(org.id, userId, s);
+    if (yes || unclear) {
+      if (stale) {
         return say("confirm", [`That was a while ago, so I didn't send it. Say "send it" again if you still want it to go to ${p.company}.`], [{ label: "See my venues", send: "pipeline" }]);
       }
       return run(ctx, { kind: "email", target: { id: p.leadId }, confirmEmail: p.email }, store, status);
     }
     if (NO.test(command)) return say("no", [`Fine, I won't send it. The draft for ${p.company} is saved if you change your mind.`], START);
+    // Anything else is a new message: the question's quick replies no longer apply to it.
+    command = text;
   }
   if (NO.test(command)) return say("no", ["No problem. Just say when you want something else."], START);
   // "yeah", "go on" or "2" with nothing offered: say what's on offer rather than guess.
