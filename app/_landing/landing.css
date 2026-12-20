@@ -44,14 +44,24 @@
 .lp .btn--sm { min-height: 38px; padding: 0 14px; font-size: 0.9rem; }
 
 /* Nav */
+/* Nav: logo left, links centred on the page, account actions right. 72px tall. */
 .nav { border-bottom: 1px solid var(--rule); }
-.nav__in { display: flex; align-items: center; gap: 24px; min-height: 64px; }
+.nav__in { position: relative; display: flex; align-items: center; gap: 24px; min-height: 72px; }
 .lp .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; font-size: 1.05rem; letter-spacing: -0.01em; text-decoration: none; }
 .brand img { width: 26px; height: auto; }
-.nav__links { display: flex; gap: 20px; margin-right: auto; font-size: 0.95rem; }
-.lp .nav__links a, .lp .nav__signin { color: var(--ink-2); text-decoration: none; }
-.lp .nav__links a:hover, .lp .nav__signin:hover { color: var(--ink); }
-.nav__signin { font-size: 0.95rem; white-space: nowrap; }
+.nav__links { display: flex; margin-right: auto; }
+/* Links carry their own padding, so the hover pill is the link itself and the text sits 32px apart
+ * (12px + 8px gap + 12px). Muted graphite at rest, ink on hover or focus. */
+.lp .nav__links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 8px; white-space: nowrap; }
+.lp .nav__links a, .lp .nav__signin { color: var(--color-muted); font-size: 0.9rem; font-weight: 500; letter-spacing: -0.005em; text-decoration: none; transition: color 200ms var(--ease-out); }
+.lp .nav__links a:hover, .lp .nav__links a:focus-visible, .lp .nav__signin:hover { color: var(--ink); }
+.lp .nav__links a:focus-visible { outline-offset: 0; border-radius: 8px; }
+.nav__signin { white-space: nowrap; }
+@media (min-width: 1024px) {
+  .nav__links { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; }
+  .nav__signin { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .lp .nav__links a, .lp .nav__signin { transition: none; } }
 @media (max-width: 400px) { .nav__in { gap: 16px; } .lp .brand { gap: 7px; } }
 @media (max-width: 760px) { .nav__links { display: none; } .nav__signin { margin-left: auto; } }
 

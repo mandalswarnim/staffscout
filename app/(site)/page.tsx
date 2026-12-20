@@ -6,8 +6,13 @@ import HeroDemo from "../_landing/hero-demo.tsx";
 import Counters from "../_landing/counters.tsx";
 import Roi from "../_landing/roi.tsx";
 import { PLAN } from "../_landing/plan.ts";
+import ShaderBackground from "../_landing/shader-background.tsx";
 import "../_landing/landing.css";
 import "../_landing/gradient-scene.css";
+import LandingMotion from "../_landing/landing-motion.tsx";
+import AnimatedNav from "../_landing/animated-nav.tsx";
+import AnimatedFaq from "../_landing/animated-faq.tsx";
+import "../_landing/interactions.css";
 
 export const dynamic = "force-dynamic";
 
@@ -66,23 +71,20 @@ export default async function Home() {
   const [stats, { userId }] = await Promise.all([publicStats(), auth()]);
   return (
     <div className="lp">
+      <LandingMotion />
       <header className="nav">
         <div className="wrap nav__in">
           <a href="/" className="brand">
             <img src="/brand/mark.svg" alt="" width={26} height={19} />
             StaffScout
           </a>
-          <nav className="nav__links" aria-label="Main">
-            <a href="#what">How it works</a>
-            <a href="#cost">Pricing</a>
-            <a href="#questions">Questions</a>
-          </nav>
+          <AnimatedNav />
           {userId ? (
-            <a href="/dashboard" className="btn btn--sm">Open dashboard</a>
+            <a href="/dashboard" className="lp-cta btn btn--sm">Open dashboard</a>
           ) : (
             <>
               <a href="/sign-in" className="nav__signin">Sign in</a>
-              <a href="/sign-up" className="btn btn--sm">Start free trial</a>
+              <a href="/sign-up" className="lp-cta btn btn--sm">Start free trial</a>
             </>
           )}
         </div>
@@ -100,14 +102,16 @@ export default async function Home() {
                 StaffScout reads every new hospitality and security job ad in London, works out which venues are the most short-staffed, and writes your first message to them. You run it by text, from the phone you already have.
               </p>
               <p className="hero__act">
-                <a href="/sign-up" className="btn">Start your {PLAN.trialDays}-day trial</a>
+                <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
                 <a href="#try" className="hero__more">Try it here</a>
               </p>
               <p className="hero__fine">No card needed. Then £{PLAN.price} a month for up to {PLAN.seats} people.</p>
             </div>
           </div>
           <div className="hero__demo">
-            <div className="glow" aria-hidden="true" />
+            <div className="glow" aria-hidden="true">
+              <ShaderBackground color1="#F8F5F2" color2="#FF907C" color3="#FFD5B8" speed={0.15} variant="hero" />
+            </div>
             <HeroDemo />
           </div>
         </section>
@@ -176,7 +180,7 @@ export default async function Home() {
             </p>
             <Roi />
             <p className="hero__act">
-              <a href="/sign-up" className="btn">Start your {PLAN.trialDays}-day trial</a>
+              <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
             </p>
           </div>
         </section>
@@ -184,12 +188,7 @@ export default async function Home() {
         <section className="wrap sec" id="questions" aria-labelledby="q-h">
           <h2 id="q-h">Questions</h2>
           <div className="sec__body">
-            {FAQ.map((f) => (
-              <details key={f.q} className="qa">
-                <summary>{f.q}</summary>
-                <p>{f.a}</p>
-              </details>
-            ))}
+            <AnimatedFaq questions={FAQ} />
             {COMPANY.email && (
               <p className="qa__more">
                 Something else? Email <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>.

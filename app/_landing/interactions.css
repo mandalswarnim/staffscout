@@ -1,0 +1,54 @@
+/* Navigation highlight (Animate UI Highlight, parent mode).
+ * The library marks its container, each link and the highlight with data-slot, and the global
+ * Hallmark image-slot rule in base.css ([data-slot]: grey paper gradient, overflow hidden) was
+ * painting all of them grey and clipping the pill. Undo that here, for the nav only. */
+.lp .nav__track[data-slot],
+.lp .nav__track [data-slot] { background: none; overflow: visible; }
+.lp .nav__track { display: flex; align-items: center; gap: 8px; }
+.lp .nav__track a { position: relative; }
+.lp .nav__highlight[data-slot] {
+  pointer-events: none;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--color-ink) 6%, transparent);
+}
+
+.lp .qa__heading { margin: 0; font: inherit; }
+.lp .qa__trigger {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: 16px 28px 16px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.lp .qa__trigger::before,
+.lp .qa__trigger::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  top: calc(16px + 0.8em);
+  width: 12px;
+  height: 1.5px;
+  background: var(--muted);
+}
+.lp .qa__trigger::after { transform: rotate(90deg); transition: transform 240ms var(--ease); }
+.lp .qa__trigger[aria-expanded="true"]::after { transform: rotate(0deg); }
+
+@media (hover: hover) {
+  .lp .qa__trigger:hover { color: var(--buff-hi); }
+}
+
+/* Keep the existing button hover lift and shadow. Exclude the demo composer. */
+.lp .btn.lp-cta:active { transform: scale(0.98); box-shadow: var(--cast-stock); }
+@media (hover: none) {
+  .lp .btn.lp-cta:hover:not(:active) { transform: none; box-shadow: var(--cast-stock); background: var(--color-board); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp .btn.lp-cta:is(:hover, :active), .lp .btn.lp-cta { transform: none; transition: none; }
+  .lp .qa__trigger::after { transition: none; }
+}

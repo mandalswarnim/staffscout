@@ -1,0 +1,30 @@
+/* Landing motion: one quiet entrance and a few one-time reveals.
+ * Everything sits inside `prefers-reduced-motion: no-preference`, so turning motion off,
+ * even with the page open, shows everything at rest at once.
+ *
+ * Hero entrance (pure CSS, so it starts with the first paint, not after hydration):
+ *   headline      0ms    520ms  rises 12px, never transparent (it is the LCP element)
+ *   supporting   80ms    450ms  rises 10px, opacity 0.01 → 1
+ *   demo        140ms    500ms  settles 8px, opacity 0.01 → 1 (the figure only: the glow stays put)
+ * All done by 640ms.
+ *
+ * Scroll reveals (landing-motion.tsx adds the classes; without JS nothing is ever hidden):
+ *   .reveal       waiting below the fold: 14px down, transparent
+ *   .reveal-in    shown: rests in place over 480ms
+ */
+
+@media (prefers-reduced-motion: no-preference) {
+  .lp .hero__title { animation: lp-rise-solid 520ms var(--ease-out) both; }
+  .lp .hero__side { animation: lp-rise 450ms var(--ease-out) 80ms both; --rise: 10px; }
+  .lp .hero__demo > .hd { animation: lp-rise 500ms var(--ease-out) 140ms both; --rise: 8px; }
+
+  .lp .reveal { opacity: 0; transform: translate3d(0, 14px, 0); }
+  .lp .reveal.reveal-in {
+    opacity: 1;
+    transform: none;
+    transition: opacity 420ms var(--ease-out), transform 480ms var(--ease-out);
+  }
+}
+
+@keyframes lp-rise-solid { from { transform: translate3d(0, 12px, 0); } }
+@keyframes lp-rise { from { opacity: 0.01; transform: translate3d(0, var(--rise, 10px), 0); } }
