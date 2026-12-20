@@ -1,4 +1,5 @@
 import type { Lead, Profile } from "./types.ts";
+import { redact } from "./privacy.ts";
 import { complete } from "./llm.ts";
 import { whoToAsk } from "./people.ts";
 
@@ -79,7 +80,7 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
       `Do not promise availability, dates or timing: never say anyone is ready now or can start today or tomorrow. ` +
       `Do not describe the experience, qualifications or vetting of staff beyond what is stated above.`,
     `Venue: ${clip(lead.company, 120)} (${clip(lead.location, 120)}). Sector: ${lead.sector}. Open roles: ${lead.roles.slice(0, 6).map((r) => clip(r, 60)).join(", ") || "none advertised"}. Signal: ${clip(lead.why, 200)}.` +
-      (instruction ? ` The agency owner asks for this change: ${instruction}. Current draft: ${lead.draft ?? "none"}` : ""),
+      (instruction ? ` The agency owner asks for this change: ${redact(instruction)}. Current draft: ${redact(lead.draft ?? "none")}` : ""),
   );
   const body = raw ? dropClaims(dropLinks(raw)) : "";
   if (body) {

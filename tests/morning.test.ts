@@ -16,8 +16,7 @@ const SOHO = { lat: 51.5137, lon: -0.1362 };
 async function linked(userId: string, orgId: string) {
   const u = await ctx(userId, orgId);
   const code = await db().createLinkCode(userId, orgId);
-  await db().consumeLinkCode(code, `hash_${userId}`);
-  await db().setChat(userId, orgId, `chat_${userId}`);
+  await db().consumeLinkCode(code, `hash_${userId}`, `chat_${userId}`);
   return u;
 }
 const lead = (id: string, extra: Partial<Lead> = {}): Lead => ({

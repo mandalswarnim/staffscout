@@ -7,6 +7,7 @@ import { km, type Point } from "./geo.ts";
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
 
+export type LinqProgress = { recipient?: string; remaining?: string[] };
 export type Member = { userId: string; orgId: string };
 /** An email the AI understood the member wants sent, waiting for their "yes" (10 minutes). */
 export type PendingSend = { leadId: string; email: string; company: string; at: string };
@@ -42,10 +43,10 @@ export interface Db {
   isLinked(userId: string, orgId: string): Promise<boolean>;
   unlink(userId: string, orgId: string): Promise<void>;
   createLinkCode(userId: string, orgId: string): Promise<string>;
-  consumeLinkCode(code: string, handleHash: string): Promise<Member | null>;
+  consumeLinkCode(code: string, handleHash: string, chatId?: string): Promise<Member | null>;
   memberByHandle(handleHash: string): Promise<Member | null>;
   /** Linq's chat id for a linked member (opaque, not a phone number); needed to text them first. */
-  setChat(userId: string, orgId: string, chatId: string): Promise<void>;
+  setChat(userId: string, orgId: string, chatId: string, handleHash: string): Promise<boolean>;
   setMorning(userId: string, orgId: string, on: boolean): Promise<void>;
   /** Linked members with a known chat who want the morning message. */
   morningMembers(): Promise<(Member & { chatId: string })[]>;
@@ -71,6 +72,8 @@ export interface Db {
   firstTime(eventId: string): Promise<boolean>;
   /** Undoes firstTime, so a webhook that failed half way is handled again on retry. */
   forget(eventId: string): Promise<void>;
+  claimLinq(id: string): Promise<LinqProgress | "busy" | "done">;
+  saveLinq(id: string, progress: LinqProgress | null, release?: boolean): Promise<void>;
 
   // The venue store: public business data collected nightly and shared by every agency (not
   // tenant data, so not scoped by org). An agency's own copy lives in `leads` once they pitch it.
@@ -137,8 +140,14 @@ export function memoryDb(): Db {
   const usage: { client?: string; orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
   const seen = new Set<string>();
+  const pending = new Map<string, { at: number; progress: LinqProgress }>();
   const venues = new Map<string, Venue>();
   const optouts = new Set<string>();
+  function revokeCodes(userId: string, orgId: string) {
+    for (const [code, c] of codes) {
+      if (c.userId === userId && c.orgId === orgId) codes.delete(code);
+    }
+  }
   const key = (a: string, b: string) => `${a}|${b}`;
   const clone = <T>(v: T): T => structuredClone(v);
 
@@ -190,6 +199,7 @@ export function memoryDb(): Db {
       return !!members.get(key(userId, orgId))?.handle;
     },
     async unlink(userId, orgId) {
+      revokeCodes(userId, orgId);
       const m = members.get(key(userId, orgId));
       if (m) {
         delete m.handle;
@@ -197,11 +207,12 @@ export function memoryDb(): Db {
       }
     },
     async createLinkCode(userId, orgId) {
+      revokeCodes(userId, orgId);
       const code = newLinkCode();
       codes.set(code, { userId, orgId, expires: Date.now() + LINK_TTL_MS });
       return code;
     },
-    async consumeLinkCode(code, handleHash) {
+    async consumeLinkCode(code, handleHash, chatId) {
       const c = codes.get(normaliseCode(code));
       codes.delete(normaliseCode(code));
       if (!c || c.expires < Date.now()) return null;
@@ -214,11 +225,14 @@ export function memoryDb(): Db {
         }
       }
       m.handle = handleHash;
+      m.chat = chatId;
       return { userId: c.userId, orgId: c.orgId };
     },
-    async setChat(userId, orgId, chatId) {
+    async setChat(userId, orgId, chatId, handleHash) {
       const m = members.get(key(userId, orgId));
-      if (m?.handle) m.chat = chatId;
+      if (!m || m.handle !== handleHash) return false;
+      m.chat = chatId;
+      return true;
     },
     async setMorning(userId, orgId, on) {
       const m = members.get(key(userId, orgId));
@@ -309,12 +323,26 @@ export function memoryDb(): Db {
     async isSuppressed(orgId, email) {
       return suppressed.has(key(orgId, normEmail(email)));
     },
+    async claimLinq(id) {
+      const row = pending.get(id);
+      if (row && Date.now() - row.at < 60_000) return "busy";
+      if (!row && seen.has(id)) return "done";
+      seen.add(id);
+      const progress = row?.progress ?? {};
+      pending.set(id, { at: Date.now(), progress });
+      return structuredClone(progress);
+    },
+    async saveLinq(id, progress, release) {
+      if (!progress) pending.delete(id);
+      else pending.set(id, { at: release ? 0 : Date.now(), progress: structuredClone(progress) });
+    },
     async firstTime(eventId) {
       if (seen.has(eventId)) return false;
       seen.add(eventId);
       return true;
     },
     async forget(eventId) {
+      pending.delete(eventId);
       seen.delete(eventId);
     },
 
@@ -443,7 +471,10 @@ export function postgresDb(url: string): Db {
       return !!(await one(sql`select 1 from members where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`));
     },
     async unlink(userId, orgId) {
-      await sql`update members set handle_hash = null, chat_id = null where user_id = ${userId} and org_id = ${orgId}`;
+      await sql.transaction([
+        sql`delete from link_codes where user_id = ${userId} and org_id = ${orgId}`,
+        sql`update members set handle_hash = null, chat_id = null where user_id = ${userId} and org_id = ${orgId}`,
+      ]);
     },
     async createLinkCode(userId, orgId) {
       const code = newLinkCode();
@@ -452,18 +483,28 @@ export function postgresDb(url: string): Db {
         values (${code}, ${userId}, ${orgId}, ${new Date(Date.now() + LINK_TTL_MS).toISOString()})`;
       return code;
     },
-    async consumeLinkCode(code, handleHash) {
-      const c = await one(sql`delete from link_codes where code = ${normaliseCode(code)} and expires_at > now() returning user_id, org_id`);
-      if (!c) return null;
-      // A handle belongs to one member at a time, so linking it again moves it.
+    async consumeLinkCode(code, handleHash, chatId) {
+      const token = normaliseCode(code);
+      // Lock the code and destination before moving an existing handle. Unlink deletes
+      // the same code first, so it cannot leave a half-completed relink behind.
       const [, linked] = await sql.transaction([
-        sql`update members set handle_hash = null, chat_id = null where handle_hash = ${handleHash}`,
-        sql`update members set handle_hash = ${handleHash} where user_id = ${c.user_id} and org_id = ${c.org_id} returning user_id`,
+        sql`with target as (
+              select 1 from link_codes c join members m using (user_id, org_id)
+              where c.code = ${token} and c.expires_at > now() for update of c, m
+            )
+            update members set handle_hash = null, chat_id = null
+            where handle_hash = ${handleHash} and exists (select 1 from target)`,
+        sql`with claimed as (
+              delete from link_codes where code = ${token} and expires_at > now() returning user_id, org_id
+            )
+            update members m set handle_hash = ${handleHash}, chat_id = ${chatId ?? null}
+            from claimed c where m.user_id = c.user_id and m.org_id = c.org_id returning m.user_id, m.org_id`,
       ]);
-      return linked.length ? { userId: c.user_id, orgId: c.org_id } : null;
+      return linked.length ? { userId: linked[0].user_id, orgId: linked[0].org_id } : null;
     },
-    async setChat(userId, orgId, chatId) {
-      await sql`update members set chat_id = ${chatId} where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`;
+    async setChat(userId, orgId, chatId, handleHash) {
+      return !!(await one(sql`update members set chat_id = ${chatId}
+        where user_id = ${userId} and org_id = ${orgId} and handle_hash = ${handleHash} returning user_id`));
     },
     async setMorning(userId, orgId, on) {
       await sql`update members set morning = ${on} where user_id = ${userId} and org_id = ${orgId}`;
@@ -544,6 +585,19 @@ export function postgresDb(url: string): Db {
     },
     async isSuppressed(orgId, email) {
       return !!(await one(sql`select 1 from suppressions where org_id = ${orgId} and email = ${normEmail(email)}`));
+    },
+    async claimLinq(id) {
+      // Lease exceeds the webhook's 30s execution limit. A killed worker cannot block retries forever.
+      const row = await one(sql`insert into processed_events (id, pending) values (${id}, '{}'::jsonb)
+        on conflict (id) do update set at = now()
+        where processed_events.pending is not null and processed_events.at < now() - interval '60 seconds'
+        returning pending`);
+      if (row) return row.pending;
+      return (await one(sql`select pending from processed_events where id = ${id}`))?.pending ? "busy" : "done";
+    },
+    async saveLinq(id, progress, release = false) {
+      await sql`update processed_events set pending = ${progress ? JSON.stringify(progress) : null}::jsonb,
+        at = case when ${release} then to_timestamp(0) else now() end where id = ${id}`;
     },
     async firstTime(eventId) {
       return (await sql`insert into processed_events (id) values (${eventId}) on conflict do nothing returning id`).length > 0;

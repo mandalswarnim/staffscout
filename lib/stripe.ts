@@ -23,14 +23,41 @@ async function customerFor(org: Org, email?: string): Promise<string> {
 
 // Subscribing keeps whatever is left of the free trial: Stripe only charges when it ends.
 // (Stripe needs a trial end at least 48 hours away; closer than that, billing starts now.)
-export async function checkoutUrl(org: Org, email?: string): Promise<string> {
+export async function checkoutUrl(org: Org, email?: string): Promise<string | null> {
   const price = process.env.STRIPE_PRICE_ID;
   if (!price) throw new Error("STRIPE_PRICE_ID is not set.");
+  const customer = await customerFor(org, email);
+  const sessions = stripe().checkout.sessions;
+  // Stripe lists newest first. Snapshot the predecessor before checking subscriptions:
+  // a concurrent checkout can then only complete or share the same creation key.
+  let previous: Stripe.Checkout.Session | undefined;
+  for await (const item of sessions.list({ customer, limit: 20 })) {
+    if (item.mode === "subscription" && item.client_reference_id === org.id) {
+      previous = item;
+      break;
+    }
+  }
+  if (await alreadySubscribed({ ...org, stripeCustomerId: customer })) return null;
+  if (previous?.status === "open") {
+    if (!previous.url || previous.expires_at <= Date.now() / 1000) throw new NotReady("Checkout expiry pending");
+    return previous.url;
+  }
+  if (previous && previous.status !== "expired") {
+    // A completed checkout may precede subscription list visibility. Only replace
+    // it once Stripe confirms its subscription has ended.
+    const ref = previous.subscription;
+    if (previous.status !== "complete" || !ref) throw new NotReady("Checkout settlement pending");
+    const sub = await stripe().subscriptions.retrieve(typeof ref === "string" ? ref : ref.id);
+    if (currentSubscription([sub])) {
+      await syncSubscription(sub);
+      return null;
+    }
+  }
   const trialEnd = Math.floor(Date.parse(org.trialEndsAt) / 1000);
   const keepTrial = trialEnd - Date.now() / 1000 > 48 * 3600;
-  const session = await stripe().checkout.sessions.create({
+  const session = await sessions.create({
     mode: "subscription",
-    customer: await customerFor(org, email),
+    customer,
     client_reference_id: org.id,
     line_items: [{ price, quantity: 1 }],
     subscription_data: { metadata: { org_id: org.id }, ...(keepTrial ? { trial_end: trialEnd } : {}) },
@@ -41,12 +68,15 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string> {
     ...(process.env.STRIPE_AUTOMATIC_TAX === "true" ? { automatic_tax: { enabled: true } } : {}),
     success_url: `${appUrl()}/settings?billing=success`,
     cancel_url: `${appUrl()}/settings?billing=cancelled`,
-  });
-  return session.url!;
+  }, { idempotencyKey: `checkout-${org.id}-${previous?.id ?? "first"}` });
+  if (!session.url || session.status !== "open" || session.expires_at <= Date.now() / 1000) {
+    throw new NotReady("Checkout unavailable");
+  }
+  return session.url;
 }
 
 // Statuses of a subscription the agency already has, so a second Checkout would charge it twice.
-const CURRENT = ["active", "trialing", "past_due", "unpaid"];
+const CURRENT = ["active", "trialing", "past_due", "unpaid", "incomplete", "paused"];
 export const currentSubscription = (subs: Pick<Stripe.Subscription, "status">[]) => subs.find((s) => CURRENT.includes(s.status));
 
 /**

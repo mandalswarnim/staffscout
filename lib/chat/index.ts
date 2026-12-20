@@ -22,7 +22,7 @@ import { asText } from "./format.ts";
 //      old command router, then a short, warm help reply.
 // Both turns are stored redacted, and the quick replies offered are kept with the member's state.
 
-export type ChatCtx = { org: Org; userId: string; demo?: boolean };
+export type ChatCtx = { org: Org; userId: string; demo?: boolean; outreachKey?: string };
 export type ChatOpts = {
   onEvent?: (e: StreamEvent) => void;
   store?: Db;

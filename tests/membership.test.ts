@@ -12,8 +12,7 @@ process.env.CONTACT_LOOKUP = "off";
 async function linked(userId: string, orgId: string) {
   await ctx(userId, orgId);
   const code = await db().createLinkCode(userId, orgId);
-  await db().consumeLinkCode(code, `hash_${userId}`);
-  await db().setChat(userId, orgId, `chat_${userId}`);
+  await db().consumeLinkCode(code, `hash_${userId}`, `chat_${userId}`);
 }
 
 test("someone removed from the agency in Clerk loses their linked phone, even if the webhook was lost", async () => {

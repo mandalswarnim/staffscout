@@ -13,6 +13,7 @@ export async function sendEmail(
   mail: { subject: string; text: string },
   p: Pick<Profile, "name" | "senderName" | "replyTo" | "outreachLive"> & { id?: string },
   timeoutMs = 6000,
+  idempotencyKey?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { ok: false, error: "email isn't set up yet (RESEND_API_KEY is missing)." };
@@ -28,7 +29,10 @@ export async function sendEmail(
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      },
       body: JSON.stringify({
         from: display ? `${display} <${address}>` : address,
         to: [recipient],
