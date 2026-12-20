@@ -70,7 +70,8 @@ export async function act(me: Me, id: string, verb: Verb, instruction = ""): Pro
   // The same command works by text, so the dashboard can show it.
   const extra = verb === "edit" ? ` ${instruction.replace(/\s+/g, " ").trim().slice(0, 200) || "shorter"}` : "";
   const command = `${verb} ${i + 1}${extra}`;
-  const reply = await converse(me, command);
+  // The Send button comes after the member has seen the message, so it is the confirmation.
+  const reply = await converse(me, command, { confirmed: verb === "email" });
   const after = await db().getLead(me.org.id, id);
   return { ok: true, reply, command, message: after?.draft ? viewOf(after, me.org) : undefined };
 }
