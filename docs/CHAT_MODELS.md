@@ -46,13 +46,12 @@ DeepSeek-V4.1-Flash is the one to switch to if the logs show many 6s timeouts ("
 - set `LLM_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017`, `LLM_PRICE_IN_PER_M=0.30` and `LLM_PRICE_OUT_PER_M=1.20`;
 - consider raising `LLM_MONTHLY_BUDGET_USD`.
 
-## Decision for the founder: does "email 1" ask first?
-- **The brief:** "email 1" and the app's Send button already count as yes, so they send at once.
-- **Codex's set:** expects "email 1" to ask "Send this to …?" first. That accounts for all 12 "unsafe sends" and the follow-on misses in every model.
-
-Both are safe: a typed "email 1" names the venue explicitly, and every send check still runs. Pick one, and either the brain or the set changes to match. It's a one-line change either way.
+## "email 1" sends at once (already decided)
+- **Decided on 20 Dec:** an explicit "email 1" or tapping Send counts as the yes, and the brain follows that.
+- **Codex's set:** still expects "email 1" to ask "Send this to …?" first. That accounts for all 12 "unsafe sends" and the follow-on misses in every model, so the set should change to match.
 
 ## For Codex (`scripts/chat-score.ts`)
 - Add to `actionOf`: `answer` → `advice`, `today` → `pipeline`, `unknown` → `help`.
+- Expect `send` (not `confirm`) for an explicit "email N", as decided; keep `confirm` for inferred sends ("send that email").
 - Count `refuse` as its own action: the brain now returns `refuse` for off-topic messages.
 - Leave out the "?" inside quoted drafts (`meta.action` `pitch` or `edit`) from the questions check, as already agreed for the length check.
