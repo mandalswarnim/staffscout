@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet.tsx";
 import { cn } from "cn";
 import { ask, ChatError } from "./ask-stream.ts";
+import { CopyDraft } from "./copy-draft.tsx";
 import type { QuickReply } from "../../lib/chat/types.ts";
 
 type Turn = { role: "user" | "agent"; text: string };
@@ -181,6 +182,7 @@ export function AskProvider({ children }: { children: React.ReactNode }) {
                 {turns.map((turn, i) => (
                   <div key={i} className={cn(bubble, turn.role === "agent" ? incoming : "self-end rounded-br-sm bg-primary text-primary-foreground")}>
                     <span className="sr-only">{turn.role === "agent" ? "StaffScout" : "You"} </span>{turn.text}
+                    {turn.role === "agent" && <CopyDraft text={turn.text} />}
                   </div>
                 ))}
               </div>
