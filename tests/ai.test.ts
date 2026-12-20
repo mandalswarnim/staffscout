@@ -293,22 +293,43 @@ test("send: a typed 'email 1' asks first and names the address; 'yes' sends", as
   assert.equal(sent.length, 1);
 });
 
-test("send: only a clear yes confirms; 'great', 'lovely' or 'please' send nothing", async (t) => {
-  const { sent } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
+test("send: only a clear yes confirms; 'great', 'ok' or '3' keep it waiting and say it wasn't sent", async (t) => {
+  const { sent, llm } = mockLlm(t, { action: "send", args: { n: 1 }, say: "Sending.", quick: [] });
   const { u } = await withDraft("user_email_yes", "org_email_yes");
   process.env.RESEND_API_KEY = "re_test";
   t.after(() => delete process.env.RESEND_API_KEY);
 
-  for (const word of ["great", "lovely", "please", "perfect", "then", "that one", "ok"]) {
-    await chat(u, "email 1");
-    await chat(u, word);
-    assert.equal(sent.length, 0, `"${word}" must not send`);
-    assert.equal((await db().getSearch("org_email_yes", "user_email_yes")).pending, undefined, `"${word}" drops the pending send`);
-  }
-  // Picking the "Send it" option by its number is a clear yes.
   await chat(u, "email 1");
+  for (const word of ["great", "lovely", "please", "perfect", "then", "that one", "ok", "3"]) {
+    const r = await chat(u, word);
+    assert.equal(sent.length, 0, `"${word}" must not send`);
+    assert.match(r.parts[0], /^I haven't sent it yet\. Reply yes to send it to jobs@copperspoon\.co\.uk at Copper Spoon, or no to leave it\./, word);
+    assert.deepEqual(r.quick?.map((q) => q.send), ["yes", "no"], `"${word}" offers the same two options`);
+    assert.ok((await db().getSearch("org_email_yes", "user_email_yes")).pending, `"${word}" keeps the send waiting`);
+  }
+  assert.equal(llm.length, 0, "an unclear answer never reaches the AI");
+  // Picking the "Send it" option by its number is a clear yes.
   assert.match((await chat(u, "1")).parts[0], /^Sent to/);
   assert.equal(sent.length, 1);
+});
+
+test("send: a new message drops the waiting send and is read as typed; 'ok' after 10 minutes sends nothing", async (t) => {
+  const { sent } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
+  const { u } = await withDraft("user_email_new", "org_email_new");
+  process.env.RESEND_API_KEY = "re_test";
+  t.after(() => delete process.env.RESEND_API_KEY);
+
+  await chat(u, "email 1");
+  await chat(u, "pipeline");
+  assert.equal((await db().getSearch("org_email_new", "user_email_new")).pending, undefined);
+
+  await chat(u, "email 1");
+  const s = await db().getSearch("org_email_new", "user_email_new");
+  s.pending!.at = new Date(Date.now() - 11 * 60_000).toISOString();
+  await db().saveSearch("org_email_new", "user_email_new", s);
+  assert.match((await chat(u, "ok")).parts[0], /^That was a while ago, so I didn't send it/);
+  assert.equal((await db().getSearch("org_email_new", "user_email_new")).pending, undefined);
+  assert.equal(sent.length, 0);
 });
 
 test("send: the dashboard Send button, after the member reviewed the message, sends at once", async (t) => {
