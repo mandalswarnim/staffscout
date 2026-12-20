@@ -63,7 +63,7 @@ test("dashboard buttons run the agent on that venue and move pipeline stages; a 
   const r = await act(u, v.id, "pitch");
   assert.equal(r.ok, true);
   assert.match(r.reply, /Draft for Dash Grill/);
-  assert.match(r.reply, /Ask for: Kim Park/);
+  assert.match(r.reply, /Ask for Kim Park/);
   assert.equal((await db().getLead("org_btn", v.id))?.status, "drafted");
   assert.ok((await db().recentTurns("org_btn", 2)).some((t) => /^pitch \d+$/.test(t.text)), "shown in the conversation");
 

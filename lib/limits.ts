@@ -29,8 +29,9 @@ export async function use(orgId: string, kind: UsageKind, now = new Date(), unpa
 
 export function overLimitMessage(kind: UsageKind, unpaid = false): string {
   if (kind === "email" && unpaid) {
-    return `You've sent today's ${cap(kind, true)} trial emails. Subscribe in Settings to send up to ${full(kind)} a day; the trial limit resets tomorrow.`;
+    return `That's today's ${cap(kind, true)} trial emails sent. They reset tomorrow, or subscribe in Settings to send up to ${full(kind)} a day.`;
   }
   const what = { search: "searches", draft: "drafts", email: "emails" }[kind];
-  return `You've hit this ${LIMITS[kind].per}'s limit of ${cap(kind)} ${what}. It resets at the start of next ${LIMITS[kind].per}; reply to your invoice email if you need more.`;
+  const reset = LIMITS[kind].per === "day" ? "tomorrow" : "on the 1st";
+  return `That's this ${LIMITS[kind].per}'s ${cap(kind)} ${what} used up. They reset ${reset}; reply to your invoice email if you need more.`;
 }

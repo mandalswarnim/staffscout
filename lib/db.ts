@@ -1,13 +1,25 @@
 import { randomBytes } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import type { Lead, Org, Profile, Turn, Venue } from "./types.ts";
+import type { QuickReply } from "./chat/types.ts";
 import { km, type Point } from "./geo.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
 
 export type Member = { userId: string; orgId: string };
-export type Search = { leads: Lead[]; selected?: string };
+/** An email the AI understood the member wants sent, waiting for their "yes" (10 minutes). */
+export type PendingSend = { leadId: string; email: string; company: string; at: string };
+/** The member's last change, which "undo" reverses within 10 minutes. */
+export type UndoStep = { kind: "stage" | "draft" | "search"; at: string; label: string; lead?: Lead; leads?: Lead[] };
+/**
+ * A member's working state: their last list of venues (so "pitch 2" means their own list), the one
+ * they're on, the quick replies last offered ("2" picks the second), a send awaiting "yes", and undo.
+ */
+export type Search = { leads: Lead[]; selected?: string; quick?: QuickReply[]; pending?: PendingSend; undo?: UndoStep };
+/** The extra state kept beside the list, stored as one JSON column. */
+const stateOf = (s: Search) => ({ quick: s.quick, pending: s.pending, undo: s.undo });
+const searchOf = (s: Search): Search => ({ leads: s.leads, ...(s.selected ? { selected: s.selected } : {}), ...JSON.parse(JSON.stringify(stateOf(s))) });
 export type Billing = { customerId?: string; subscriptionId?: string; status?: string; periodStart?: string | null; periodEnd?: string | null };
 
 export type DemoState = { search: Search; pipeline: Lead[] };
@@ -228,7 +240,7 @@ export function memoryDb(): Db {
       return clone(searches.get(key(orgId, userId)) ?? { leads: [] });
     },
     async saveSearch(orgId, userId, s) {
-      searches.set(key(orgId, userId), clone(s));
+      searches.set(key(orgId, userId), clone(searchOf(s)));
     },
     async pipeline(orgId) {
       return clone([...(leads.get(orgId)?.values() ?? [])]);
@@ -451,12 +463,13 @@ export function postgresDb(url: string): Db {
     },
 
     async getSearch(orgId, userId) {
-      const r = await one(sql`select leads, selected from searches where org_id = ${orgId} and user_id = ${userId}`);
-      return r ? { leads: r.leads, selected: r.selected ?? undefined } : { leads: [] };
+      const r = await one(sql`select leads, selected, state from searches where org_id = ${orgId} and user_id = ${userId}`);
+      return r ? searchOf({ leads: r.leads, selected: r.selected ?? undefined, ...(r.state ?? {}) }) : { leads: [] };
     },
     async saveSearch(orgId, userId, s) {
-      await sql`insert into searches (org_id, user_id, leads, selected) values (${orgId}, ${userId}, ${JSON.stringify(s.leads)}, ${s.selected ?? null})
-        on conflict (org_id, user_id) do update set leads = excluded.leads, selected = excluded.selected`;
+      await sql`insert into searches (org_id, user_id, leads, selected, state)
+        values (${orgId}, ${userId}, ${JSON.stringify(s.leads)}, ${s.selected ?? null}, ${JSON.stringify(stateOf(s))})
+        on conflict (org_id, user_id) do update set leads = excluded.leads, selected = excluded.selected, state = excluded.state`;
     },
     async pipeline(orgId) {
       return (await sql`select data from leads where org_id = ${orgId} order by created_at, id`).map((r) => r.data);

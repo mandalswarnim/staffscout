@@ -32,6 +32,6 @@ export const paying = (org: Pick<Org, "subStatus">) => ["active", "trialing", "p
 export const appUrl = () => (process.env.APP_URL || "https://staffscout.vercel.app").replace(/\/$/, "");
 
 export function blockedMessage(org: Org): string {
-  const why = org.subStatus ? "Your StaffScout subscription isn't active" : "Your free trial has ended";
-  return `${why}. Subscribe or update your card at ${appUrl()}/settings and I'll pick up right where you left off.`;
+  const why = org.subStatus ? "Your StaffScout subscription isn't active at the moment" : "Your free trial has ended";
+  return `${why}, so I can't search or write for now. Subscribe or update your card at ${appUrl()}/settings and I'll pick up right where we left off.`;
 }

@@ -85,7 +85,7 @@ test("an agency that hasn't paid can send 20 emails a day; a subscriber gets the
 
   for (let i = 0; i < 20; i++) assert.equal(await use("org_cap_trial", "email", day, true), true);
   assert.equal(await use("org_cap_trial", "email", day, true), false, "21st email on the trial is refused");
-  assert.match(overLimitMessage("email", true), /20 trial emails.*Subscribe/);
+  assert.match(overLimitMessage("email", true), /20 trial emails.*subscribe/i);
   assert.equal(await use("org_cap_trial", "email", day, false), true, "once paying, the same day continues up to 100");
 
   for (let i = 0; i < 100; i++) assert.equal(await use("org_cap_paid", "email", day, false), true);
