@@ -58,6 +58,11 @@ export interface Db {
 
   addTurn(orgId: string, t: Turn): Promise<void>;
   recentTurns(orgId: string, n: number): Promise<Turn[]>;
+  /** The last n turns of one member, oldest first: the AI's short-term memory. */
+  memberTurns(orgId: string, userId: string, n: number): Promise<Turn[]>;
+  /** One LLM call's tokens and cost, for the global monthly budget. */
+  addLlmSpend(s: { model: string; tokensIn: number; tokensOut: number; usd: number }): Promise<void>;
+  llmSpendSince(since: Date): Promise<number>;
   addUsage(orgId: string, kind: string): Promise<void>;
   usageSince(orgId: string, kind: string, since: Date): Promise<number>;
   suppress(orgId: string, email: string): Promise<void>;
@@ -127,6 +132,7 @@ export function memoryDb(): Db {
   const leads = new Map<string, Map<string, Lead>>();
   const searches = new Map<string, Search>();
   const turns = new Map<string, Turn[]>();
+  const spend: { model: string; tokensIn: number; tokensOut: number; usd: number; at: number }[] = [];
   const sessions = new Map<string, { state: DemoState; at: number }>();
   const usage: { client?: string; orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
@@ -258,6 +264,15 @@ export function memoryDb(): Db {
       const list = turns.get(orgId) ?? [];
       list.push(t);
       turns.set(orgId, list.slice(-200));
+    },
+    async memberTurns(orgId, userId, n) {
+      return clone((turns.get(orgId) ?? []).filter((t) => t.user === userId).slice(-n));
+    },
+    async addLlmSpend(x) {
+      spend.push({ ...x, at: Date.now() });
+    },
+    async llmSpendSince(since) {
+      return spend.filter((x) => x.at >= since.getTime()).reduce((sum, x) => sum + x.usd, 0);
     },
     async recentTurns(orgId, n) {
       return clone((turns.get(orgId) ?? []).slice(-n));
@@ -484,6 +499,17 @@ export function postgresDb(url: string): Db {
 
     async addTurn(orgId, t) {
       await sql`insert into turns (org_id, user_id, role, text, at) values (${orgId}, ${t.user}, ${t.role}, ${t.text}, ${t.at})`;
+    },
+    async memberTurns(orgId, userId, n) {
+      const rows = await sql`select user_id, role, text, at from turns where org_id = ${orgId} and user_id = ${userId} order by id desc limit ${n}`;
+      return rows.reverse().map((r) => ({ at: iso(r.at)!, user: r.user_id, role: r.role, text: r.text }));
+    },
+    async addLlmSpend(x) {
+      await sql`insert into llm_spend (model, tokens_in, tokens_out, usd) values (${x.model}, ${x.tokensIn}, ${x.tokensOut}, ${x.usd})`;
+    },
+    async llmSpendSince(since) {
+      const r = await one(sql`select coalesce(sum(usd), 0)::float8 as usd from llm_spend where at >= ${since.toISOString()}`);
+      return Number(r?.usd ?? 0);
     },
     async recentTurns(orgId, n) {
       const rows = await sql`select user_id, role, text, at from turns where org_id = ${orgId} order by id desc limit ${n}`;

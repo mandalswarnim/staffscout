@@ -35,7 +35,11 @@ export type Action =
   | { kind: "more" }
   | { kind: "pitch"; target: Target }
   | { kind: "call"; target: Target }
-  | { kind: "email"; target: Target }
+  /** The send itself. `confirmEmail`: the address the member said yes to; a different one isn't sent. */
+  | { kind: "email"; target: Target; confirmEmail?: string }
+  /** The AI understood "send it": ask for a yes first (see lib/chat). */
+  | { kind: "confirmSend"; target: Target }
+  | { kind: "undo" }
   | { kind: "edit"; target: Target; instruction: string }
   | { kind: "wrong"; target: Target }
   | { kind: "stage"; target: Target; status: Lead["status"] }
@@ -80,6 +84,9 @@ export const Q = {
   call: (n: number): QuickReply => ({ label: "Get the call script", send: `call ${n}` }),
 };
 export const START: QuickReply[] = [Q.today, Q.chefs, Q.venues];
+export const UNDO: QuickReply = { label: "Undo", send: "undo" };
+export const UNDO_MS = 10 * 60_000;
+export const PENDING_MS = 10 * 60_000;
 
 export const say = (action: string, parts: (string | false | undefined | null)[], quick?: QuickReply[]): Reply => ({
   parts: parts.filter((p): p is string => !!p && !!p.trim()),
@@ -166,6 +173,7 @@ export function parse(text: string, { loose = false } = {}): Action | null {
 
   if (/^(sent|done|ok sent)$/.test(t) || (loose && /^(sent|done|ok sent)\b/.test(t))) return { kind: "sent" };
   if (/^(more|next)$/.test(t)) return { kind: "more" };
+  if (/^(undo|undo that|undo it)$/.test(t)) return { kind: "undo" };
 
   // A search: "hotels hiring chefs", "security in Shoreditch". Without `loose`, only short
   // command-like text; questions and longer sentences go to the AI.
@@ -322,9 +330,53 @@ export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply
       const found = await resolve(ctx, s, action.target, store);
       if ("error" in found) return found.error;
       const lead = (await store.getLead(orgId, found.lead.id)) ?? { ...found.lead, owner: userId };
+      s.undo = { kind: "stage", at: new Date().toISOString(), label: "the stage change", lead: structuredClone(lead) };
       markStatus(lead, action.status);
-      await store.saveLead(orgId, lead);
-      return say("stage", [`${lead.company} marked as ${STAGE_WORD[lead.status]}.${lead.status === "won" ? " Nice one." : ""}`], [Q.venues]);
+      await Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
+      return say("stage", [`${lead.company} marked as ${STAGE_WORD[lead.status]}.${lead.status === "won" ? " Nice one." : ""}`], [UNDO, Q.venues]);
+    }
+
+    case "undo": {
+      const u = s.undo;
+      if (!u || Date.now() - Date.parse(u.at) > UNDO_MS) {
+        return say("undo", ["There's nothing to undo from the last 10 minutes. Sent emails can't be unsent, I'm afraid."], [Q.venues]);
+      }
+      s.undo = undefined;
+      if (u.kind === "search") {
+        s.leads = u.leads ?? [];
+        await store.saveSearch(orgId, userId, s);
+        return say("undo", ["Done, your previous list is back."], [Q.pitch(1, "Write to the first one"), Q.venues]);
+      }
+      const before = u.lead!;
+      const now = (await store.getLead(orgId, before.id)) ?? before;
+      if (u.kind === "stage") {
+        markStatus(now, before.status);
+        now.contactedAt = before.contactedAt;
+        now.followUps = before.followUps;
+      } else {
+        now.draft = before.draft;
+        now.draftedBy = before.draftedBy;
+        // Only a stage the draft set is put back; a send since then stands.
+        if (["new", "drafted"].includes(now.status)) now.status = before.status;
+      }
+      await Promise.all([store.saveLead(orgId, now), store.saveSearch(orgId, userId, s)]);
+      return say("undo", [u.kind === "stage" ? `Done, ${now.company} is back to ${STAGE_WORD[now.status]}.` : `Done, ${now.company}'s message is back to how it was.`], [Q.venues]);
+    }
+
+    case "confirmSend": {
+      if (ctx.demo) return say("email", ["Sending email works in your own StaffScout account, not the demo. Start a free trial to try it."]);
+      const found = await resolve(ctx, s, action.target, store);
+      if ("error" in found) return found.error;
+      const { n } = found;
+      const lead = (await store.getLead(orgId, found.lead.id)) ?? found.lead;
+      const email = lead.contact?.email ?? lead.known?.email;
+      if (!lead.draft) return say("confirm", [`I haven't written to ${lead.company} yet. Want me to draft it first?`], [Q.pitch(n, "Draft it"), Q.call(n)]);
+      if (!email) return say("confirm", [`I haven't got an email for ${lead.company}. Want the call script instead?`], [Q.call(n), Q.venues]);
+      s.pending = { leadId: lead.id, email: email.toLowerCase(), company: lead.company, at: new Date().toISOString() };
+      s.selected = lead.id;
+      await store.saveSearch(orgId, userId, s);
+      const test = testMode(org) ? " (Test mode: it'll come to your own inbox.)" : "";
+      return say("confirm", [`Send this to ${email} at ${lead.company}?${test} Reply yes to send.`], [{ label: "Send it", send: "yes" }, { label: "Leave it for now", send: "no" }]);
     }
 
     case "sent": {
@@ -345,6 +397,7 @@ export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply
       const { role, area: place, hotels } = action;
       if (!ctx.demo && !(await use(orgId, "search"))) return say("limit", [overLimitMessage("search")]);
       const { leads, live } = await findLeads(role, place, hotels, { demo: ctx.demo });
+      if (s.leads.length) s.undo = { kind: "search", at: new Date().toISOString(), label: "the search", leads: s.leads };
       s.leads = leads.slice(0, 10);
       await store.saveSearch(orgId, userId, s);
       const where = place.split(",")[0];
@@ -372,6 +425,8 @@ export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply
       // Keep what the team already knows about this venue: stage, draft, contact and owner.
       const lead = (await store.getLead(orgId, found.lead.id)) ?? { ...found.lead, owner: userId };
       s.selected = lead.id;
+      // A new draft can be undone: keep the message as it was.
+      if (action.kind === "pitch" || action.kind === "edit") s.undo = { kind: "draft", at: new Date().toISOString(), label: "the draft", lead: structuredClone(lead) };
       const save = () => Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
       const draft = async (instruction?: string) => {
         if (!ctx.demo && !(await use(orgId, "draft"))) return null;
@@ -406,6 +461,10 @@ export async function run(ctx: Ctx, action: Action, store = db()): Promise<Reply
         if (!d) return say("limit", [overLimitMessage("draft")]);
         lead.draft = d;
         lead.contact = contact;
+        if (action.confirmEmail && contact.email?.toLowerCase() !== action.confirmEmail) {
+          await save();
+          return say("email", [`Not sent: the address for ${lead.company} has changed${contact.email ? ` to ${contact.email}` : ""}. Say "email ${n}" if you want it to go there.`], [Q.call(n)]);
+        }
         const live = !testMode(org);
         if (live && contact.email && (await store.isSuppressed(orgId, contact.email))) {
           await save();

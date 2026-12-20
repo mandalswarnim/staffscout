@@ -81,6 +81,17 @@ create table if not exists suppressions (
 );
 
 -- Webhook event ids (Linq, Stripe, Clerk) already handled, so retries do nothing twice.
+-- Every LLM call's tokens and cost (lib/chat/budget.ts): over the monthly budget, chat is commands only.
+create table if not exists llm_spend (
+  at timestamptz not null default now(),
+  model text not null,
+  tokens_in int not null,
+  tokens_out int not null,
+  usd double precision not null
+);
+create index if not exists llm_spend_at on llm_spend (at);
+create index if not exists turns_org_user on turns (org_id, user_id, id desc);
+
 create table if not exists processed_events (
   id text primary key,
   at timestamptz not null default now()
