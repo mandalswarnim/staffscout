@@ -15,7 +15,7 @@ export default function MobileTabs() {
   const here = placeOf(usePathname());
   const { open } = useAsk();
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <nav aria-label="Main" className="app-tabs fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
       {PLACES.filter((p) => p.tab).map((p) => {
         const Icon = p.icon;
         const on = here?.key === p.key;
