@@ -1,3 +1,4 @@
+import { VenueTitle } from "@/components/app/venue-name.tsx";
 import { notFound, redirect } from "next/navigation";
 import PageHeader from "@/components/app/page-header.tsx";
 import StageBadge from "@/components/app/stage-badge.tsx";
@@ -72,7 +73,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </Link>
         </p>
         <PageHeader
-          title={lead.company}
+          title={<VenueTitle id={id}>{lead.company}</VenueTitle>}
           description={placeLine(lead)}
           actions={<StageBadge status={lead.status} />}
         />

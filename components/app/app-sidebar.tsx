@@ -1,5 +1,7 @@
 "use client";
-import { useEffect } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { BASE, EASE } from "./motion.ts";
+import { startTransition, useOptimistic, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ClerkLoaded, ClerkLoading, OrganizationSwitcher, UserButton, useOrganization, useUser } from "@clerk/nextjs";
@@ -26,12 +28,28 @@ import { PLACES, SETTINGS, placeOf, type Place } from "./nav.ts";
 // Phones: every row is at least 44px tall.
 const ROW = "pointer-coarse:h-11 max-md:h-11";
 
-function NavItem({ place, active }: { place: Place; active: boolean }) {
+function NavItem({ place, active, target, select }: {
+  place: Place;
+  active: boolean;
+  target?: string;
+  select: (key: string) => void;
+}) {
+  const reduced = useReducedMotion();
+  const { state } = useSidebar();
   const Icon = place.icon;
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active} tooltip={place.title} className={ROW}>
-        <Link href={place.href} aria-current={active ? "page" : undefined}>
+      <SidebarMenuButton asChild isActive={active} tooltip={place.title} className={ROW + " relative isolate data-active:bg-transparent hover:bg-transparent hover:text-primary"}>
+        <Link href={place.href} onNavigate={() => startTransition(() => select(place.key))} aria-current={active ? "page" : undefined}>
+          {target === place.key && (
+            <motion.span
+              aria-hidden
+              layoutId={reduced ? undefined : "sidebar-" + state}
+              layoutDependency={target}
+              transition={{ duration: BASE, ease: EASE }}
+              className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-sidebar-accent"
+            />
+          )}
           <Icon />
           <span>{place.title}</span>
         </Link>
@@ -77,6 +95,7 @@ function Account() {
 export default function AppSidebar() {
   const path = usePathname();
   const here = placeOf(path);
+  const [target, select] = useOptimistic(here?.key);
   const { setOpenMobile } = useSidebar();
   // On a phone the sidebar is a sheet: close it once a link has been followed.
   useEffect(() => { setOpenMobile(false); }, [path, setOpenMobile]);
@@ -87,7 +106,7 @@ export default function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild size="lg" tooltip="StaffScout" className={ROW}>
-              <Link href="/dashboard" aria-label="StaffScout, Today">
+              <Link onNavigate={() => startTransition(() => select("today"))} href="/dashboard" aria-label="StaffScout, Today">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
                   <img src="/brand/mark-mono.svg" alt="" width={18} height={14} className="size-4.5 object-contain brightness-0 invert" />
                 </span>
@@ -101,14 +120,14 @@ export default function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu aria-label="Main">
-              {PLACES.map((p) => <NavItem key={p.key} place={p} active={here?.key === p.key} />)}
+              {PLACES.map((p) => <NavItem target={target} select={select} key={p.key} place={p} active={here?.key === p.key} />)}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
         <SidebarGroup className="mt-auto">
           <SidebarGroupContent>
             <SidebarMenu>
-              <NavItem place={SETTINGS} active={here?.key === SETTINGS.key} />
+              <NavItem target={target} select={select} place={SETTINGS} active={here?.key === SETTINGS.key} />
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

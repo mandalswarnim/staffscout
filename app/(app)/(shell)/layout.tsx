@@ -1,3 +1,4 @@
+import { DashProvider } from "@/components/app/dash-provider.tsx";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
@@ -38,7 +39,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
             </header>
             <AccessNotice access={access(me.org)} />
             <main id="main" className="flex-1 px-4 pt-4 pb-24 md:px-6 md:pt-6 md:pb-10">
-              {children}
+              <DashProvider org={me.org.id} user={me.userId}>{children}</DashProvider>
             </main>
           </SidebarInset>
           <MobileTabs />

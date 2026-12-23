@@ -60,6 +60,10 @@
 
 /* shadcn neutral, with one accent: StaffScout's forest green (#3b6b3d, 6.3:1 against white text). */
 :root {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-move: 280ms;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -156,16 +160,53 @@
   }
 }
 
-/* Page entrance: a short fade and rise, CSS only. Off when the reader prefers less motion. */
-@layer components {
-  .page-enter {
-    animation: page-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .page-enter { animation: none; }
-  }
+::view-transition { pointer-events: none; }
+
+[data-slot="sidebar-container"] { view-transition-name: app-sidebar; }
+header.sticky { view-transition-name: app-header; }
+nav.app-tabs { view-transition-name: app-tabs; }
+
+::view-transition-group(app-sidebar),
+::view-transition-group(app-header),
+::view-transition-group(app-tabs) {
+  z-index: 10;
+  animation: none;
 }
-@keyframes page-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+::view-transition-old(app-sidebar),
+::view-transition-old(app-header),
+::view-transition-old(app-tabs) { display: none; }
+::view-transition-new(app-sidebar),
+::view-transition-new(app-header),
+::view-transition-new(app-tabs) { animation: none; }
+
+::view-transition-group(.page-in),
+::view-transition-group(.page-out) {
+  animation-duration: var(--motion-base);
 }
+::view-transition-new(.page-in) {
+  animation: page-in var(--motion-base) var(--motion-ease) both;
+}
+::view-transition-old(.page-out) {
+  animation: page-out var(--motion-base) var(--motion-ease) both;
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@keyframes page-out {
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+  ::view-transition-old(*) { display: none; }
+}
+
+::view-transition-group(.venue-name),
+::view-transition-old(.venue-name),
+::view-transition-new(.venue-name) {
+  animation-duration: var(--motion-move);
+  animation-timing-function: var(--motion-ease);
+}
+::view-transition-group(.venue-name) { z-index: 1; }
