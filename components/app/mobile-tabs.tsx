@@ -31,6 +31,7 @@ export default function MobileTabs() {
                 <motion.span
                   aria-hidden
                   layoutId={reduced ? undefined : "tab-pill"}
+                  layoutDependency={target}
                   transition={{ duration: BASE, ease: EASE }}
                   className="pointer-events-none absolute -inset-x-3 -inset-y-0.5 -z-10 rounded-full bg-primary/10"
                 />
