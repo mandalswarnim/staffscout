@@ -233,6 +233,7 @@ function Board({ data, best, onMessage }: { data: DashData; best: VenueRow[]; on
             {best.map((l, i) => (
               <VenueCard
                 key={l.id}
+                surface="today"
                 n={i + 1}
                 lead={l}
                 onMessage={() => onMessage({ id: l.id, company: l.company })}

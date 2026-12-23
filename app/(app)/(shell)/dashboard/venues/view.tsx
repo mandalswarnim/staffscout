@@ -2,6 +2,11 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
+import { BASE } from "@/components/app/motion.ts";
+import { BEZIER, useStill } from "@/components/app/draw-once.ts";
+import { settle, SettleRow } from "@/components/app/settle.tsx";
+import { useOpenVenue, VenueName } from "@/components/app/venue-name.tsx";
 import { LeadMap } from "../map.tsx";
 import VenueCard from "@/components/app/venue-card.tsx";
 import MessageSheet, { type Target } from "../message-sheet.tsx";
@@ -50,9 +55,20 @@ const TYPES = [
   ["other", "Other"],
 ] as const;
 const area = (l: VenueRow) => l.location.split(",")[0];
+/** Beyond this many phone cards, they change places at once rather than drop frames. */
+const LONG = 40;
+
+const crossfade = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0 },
+  transition: { duration: BASE, ease: BEZIER },
+};
 
 export default function VenuesView() {
   const { data, failed, reload } = useDash();
+  const openVenue = useOpenVenue();
+  const still = useStill();
   const [open, setOpen] = useState<Target | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [me, setMe] = useState<Pt | null>(null);
@@ -120,14 +136,23 @@ export default function VenuesView() {
   }
 
   const url = (l: VenueRow) => "/dashboard/lead/" + encodeURIComponent(l.id);
+  const modified = (e: React.MouseEvent) => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
   const columns: ColumnDef<VenueRow>[] = [
     {
       id: "Venue",
       accessorKey: "company",
       enableHiding: false,
       cell: ({ row: { original: l } }) => (
-        <Link className="font-medium hover:underline" href={url(l)}>
-          {l.company}
+        <Link
+          className="font-medium hover:underline"
+          href={url(l)}
+          onClick={(e) => {
+            if (!modified(e)) openVenue(l.id, "venues-table");
+          }}
+        >
+          <VenueName id={l.id} surface="venues-table">
+            {l.company}
+          </VenueName>
         </Link>
       ),
     },
@@ -157,6 +182,7 @@ export default function VenuesView() {
   const table = useReactTable({
     data: rows,
     columns,
+    getRowId: (l) => l.id,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
@@ -170,6 +196,11 @@ export default function VenuesView() {
   useEffect(() => {
     if (page >= table.getPageCount() && page) table.lastPage();
   }, [rows, page, table]);
+  const cardOrder = rows.map((l) => l.id).join();
+  const rowOrder = table
+    .getRowModel()
+    .rows.map((r) => r.id)
+    .join();
   const filters = (
     <>
       <form
@@ -288,90 +319,108 @@ export default function VenuesView() {
         <EmptyState title={all.length ? "No venues match" : "No venues yet"}>
           {all.length ? "Try fewer filters." : "Venues appear here once we find an email address."}
         </EmptyState>
-      ) : view === "list" ? (
-        <>
-          <div className="grid gap-3 md:hidden">
-            {rows.map((l, i) => (
-              <div key={l.id}>
-                {distance(l) != null && <p className="text-sm">{kms(distance(l)!)}</p>}
-                <VenueCard n={i + 1} lead={l} onMessage={() => setOpen(l)} />
-              </div>
-            ))}
-          </div>
-          <div className="hidden rounded-xl border bg-card md:block">
-            <Table>
-              <TableHeader>
-                {table.getHeaderGroups().map((g) => (
-                  <TableRow key={g.id}>
-                    {g.headers.map(({ column: c }) => (
-                      <TableHead
-                        key={c.id}
-                        aria-sort={
-                          c.getIsSorted() === "asc" ? "ascending" : c.getIsSorted() ? "descending" : "none"
-                        }
-                      >
-                        {c.getCanSort() ? (
-                          <Button variant="ghost" onClick={c.getToggleSortingHandler()}>
-                            {c.id} {c.getIsSorted() === "asc" ? "↑" : c.getIsSorted() ? "↓" : "↕"}
-                          </Button>
-                        ) : (
-                          c.id
-                        )}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.map((r) => (
-                  <TableRow
-                    key={r.id}
-                    className="cursor-pointer"
-                    onClick={(e) => {
-                      if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button,a"))
-                        router.push(url(r.original));
-                    }}
-                  >
-                    {r.getVisibleCells().map((c) => (
-                      <TableCell className="px-4 py-3" key={c.id}>
-                        {flexRender(c.column.columnDef.cell, c.getContext())}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <div className="flex items-center justify-end gap-3 border-t p-3 text-sm">
-              Page {page + 1} of {table.getPageCount()}
-              <Button
-                variant="outline"
-                disabled={!table.getCanPreviousPage()}
-                onClick={() => table.previousPage()}
-              >
-                Previous
-              </Button>
-              <Button variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
-                Next
-              </Button>
-            </div>
-          </div>
-        </>
       ) : (
-        <section className="space-y-4" aria-label="Map of venues">
-          <LeadMap markers={markers} me={me} onPick={setPicked} />
-          {pickedLead ? (
-            <VenueCard
-              lead={pickedLead}
-              onMessage={() => setOpen({ id: pickedLead.id, company: pickedLead.company })}
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {markers.length
-                ? "Tap a numbered pin to see the venue."
-                : "None of these venues has a known place yet."}
-            </p>
-          )}
-        </section>
+        <div className="relative">
+          <AnimatePresence initial={false} mode="popLayout">
+            {/* space-y-5 keeps the gaps these had as children of the page. */}
+            <motion.div key={view} className="space-y-5" {...(still ? {} : crossfade)}>
+              {view === "list" ? (
+                <>
+                <div className="relative isolate grid gap-3 md:hidden">
+                  <AnimatePresence initial={false} mode="popLayout">
+                    {rows.map((l, i) => (
+                      <motion.div key={l.id} {...settle(cardOrder, !still && rows.length <= LONG)}>
+                        {distance(l) != null && <p className="text-sm">{kms(distance(l)!)}</p>}
+                        <VenueCard surface="venues-cards" n={i + 1} lead={l} onMessage={() => setOpen(l)} />
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                </div>
+                <div className="isolate hidden rounded-xl border bg-card md:block">
+                  <Table>
+                    <TableHeader>
+                      {table.getHeaderGroups().map((g) => (
+                        <TableRow key={g.id}>
+                          {g.headers.map(({ column: c }) => (
+                            <TableHead
+                              key={c.id}
+                              aria-sort={
+                                c.getIsSorted() === "asc" ? "ascending" : c.getIsSorted() ? "descending" : "none"
+                              }
+                            >
+                              {c.getCanSort() ? (
+                                <Button variant="ghost" onClick={c.getToggleSortingHandler()}>
+                                  {c.id} {c.getIsSorted() === "asc" ? "↑" : c.getIsSorted() ? "↓" : "↕"}
+                                </Button>
+                              ) : (
+                                c.id
+                              )}
+                            </TableHead>
+                          ))}
+                        </TableRow>
+                      ))}
+                    </TableHeader>
+                    <TableBody>
+                      {/* A new page replaces the rows at once. */}
+                      <AnimatePresence key={page} initial={false} mode="popLayout">
+                        {table.getRowModel().rows.map((r) => (
+                          <SettleRow
+                            key={r.id}
+                            {...settle(rowOrder, !still)}
+                            className="cursor-pointer bg-card"
+                            onClick={(e: React.MouseEvent) => {
+                              if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button,a")) {
+                                if (!modified(e)) openVenue(r.original.id, "venues-table");
+                                router.push(url(r.original));
+                              }
+                            }}
+                          >
+                            {r.getVisibleCells().map((c) => (
+                              <TableCell className="px-4 py-3" key={c.id}>
+                                {flexRender(c.column.columnDef.cell, c.getContext())}
+                              </TableCell>
+                            ))}
+                          </SettleRow>
+                        ))}
+                      </AnimatePresence>
+                    </TableBody>
+                  </Table>
+                  <div className="flex items-center justify-end gap-3 border-t p-3 text-sm">
+                    Page {page + 1} of {table.getPageCount()}
+                    <Button
+                      variant="outline"
+                      disabled={!table.getCanPreviousPage()}
+                      onClick={() => table.previousPage()}
+                    >
+                      Previous
+                    </Button>
+                    <Button variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
+                      Next
+                    </Button>
+                  </div>
+                </div>
+                </>
+              ) : (
+              <section className="space-y-4" aria-label="Map of venues">
+                <LeadMap markers={markers} me={me} onPick={setPicked} />
+                {pickedLead ? (
+                  <VenueCard
+                    surface="venues-cards"
+                    lead={pickedLead}
+                    onMessage={() => setOpen({ id: pickedLead.id, company: pickedLead.company })}
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {markers.length
+                      ? "Tap a numbered pin to see the venue."
+                      : "None of these venues has a known place yet."}
+                  </p>
+                )}
+              </section>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       )}
       <MessageSheet target={open} profile={data?.profile} onClose={() => setOpen(null)} />
     </>
