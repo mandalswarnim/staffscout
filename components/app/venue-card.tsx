@@ -8,14 +8,23 @@ import type { VenueRow } from "@/app/(app)/(shell)/dashboard/types.ts";
 import { whoToAsk } from "@/lib/people.ts";
 import LeadActions, { notInterested } from "./lead-actions.tsx";
 import StageBadge from "./stage-badge.tsx";
+import { useOpenVenue, VenueName } from "./venue-name.tsx";
 import { cn } from "cn";
 
 // One venue worth contacting: what and where it is, why now, who to ask for, and one clear next
 // step (send a message when there's an email, otherwise call), with the rest in the More menu.
 // The score only sets the order; it is never shown.
-type Props = { lead: VenueRow; n?: number; onMessage: () => void; className?: string };
+type Props = {
+  lead: VenueRow;
+  /** Which list this card is in, so its name can carry over to the venue's page. */
+  surface: "today" | "venues-cards";
+  n?: number;
+  onMessage: () => void;
+  className?: string;
+};
 
-export default function VenueCard({ lead, n, onMessage, className }: Props) {
+export default function VenueCard({ lead, surface, n, onMessage, className }: Props) {
+  const openVenue = useOpenVenue();
   const c = lead.contact ?? {};
   const who = whoToAsk(lead.people)[0];
   const head = `venue-${lead.id}`;
@@ -24,7 +33,11 @@ export default function VenueCard({ lead, n, onMessage, className }: Props) {
       <CardHeader>
         <CardTitle id={head} className="flex items-baseline gap-2 text-base leading-snug">
           {n != null && <span className="text-sm font-normal text-muted-foreground tabular-nums" aria-hidden="true">{n}</span>}
-          <Link href={`/dashboard/lead/${encodeURIComponent(lead.id)}`} className="hover:underline focus-visible:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">{lead.company}</Link>
+          <Link href={`/dashboard/lead/${encodeURIComponent(lead.id)}`} className="hover:underline focus-visible:underline max-md:inline-flex max-md:min-h-11 max-md:items-center" onClick={(e) => {
+            if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) openVenue(lead.id, surface);
+          }}>
+            <VenueName id={lead.id} surface={surface}>{lead.company}</VenueName>
+          </Link>
         </CardTitle>
         <CardDescription>{placeLine(lead)}</CardDescription>
         <CardAction>

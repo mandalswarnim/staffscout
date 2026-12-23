@@ -6,6 +6,7 @@ import { type ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, Char
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Day } from "@/lib/overview.ts";
+import { CSS_BEZIER, DRAW, useDrawOnce } from "./draw-once.ts";
 
 // Venues that need staff, per day for the last 14 days, split by why: hiring, a new opening, or
 // events coming up. A stacked area chart after the template's, with a tooltip and legend, and the
@@ -22,6 +23,25 @@ const total = (d: Day) => d.hiring + d.new + d.event;
 const short = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const tableDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const long = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+
+
+function TrendChart({ days, sum }: { days: Day[]; sum: number }) {
+  const [draw, done] = useDrawOnce("venue-trend");
+  return (
+    <ChartContainer config={config} className="aspect-auto h-64 w-full md:h-72" role="img" aria-label={`Venues that need staff over the last ${days.length} days: ${sum} in all. Switch to Table for the numbers.`}>
+      <AreaChart data={days} margin={{ top: 4, left: -16, right: 8 }}>
+        <CartesianGrid vertical={false} strokeOpacity={0.6} />
+        <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} tickFormatter={(v: string) => (v === days[days.length - 1]?.day ? "Today" : short(v))} />
+        <YAxis tickLine={false} axisLine={false} tickMargin={4} width={40} allowDecimals={false} />
+        <ChartTooltip cursor={{ strokeOpacity: 0.4 }} content={<ChartTooltipContent indicator="dot" labelFormatter={(v) => long(String(v))} />} />
+        <ChartLegend verticalAlign="top" itemSorter={null} content={<ChartLegendContent className="mb-4 justify-end" />} />
+        {KEYS.map((k) => (
+          <Area key={k} dataKey={k} type="monotone" stackId="a" stroke={`var(--color-${k})`} strokeWidth={2} fill={`var(--color-${k})`} fillOpacity={0.14} dot={false} activeDot={{ r: 4 }} isAnimationActive={draw ? "auto" : false} animationDuration={DRAW * 1000} animationEasing={CSS_BEZIER} onAnimationEnd={done} />
+        ))}
+      </AreaChart>
+    </ChartContainer>
+  );
+}
 
 export default function VenueTrend({ days, className }: { days: Day[]; className?: string }) {
   const [view, setView] = useState<"chart" | "table">("chart");
@@ -46,18 +66,7 @@ export default function VenueTrend({ days, className }: { days: Day[]; className
               Nothing in the last {days.length} days yet. The nightly collection fills this in.
             </p>
           ) : (
-            <ChartContainer config={config} className="aspect-auto h-64 w-full md:h-72" role="img" aria-label={`Venues that need staff over the last ${days.length} days: ${sum} in all. Switch to Table for the numbers.`}>
-              <AreaChart data={days} margin={{ top: 4, left: -16, right: 8 }}>
-                <CartesianGrid vertical={false} strokeOpacity={0.6} />
-                <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} tickFormatter={(v: string) => (v === days[days.length - 1]?.day ? "Today" : short(v))} />
-                <YAxis tickLine={false} axisLine={false} tickMargin={4} width={40} allowDecimals={false} />
-                <ChartTooltip cursor={{ strokeOpacity: 0.4 }} content={<ChartTooltipContent indicator="dot" labelFormatter={(v) => long(String(v))} />} />
-                <ChartLegend verticalAlign="top" itemSorter={null} content={<ChartLegendContent className="mb-4 justify-end" />} />
-                {KEYS.map((k) => (
-                  <Area key={k} dataKey={k} type="monotone" stackId="a" stroke={`var(--color-${k})`} strokeWidth={2} fill={`var(--color-${k})`} fillOpacity={0.14} dot={false} activeDot={{ r: 4 }} />
-                ))}
-              </AreaChart>
-            </ChartContainer>
+            <TrendChart days={days} sum={sum} />
           )
         ) : (
           <div className="max-h-72 overflow-auto rounded-lg border">

@@ -15,8 +15,35 @@ import {
   ChartLegendContent,
 } from "@/components/ui/chart.tsx";
 import { BarChart, Bar, XAxis, YAxis } from "recharts";
+import { CSS_BEZIER, DRAW, useDrawOnce } from "@/components/app/draw-once.ts";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs.tsx";
 import { Table, TableBody, TableRow, TableCell, TableHead, TableHeader } from "@/components/ui/table.tsx";
+
+function WeekChart({ rows }: { rows: { label: string; count: number }[] }) {
+  const [draw, done] = useDrawOnce("week-chart");
+  return (
+    <ChartContainer
+      className="h-64 w-full"
+      config={{ count: { label: "Venues", color: "var(--chart-1)" } }}
+    >
+      <BarChart data={rows} layout="vertical" accessibilityLayer>
+        <XAxis type="number" allowDecimals={false} />
+        <YAxis type="category" width={115} dataKey="label" tickLine={false} axisLine={false} />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartLegend content={<ChartLegendContent />} />
+        <Bar
+          dataKey="count"
+          fill="var(--color-count)"
+          radius={4}
+          isAnimationActive={draw ? "auto" : false}
+          animationDuration={DRAW * 1000}
+          animationEasing={CSS_BEZIER}
+          onAnimationEnd={done}
+        />
+      </BarChart>
+    </ChartContainer>
+  );
+}
 export default function Reports() {
   const { data, failed, reload } = useDash();
   if (!data) return failed ? <ErrorState what="reports" onRetry={reload} /> : <Skeleton className="h-64" />;
@@ -53,18 +80,7 @@ export default function Reports() {
               </TabsList>
             </div>
             <TabsContent value="chart">
-              <ChartContainer
-                className="h-64 w-full"
-                config={{ count: { label: "Venues", color: "var(--chart-1)" } }}
-              >
-                <BarChart data={rows} layout="vertical" accessibilityLayer>
-                  <XAxis type="number" allowDecimals={false} />
-                  <YAxis type="category" width={115} dataKey="label" tickLine={false} axisLine={false} />
-                  <ChartTooltip content={<ChartTooltipContent />} />
-                  <ChartLegend content={<ChartLegendContent />} />
-                  <Bar dataKey="count" fill="var(--color-count)" radius={4} />
-                </BarChart>
-              </ChartContainer>
+              <WeekChart rows={rows} />
             </TabsContent>
             <TabsContent value="table">
               <Table>

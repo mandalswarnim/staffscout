@@ -51,6 +51,9 @@ export default function MessageSheet({
   const [names, setNames] = useState({ name: "", senderName: "" });
   const confirmRef = useRef<HTMLParagraphElement>(null);
   const id = target?.id ?? "";
+  // Keeps the name in the title while the sheet slides away.
+  const [held, setHeld] = useState(target);
+  if (target && target !== held) setHeld(target);
 
   async function load() {
     setStep("loading");
@@ -119,7 +122,7 @@ export default function MessageSheet({
     setStep("ready");
   }
 
-  const company = target?.company ?? "";
+  const company = (target ?? held)?.company ?? "";
   const busy = !!rewriting || step === "sending";
   const canSend = !!msg?.email && text.trim().length > 0;
 

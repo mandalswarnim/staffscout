@@ -1,11 +1,17 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import MessageSheet, { type Target } from "../message-sheet.tsx";
 import { useDash } from "../use-dash.ts";
 import { moveTo } from "../act.tsx";
 import { placeLine } from "../format.ts";
+import { applyMoves, createMover } from "@/components/app/board-moves.ts";
+import { useStill } from "@/components/app/draw-once.ts";
+import { fadeOut, glide } from "@/components/app/settle.tsx";
+import { useOpenVenue, VenueName } from "@/components/app/venue-name.tsx";
+import { cn } from "cn";
 import ErrorState from "@/components/app/error-state.tsx";
 import EmptyState from "@/components/app/empty-state.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -43,17 +49,23 @@ const MOVES: [Status, string][] = [
   ["won", "Won"],
   ["lost", "Not now"],
 ];
+const columnOf = (l: VenueRow) => COLUMNS.find((c) => (c.has as readonly string[]).includes(l.status))?.key;
 
 function Card({ l, onMove, onMessage }: { l: VenueRow; onMove: (s: Status) => void; onMessage: () => void }) {
+  const openVenue = useOpenVenue();
   return (
-    <li>
       <Panel className="gap-3 p-4 shadow-xs">
         <div className="flex items-start justify-between gap-2">
           <Link
             className="font-semibold wrap-anywhere hover:underline max-md:min-h-11"
             href={"/dashboard/lead/" + encodeURIComponent(l.id)}
+            onClick={(e) => {
+              if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) openVenue(l.id, "progress");
+            }}
           >
-            {l.company}
+            <VenueName id={l.id} surface="progress">
+              {l.company}
+            </VenueName>
           </Link>
           <LeadActions lead={l} onMessage={onMessage} />
         </div>
@@ -63,14 +75,21 @@ function Card({ l, onMove, onMessage }: { l: VenueRow; onMove: (s: Status) => vo
           <StageBadge status={l.status} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" aria-label={"Move " + l.company + " to another stage"}>
+              <Button
+                variant="outline"
+                size="sm"
+                data-control="move"
+                aria-label={"Move " + l.company + " to another stage"}
+              >
                 Move to…
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               {MOVES.filter(([s]) => s !== l.status && !(s === "new" && l.status === "drafted")).map(
                 ([s, label]) => (
-                  <DropdownMenuItem key={s} onSelect={() => onMove(s)}>
+                  // Radix redraws at once inside onSelect. Moving just after lets the menu close first,
+                  // so it can't pull focus back from the card.
+                  <DropdownMenuItem key={s} onSelect={() => queueMicrotask(() => onMove(s))}>
                     {label}
                   </DropdownMenuItem>
                 ),
@@ -79,11 +98,30 @@ function Card({ l, onMove, onMessage }: { l: VenueRow; onMove: (s: Status) => vo
           </DropdownMenu>
         </div>
       </Panel>
-    </li>
   );
 }
 export default function ProgressView() {
-  const { data, failed, reload } = useDash();
+  const { data, failed, reload, setData } = useDash();
+  const still = useStill();
+  const [mover] = useState(() =>
+    createMover(moveTo, (id, status) => {
+      setData((d) => d && { ...d, pipeline: applyMoves(d.pipeline, new Map([[id, status]])) });
+      void reload();
+    }),
+  );
+  const moves = useSyncExternalStore(mover.subscribe, mover.read, mover.read);
+  const pipeline = applyMoves(data?.pipeline ?? [], moves);
+  // Which venues sit in which column, and which have just changed column.
+  const order = pipeline.map((l) => l.id + ":" + columnOf(l)).join();
+  const [seen, setSeen] = useState({ order: "", at: new Map<string, string | undefined>(), moved: new Set<string>() });
+  if (order !== seen.order) {
+    const at = new Map(pipeline.map((l) => [l.id, columnOf(l)]));
+    const moved = [...at].filter(([id, col]) => seen.at.has(id) && seen.at.get(id) !== col).map(([id]) => id);
+    setSeen({ order, at, moved: new Set(moved) });
+  }
+  const board = useRef<HTMLDivElement>(null);
+  const spot = useRef<{ id: string; control: number; row: number } | null>(null);
+  const byKey = useRef(false);
   const [open, setOpen] = useState<Target | null>(null);
   const params = useSearchParams();
   const router = useRouter();
@@ -96,8 +134,33 @@ export default function ProgressView() {
     if (asked && data)
       document.getElementById("col-" + picked)?.scrollIntoView({ inline: "start", block: "nearest" });
   }, [asked, picked, !!data]);
+  // A card that changes column is a new element, so put keyboard focus back where it was.
+  useEffect(() => {
+    const was = spot.current;
+    const root = board.current;
+    if (!was || !root || !seen.moved.has(was.id)) return;
+    const now = document.activeElement;
+    if (now && now !== document.body && !now.closest('[inert], [role="menu"]')) return;
+    const cards = [...root.querySelectorAll<HTMLElement>("li[data-card]:not([inert])")];
+    const same = cards.find((c) => c.dataset.card === was.id);
+    const target = same
+      ? same.querySelectorAll<HTMLElement>("a[href], button")[was.control]
+      : // It has left this view: go to the card now in its place, or to the stage buttons.
+        (cards[Math.min(was.row, cards.length - 1)]?.querySelector<HTMLElement>('[data-control="move"]') ??
+        document.querySelector<HTMLElement>("[data-picked]"));
+    target?.focus({ preventScroll: !byKey.current });
+  }, [seen]);
+  function remember(target: Element) {
+    if (!board.current?.contains(target)) return;
+    const card = target.closest<HTMLElement>("li[data-card]");
+    spot.current = card && {
+      id: card.dataset.card!,
+      control: [...card.querySelectorAll("a[href], button")].indexOf(target),
+      row: [...card.parentElement!.children].indexOf(card),
+    };
+  }
   async function move(l: VenueRow, status: Status) {
-    if (!(await moveTo(l.id, status))) toast.error("Couldn’t move this venue. Try again.");
+    if (!(await mover.move(l.id, status))) toast.error("Couldn’t move this venue. Try again.");
   }
   if (!data) return failed ? <ErrorState what="progress" onRetry={reload} /> : <Skeleton className="h-64" />;
   if (!data.pipeline.length)
@@ -113,8 +176,7 @@ export default function ProgressView() {
         Send a message to start tracking a venue.
       </EmptyState>
     );
-  const inCol = (c: (typeof COLUMNS)[number]) =>
-    data.pipeline.filter((l) => (c.has as readonly string[]).includes(l.status));
+  const inCol = (c: (typeof COLUMNS)[number]) => pipeline.filter((l) => columnOf(l) === c.key);
   return (
     <>
       <div className="flex flex-wrap gap-2">
@@ -125,35 +187,65 @@ export default function ProgressView() {
           <Button
             key={c.key}
             variant={asked && picked === c.key ? "default" : "outline"}
+            data-picked={asked && picked === c.key ? "" : undefined}
             onClick={() => router.replace(path + "?stage=" + c.key)}
           >
             {c.label}
           </Button>
         ))}
       </div>
-      <div className="flex snap-x gap-4 overflow-x-auto pb-4">
-        {COLUMNS.filter((c) => !asked || c.key === picked).map((c) => {
-          const items = inCol(c);
-          return (
-            <section
-              key={c.key}
-              id={"col-" + c.key}
-              className="min-w-64 flex-1 snap-start rounded-xl bg-muted/60 p-3 max-md:min-w-[85%]"
-            >
-              <h2 className="mb-3 flex justify-between font-semibold">
-                {c.label}
-                <span>{items.length}</span>
-              </h2>
-              <ul className={asked ? "grid gap-3 md:grid-cols-2 xl:grid-cols-3" : "grid gap-3"}>
-                {items.map((l) => (
-                  <Card key={l.id} l={l} onMove={(s) => move(l, s)} onMessage={() => setOpen(l)} />
-                ))}
-              </ul>
-              {!items.length && <p className="text-sm text-muted-foreground">No venues here.</p>}
-            </section>
-          );
-        })}
-      </div>
+      <LayoutGroup>
+        <motion.div
+          layoutScroll
+          ref={board}
+          className="flex snap-x gap-4 overflow-x-auto overflow-y-hidden pb-4"
+          onFocus={(e) => remember(e.target)}
+          onKeyDownCapture={() => (byKey.current = true)}
+          onPointerDownCapture={() => (byKey.current = false)}
+        >
+          {COLUMNS.filter((c) => !asked || c.key === picked).map((c) => {
+            const items = inCol(c);
+            const cards = items.map((l) => (
+              // Across the board a moved card glides; in one stage's view it fades out.
+              <motion.li
+                key={l.id}
+                data-card={l.id}
+                className={cn("relative", seen.moved.has(l.id) && "z-10")}
+                layout={still ? false : "position"}
+                layoutId={still || asked ? undefined : l.id}
+                layoutCrossfade={false}
+                layoutDependency={order}
+                exit={still ? undefined : fadeOut}
+                transition={glide}
+              >
+                <Card l={l} onMove={(s) => move(l, s)} onMessage={() => setOpen(l)} />
+              </motion.li>
+            ));
+            return (
+              <section
+                key={c.key}
+                id={"col-" + c.key}
+                className="min-w-64 flex-1 snap-start rounded-xl bg-muted/60 p-3 max-md:min-w-[85%]"
+              >
+                <h2 className="mb-3 flex justify-between font-semibold">
+                  {c.label}
+                  <span>{items.length}</span>
+                </h2>
+                <ul className={cn("relative isolate grid gap-3", asked && "md:grid-cols-2 xl:grid-cols-3")}>
+                  {asked ? (
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {cards}
+                    </AnimatePresence>
+                  ) : (
+                    cards
+                  )}
+                </ul>
+                {!items.length && <p className="text-sm text-muted-foreground">No venues here.</p>}
+              </section>
+            );
+          })}
+        </motion.div>
+      </LayoutGroup>
       <MessageSheet target={open} profile={data.profile} onClose={() => setOpen(null)} />
     </>
   );
