@@ -1,28 +1,77 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useContext, useSyncExternalStore, type SetStateAction } from "react";
 import type { DashData } from "./types.ts";
 
-/** Fired after anything that changes the agency's venues (a message sent, a stage moved, a chat). */
 export const CHANGED = "staffscout:changed";
 export const changed = () => window.dispatchEvent(new Event(CHANGED));
 
-/** The member's dashboard data, refreshed every 8 seconds and after any change. */
+export function dashKey(org?: string | null, user?: string | null) {
+  return org && user ? org + ":" + user : null;
+}
+
+export function createDashStore(key: string | null, request = fetch) {
+  const listeners = new Set<() => void>();
+  let timer: ReturnType<typeof setInterval>;
+  let version = 0;
+  let snapshot = { data: null as DashData | null, failed: false };
+  let content = "null";
+
+  function publish(data: DashData | null, failed: boolean) {
+    const next = JSON.stringify(data);
+    if (next === content && failed === snapshot.failed) return;
+    snapshot = { data: next === content ? snapshot.data : data, failed };
+    content = next;
+    listeners.forEach((notify) => notify());
+  }
+
+  async function reload() {
+    if (!key || !listeners.size) return;
+    const current = ++version;
+    try {
+      const response = await request("/api/dashboard", { cache: "no-store" });
+      if (current !== version) return;
+      if (!response.ok) {
+        const denied = response.status === 401 || response.status === 403;
+        publish(denied ? null : snapshot.data, true);
+        return;
+      }
+      const data: DashData = await response.json();
+      if (current === version) publish(data, false);
+    } catch {
+      if (current === version) publish(snapshot.data, true);
+    }
+  }
+
+  function subscribe(notify: () => void) {
+    if (!key) return () => {};
+    listeners.add(notify);
+    if (listeners.size === 1) {
+      void reload();
+      timer = setInterval(reload, 8000);
+      window.addEventListener(CHANGED, reload);
+    }
+    return () => {
+      if (!listeners.delete(notify)) return;
+      if (listeners.size) return;
+      ++version;
+      clearInterval(timer);
+      window.removeEventListener(CHANGED, reload);
+    };
+  }
+
+  function setData(value: SetStateAction<DashData | null>) {
+    ++version;
+    publish(typeof value === "function" ? value(snapshot.data) : value, snapshot.failed);
+  }
+
+  return { subscribe, read: () => snapshot, reload, setData };
+}
+
+export const DashContext = createContext<ReturnType<typeof createDashStore> | null>(null);
+
 export function useDash() {
-  const [data, setData] = useState<DashData | null>(null);
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(
-    () =>
-      fetch("/api/dashboard")
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((j: DashData) => { setData(j); setFailed(false); })
-        .catch(() => setFailed(true)),
-    [],
-  );
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 8000);
-    window.addEventListener(CHANGED, load);
-    return () => { clearInterval(id); window.removeEventListener(CHANGED, load); };
-  }, [load]);
-  return { data, failed, reload: load, setData };
+  const store = useContext(DashContext);
+  if (!store) throw new Error("Missing DashProvider");
+  const state = useSyncExternalStore(store.subscribe, store.read, store.read);
+  return { ...state, reload: store.reload, setData: store.setData };
 }

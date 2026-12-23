@@ -60,6 +60,10 @@
 
 /* shadcn neutral, with one accent: StaffScout's forest green (#3b6b3d, 6.3:1 against white text). */
 :root {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-move: 280ms;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
