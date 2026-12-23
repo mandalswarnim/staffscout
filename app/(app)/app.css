@@ -202,3 +202,11 @@ nav.app-tabs { view-transition-name: app-tabs; }
   ::view-transition-new(*) { animation: none !important; }
   ::view-transition-old(*) { display: none; }
 }
+
+::view-transition-group(.venue-name),
+::view-transition-old(.venue-name),
+::view-transition-new(.venue-name) {
+  animation-duration: var(--motion-move);
+  animation-timing-function: var(--motion-ease);
+}
+::view-transition-group(.venue-name) { z-index: 1; }
