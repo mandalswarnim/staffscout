@@ -39,7 +39,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
             </header>
             <AccessNotice access={access(me.org)} />
             <main id="main" className="flex-1 px-4 pt-4 pb-24 md:px-6 md:pt-6 md:pb-10">
-              <DashProvider>{children}</DashProvider>
+              <DashProvider org={me.org.id} user={me.userId}>{children}</DashProvider>
             </main>
           </SidebarInset>
           <MobileTabs />
