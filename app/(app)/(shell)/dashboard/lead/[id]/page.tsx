@@ -6,7 +6,6 @@ import { Card } from "@/components/ui/card.tsx";
 import EmptyState from "@/components/app/empty-state.tsx";
 import { followUpDue, nextFollowUp } from "@/lib/followup.ts";
 import { blockedEmails, usable, usablePeople } from "@/lib/donotemail.ts";
-import { shown, signalsOf } from "@/lib/licensed.ts";
 import { PageCrumb } from "@/components/app/crumbs.tsx";
 import Actions from "./actions.tsx";
 import { MiniMap } from "../../map.tsx";
@@ -17,6 +16,7 @@ import { access } from "@/lib/billing.ts";
 import { session } from "@/lib/session.ts";
 import { findLead } from "@/lib/act.ts";
 import { db } from "@/lib/db.ts";
+import { signalsOf } from "@/lib/licensed.ts";
 import { whoToAsk } from "@/lib/people.ts";
 import type { Signal } from "@/lib/types.ts";
 
@@ -25,7 +25,7 @@ export const metadata = { title: "Venue: StaffScout" };
 
 const KIND: Record<Signal["kind"], string> = {
   hiring: "Job advert",
-  new: "Newly opened",
+  new: "Newly registered",
   event: "Event",
   venue: "Event venue",
 };
@@ -49,7 +49,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const id = decodeURIComponent((await params).id);
   const [found, venue, blocked] = await Promise.all([findLead(me, id), db().getVenue(id), blockedEmails(me.org.id)]);
   if (!found) notFound();
-  const lead = shown(found);
+  const lead = found;
   const a = access(me.org);
   const c = a.ok ? usable({ ...venue?.contact, ...lead.known, ...lead.contact }, blocked) : {};
   const people = a.ok ? whoToAsk(usablePeople(venue?.people ?? lead.people, blocked)) : [];

@@ -149,7 +149,8 @@ export default function MessageSheet({
   const body = msg ? fullText(text, msg.signOff, msg.optOut) : "";
   const canSend = !!msg?.email && text.trim().length > 0;
   const link = (app: MailApp) => (msg?.email ? composeLink(app, { to: msg.email, subject, body }) : null);
-  const tooLong = canSend && !link("default");
+  // Each app gets its own link, and some links run out of room before others.
+  const apps = APPS.filter(([app]) => link(app));
 
   let footer: React.ReactNode = null;
   if (step === "ready" || step === "saving") {
@@ -180,8 +181,8 @@ export default function MessageSheet({
         if (!v) onClose();
       }}
     >
-      <SheetContent aria-describedby={undefined} className="w-full sm:max-w-lg">
-        <SheetHeader className="border-b">
+      <SheetContent aria-describedby={undefined} className="data-[side=right]:w-full sm:max-w-lg">
+        <SheetHeader className="border-b pr-14">
           <SheetTitle>Message to {company}</SheetTitle>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 text-sm">
@@ -321,11 +322,11 @@ export default function MessageSheet({
               {canSend && (
                 <section className="space-y-3 rounded-lg border p-4" aria-labelledby="sheet-send">
                   <h3 id="sheet-send" className="font-semibold">Send it from your own email</h3>
-                  {tooLong ? (
+                  {!apps.length ? (
                     <p className="text-muted-foreground">This message is too long to open in an email app. Copy it instead, or make it shorter.</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
-                      {APPS.map(([app, label]) => (
+                      {apps.map(([app, label]) => (
                         <Button key={app} asChild variant={app === "default" ? "default" : "outline"}>
                           <a
                             href={link(app)!}

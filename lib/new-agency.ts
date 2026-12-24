@@ -8,7 +8,8 @@ export async function newAgency(id: string, name = "", createdBy?: string): Prom
   const store = db();
   const known = await store.getOrg(id);
   const org = await store.ensureOrg(id, name);
-  if (createdBy) await store.startTrial(id, hashUser(createdBy)); // safe to repeat
+  // Safe to repeat. An older agency is left alone, so a trial we extended by hand stays extended.
+  if (createdBy && (!known || Date.now() - Date.parse(known.createdAt ?? "") < 864e5)) await store.startTrial(id, hashUser(createdBy));
   if (known) return;
   await syncSeats(id, seatsOf(org)).catch((e) => console.error("seats not set", id, (e as Error).message));
 }

@@ -31,7 +31,7 @@ export async function ready(now = Date.now(), store: { status(): Promise<{ venue
     nightlyLate: database === "ok" && (!venuesSavedAt || now - Date.parse(venuesSavedAt) > LATE_MS),
     services: {
       signIn: has("CLERK_SECRET_KEY"),
-      payments: has("STRIPE_SECRET_KEY", "STRIPE_PRICE_ID", "STRIPE_WEBHOOK_SECRET"),
+      payments: has("STRIPE_SECRET_KEY", "STRIPE_PRICE_STARTER", "STRIPE_WEBHOOK_SECRET"),
       ai: has("LLM_BASE_URL", "LLM_API_KEY"),
       nightlyJob: has("CRON_SECRET"),
     },

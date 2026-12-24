@@ -3,7 +3,7 @@ import PageHeader from "@/components/app/page-header.tsx";
 import { Card } from "@/components/ui/card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import Profile from "./profile.tsx";
-import { access } from "@/lib/billing.ts";
+import { access, keepsTrial } from "@/lib/billing.ts";
 import { db } from "@/lib/db.ts";
 import { email } from "@/lib/notify/email.ts";
 import { push, pushKey } from "@/lib/notify/push.ts";
@@ -64,7 +64,7 @@ export default async function Settings({
           </div>
         </Card>
 
-        <Card className="gap-3 px-5 shadow-xs" aria-labelledby="profile-h">
+        <Card className="gap-3 px-5 shadow-xs lg:col-start-2 lg:row-span-4 lg:row-start-1" aria-labelledby="profile-h">
           <h2 id="profile-h">Agency profile</h2>
           <p className="block text-sm text-muted-foreground">
             Used in every message and call script we write for you.{ro && " Only an admin can change it."}
@@ -112,7 +112,7 @@ export default async function Settings({
             {subscribed
               ? `Subscription: ${org.subStatus?.replace("_", " ")}${org.periodEnd ? `, renews or ends ${new Date(org.periodEnd).toLocaleDateString("en-GB")}` : ""}.`
               : a.state === "trial"
-                ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. Subscribe any time; you won’t be charged until the trial ends.`
+                ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. ${keepsTrial(org) ? "Subscribe any time; you won’t be charged until the trial ends." : "If you subscribe now, your first month starts today."}`
                 : "No active subscription."}
           </p>
           {isAdmin ? (

@@ -2,7 +2,7 @@ import { db, type VenueOverview } from "./db.ts";
 import { access, type Access } from "./billing.ts";
 import { blockedEmails, usable, usablePeople } from "./donotemail.ts";
 import { followUpDue, nextFollowUp } from "./followup.ts";
-import { licensedKey, shown } from "./licensed.ts";
+import { licensedKey } from "./licensed.ts";
 import { venueToLead } from "./venues.ts";
 import { needsProfile } from "./profile.ts";
 import { londonDay, progressOf, type Day, type Progress } from "./overview.ts";
@@ -78,7 +78,7 @@ async function build(me: Me, revision: string, now: number): Promise<Dash> {
   const view = ({ known, contact, sends: _s, ...raw }: Lead): LeadView => {
     const own = byId.get(raw.id);
     const { checkedAt: _c, v: _v, ...details } = usable({ ...known, ...contact }, blocked);
-    const l = { ...shown(raw), status: own?.status ?? raw.status };
+    const l = { ...raw, status: own?.status ?? raw.status };
     if (!a.ok) return { ...l, people: undefined };
     return {
       ...l,

@@ -42,11 +42,11 @@ export function whyNow(l: Pick<Lead, "signals" | "subcontract" | "why" | "roles"
     const newest = ads.length ? Math.max(...ads.map((s) => Date.parse(s.at))) : NaN;
     return `Advertising ${n === 1 ? "a job" : `${n} jobs`} right now: ${and(roles)}.${Number.isFinite(newest) && posted(newest, now) ? ` ${posted(newest, now)}` : ""}`;
   }
-  if (sig.some((s) => s.kind === "new" && s.source === "fsa")) return "Just opened, and still waiting for its first food hygiene inspection.";
+  if (sig.some((s) => s.kind === "new" && s.source === "fsa")) return "Waiting for its first food hygiene inspection, so it may be opening or have a new owner.";
   if (sig.some((s) => s.kind === "new")) return "A newly registered business, so it may be building a team.";
   const events = sig.filter((s) => s.kind === "event" && Date.parse(s.at) >= now - DAY && Date.parse(s.at) < now + 30 * DAY).length;
   if (events) return `Has ${events === 1 ? "an event" : `${events} events`} in the next month.`;
-  if (sig.some((s) => s.kind === "venue")) return "A busy event venue that often needs extra staff.";
+  if (sig.some((s) => s.kind === "venue")) return "An event venue, so it may need extra staff on busy days.";
   return l.why ? `${l.why.charAt(0).toUpperCase()}${l.why.slice(1)}.` : "";
 }
 

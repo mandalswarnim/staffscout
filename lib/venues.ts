@@ -184,7 +184,7 @@ export function scoreVenue(v: Venue, now = Date.now()): number {
   const newest = Math.max(0, ...ads.map((s) => Date.parse(s.at)));
   const age = (now - newest) / DAY;
   if (ads.length) score += age < 2 ? 12 : age < 7 ? 6 : 0;
-  if (opened(v).some((s) => s.source === "fsa")) score += 18; // just opened or about to
+  if (opened(v).some((s) => s.source === "fsa")) score += 18; // opening, or under a new owner
   else if (opened(v).length) score += 8;
   score += Math.min(events.length, 5) * 3;
   if (places(v).length) score += 4; // a conference centre, wedding or music venue: always books event staff
@@ -209,7 +209,7 @@ export function whyOf(v: Venue, now = Date.now()): string {
     parts.push(`${ads.length} open role${ads.length > 1 ? "s" : ""} (${titles.slice(0, 3).join(", ")})${fresh ? ", posted in the last 48h" : ""}`);
   }
   if (v.subcontract) parts.unshift("event staffing firm hiring now: supply them as a subcontractor");
-  if (opened(v).some((s) => s.source === "fsa")) parts.push("newly opened, awaiting its first hygiene inspection");
+  if (opened(v).some((s) => s.source === "fsa")) parts.push("new on the food hygiene register, awaiting its first inspection");
   else if (opened(v).length) parts.push("new company registered");
   const events = upcoming(v, now);
   if (events.length) parts.push(`${events.length} event${events.length > 1 ? "s" : ""} in the next month`);

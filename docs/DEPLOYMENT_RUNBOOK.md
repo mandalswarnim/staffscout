@@ -34,11 +34,11 @@ Do this once, in order.
 | What you see | First thing to do |
 |---|---|
 | Build fails at the database step | Check Neon: over its limit, or down? Don't skip the step; fix the database and redeploy |
-| Every signed-in page says try again | Open `/api/health/ready`. If the database is down, check Neon's status and usage |
+| Every signed-in page says try again | Ask `/api/health/ready` with `Authorization: Bearer CRON_SECRET`: that checks now, while the public answer can be an hour old. If the database is down, check Neon's status and usage |
 | Neon transfer climbing fast | Neon console, Monitoring. Roll back if it began with a release |
 | Chat only understands exact commands | The AI budget is used up (`llm budget reached` in the logs) or Nebius is down. Drafts still work from the template |
 | No new venues | Vercel, Cron Jobs, nightly. Run one source by hand: `npm run collect -- fsa` |
-| Someone paid but is locked out | Stripe, Developers, Webhooks: resend the failed event. The nightly job also corrects it |
+| Someone paid but is locked out | Stripe, Developers, Webhooks: resend the failed event. The nightly job also corrects it, including a first payment |
 | "Subscribe" says it's closed | `STRIPE_PRICE_STARTER` is missing |
 | No reminders | Vercel, Cron Jobs, daily. The log line `daily` shows how many members, sent and failed |
 | Previews fail at once, with no log | Neon has run out of branches. Delete old `preview/` branches |

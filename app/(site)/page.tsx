@@ -21,7 +21,7 @@ const STEPS = [
   {
     you: "hotels in Soho",
     what: "Say what you staff and where.",
-    then: "StaffScout looks through the London venues it checks every night: places that have just opened or registered, event venues, and venues advertising jobs on their own websites. It ranks them by how likely they are to need staff, and tells you why each one is on the list.",
+    then: "StaffScout looks through the London venues it checks every night: newly registered places, event venues, and venues advertising jobs on their own websites. It ranks them by how likely they are to need staff, and tells you why each one is on the list.",
   },
   {
     you: "pitch 1",
@@ -47,7 +47,7 @@ const FAQ = [
   },
   {
     q: "Is every venue definitely hiring?",
-    a: "No. A venue is listed because something suggests it may need staff, such as opening recently or advertising a job. The reason is always shown. Details are gathered automatically and can be out of date, so check before you rely on them.",
+    a: "No. A venue is listed because something suggests it may need staff, such as registering recently or advertising a job. The reason is always shown. Details are gathered automatically and can be out of date, so check before you rely on them.",
   },
   {
     q: "Will it email venues for me?",

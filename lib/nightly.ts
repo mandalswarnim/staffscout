@@ -1,4 +1,5 @@
 import { absorb, place, pruneAll, type Summary } from "./collect.ts";
+import { db } from "./db.ts";
 import { licensed } from "./licensed.ts";
 import { enrichAll, hunterRound } from "./enrich.ts";
 import type { Venue } from "./types.ts";
@@ -16,21 +17,26 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
   const left = () => totalMs - (Date.now() - start);
   startBudget(fetchMs);
   const names = (Object.keys(SOURCES) as SourceName[]).filter(licensed);
+  // Event places change slowly: once a week is enough, and a failed night is tried again the next.
+  const week = `osm:${Math.floor(now.getTime() / (7 * 864e5))}`;
+  const weekly = !process.env.OSM_VENUES || process.env.OSM_VENUES === "weekly";
   const fetched = await Promise.all(
     names.map(async (n) => {
       const t = Date.now();
+      if (n === "osm" && weekly && !(await db().firstTime(week))) return { n, found: null, ms: 0, done: true };
       const found = await SOURCES[n]().catch((e) => {
         console.error("source failed", n, (e as Error).message);
         return null;
       });
-      return { n, found, ms: Date.now() - t };
+      if (n === "osm" && weekly && !found?.length) await db().forget(week);
+      return { n, found, ms: Date.now() - t, done: false };
     }),
   );
 
   const out: Summary[] = [];
-  for (const { n, found, ms } of fetched) {
+  for (const { n, found, ms, done } of fetched) {
     if (!found) {
-      out.push({ source: n, found: 0, created: 0, updated: 0, skipped: "no API key, or the source did not answer", ms });
+      out.push({ source: n, found: 0, created: 0, updated: 0, skipped: done ? "already fetched this week" : "no API key, or the source did not answer", ms });
       continue;
     }
     const t = Date.now();

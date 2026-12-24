@@ -45,12 +45,14 @@ export function dropLinks(body: string): string {
 const clip = (s: string | undefined, max: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 // Why we're getting in touch: their job ads if they have any, otherwise the newest signal.
-// Most venues in the store have no ads (a new opening or upcoming events), so never assume roles.
+// Most venues in the store have no ads (a new registration or upcoming events), so never assume roles.
 function reasonFor(lead: Lead): string {
   const roles = lead.roles.slice(0, 2).join(" and ").toLowerCase();
   if (roles) return `I saw ${lead.company} is hiring for ${roles}.`;
   const kinds = new Set((lead.signals ?? []).map((s) => s.kind));
-  if (kinds.has("new")) return `I saw ${lead.company} has just opened, or is about to.`;
+  // The register says it awaits a first inspection: a new place, or an old one with a new owner.
+  if (lead.signals?.some((s) => s.kind === "new" && s.source === "fsa")) return `I saw ${lead.company} is waiting for its first food hygiene inspection, so you may be opening or taking over.`;
+  if (kinds.has("new")) return `I saw ${lead.company} is a newly registered company.`;
   if (kinds.has("event")) return `I saw ${lead.company} has events coming up.`;
   return `I came across ${lead.company}.`;
 }
@@ -95,7 +97,7 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
       `No greeting, introduction or sign-off, because those are added separately. Never use bracketed placeholders. ` +
       (lead.roles.length
         ? `Reference their specific open roles, offer temp cover while they hire, end with a low-friction question. `
-        : `They have no job ads: reference the signal instead (a new opening or upcoming events), offer cover for busy periods or while they build their team, end with a low-friction question. Do not say they are hiring. `) +
+        : `They have no job ads: reference the signal instead, exactly as given (a new registration, an event venue or upcoming events; never say they have just opened), offer cover for busy periods or while they build their team, end with a low-friction question. Do not say they are hiring. `) +
       `Only mention staff types relevant to those roles; SIA licences apply only to security staff. Do not name clients or claim a track record. ` +
       `Do not promise availability, dates or timing: never say anyone is ready now or can start today or tomorrow. ` +
       `Do not describe the experience, qualifications or vetting of staff beyond what is stated above.`,

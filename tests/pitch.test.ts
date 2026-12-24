@@ -14,7 +14,8 @@ test("venues without job ads get a pitch and call script about why now, never 'h
   const p = { name: "Test Agency", senderName: "Sam", pitch: "", proof: "" };
   const base = { id: "v", company: "New Place", location: "Soho", roles: [] as string[], adCount: 0, newestAd: "", sector: "hotel" as const, score: 40, why: "", status: "new" as const };
   const opened = templatePitch({ ...base, signals: [{ kind: "new", source: "fsa", ref: "1", title: "New", at: "2026-12-01" }] }, p);
-  assert.match(opened, /New Place has just opened/);
+  assert.match(opened, /New Place is waiting for its first food hygiene inspection/);
+  assert.doesNotMatch(opened, /just opened/, "the register doesn't say so");
   assert.doesNotMatch(opened, /hiring for|vetted|undefined/);
   assert.match(templatePitch({ ...base, signals: [{ kind: "event", source: "skiddle", ref: "2", title: "Gig", at: "2026-12-01" }] }, p), /events coming up/);
   assert.doesNotMatch(callScript(base, p), /undefined|hiring a/);

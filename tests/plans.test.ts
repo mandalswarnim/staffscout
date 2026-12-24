@@ -82,3 +82,27 @@ test("signing up: the staff chosen become a plain sentence", () => {
   assert.equal(supplies(["SIA-licensed security", "Chefs", "Bar staff"]), "London staffing agency supplying chefs, bar staff and SIA-licensed security.");
   assert.equal(supplies(["Chefs"]), "London staffing agency supplying chefs.");
 });
+
+test("a trial extended by hand isn't cut short by a later Clerk event", async (t) => {
+  const { newAgency } = await import("../lib/new-agency.ts");
+  await newAgency("org_ext", "Ext", "user_ext");
+  await newAgency("org_ext_2", "Ext 2", "user_ext");
+  const org = await db().getOrg("org_ext");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3 * 864e5 });
+  await db().startTrial("org_ext", "someone_else"); // no effect: later than its own end
+  await newAgency("org_ext", "Ext", "user_ext");
+  assert.equal((await db().getOrg("org_ext"))!.trialEndsAt, org!.trialEndsAt);
+});
+
+test("nobody is told they won't be charged when Stripe would charge at once", async () => {
+  const { keepsTrial } = await import("../lib/billing.ts");
+  const inHours = (h: number) => ({ trialEndsAt: new Date(Date.now() + h * 3600_000).toISOString() });
+  assert.equal(keepsTrial(inHours(72)), true);
+  assert.equal(keepsTrial(inHours(47)), false);
+});
+
+test("an agency that reached Stripe but whose first event was lost is checked overnight", async () => {
+  await db().ensureOrg("org_lost", "Lost");
+  await db().setBilling("org_lost", { customerId: "cus_lost" });
+  assert.ok((await db().subscribedOrgs()).some((o) => o.id === "org_lost"));
+});

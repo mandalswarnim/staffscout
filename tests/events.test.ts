@@ -25,7 +25,6 @@ test("OpenStreetMap places are fetched weekly unless asked otherwise", async () 
   process.env.OSM_VENUES = "off";
   assert.equal(await collectOsmVenues(now), null);
   delete process.env.OSM_VENUES;
-  assert.equal(await collectOsmVenues(new Date("2026-12-15T02:00:00Z")), null, "not on a Tuesday");
   assert.ok("osm" in SOURCES && "ticketmaster" in SOURCES);
 });
 

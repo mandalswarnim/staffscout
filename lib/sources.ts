@@ -198,7 +198,7 @@ export function parseFsa(json: any, typeId: number): Found[] {
           kind: "new",
           source: "fsa",
           ref: String(e.FHRSID),
-          title: "New premises, awaiting its first hygiene inspection",
+          title: "Awaiting its first hygiene inspection",
           at: new Date().toISOString(), // the register has no opening date; kept from the first night we see it
           url: `https://ratings.food.gov.uk/business/${e.FHRSID}`,
         },
@@ -401,8 +401,8 @@ export async function collectSkiddle(now = new Date()): Promise<Found[] | null> 
 // ---------- Event places: OpenStreetMap ----------
 // Conference and exhibition centres, event and wedding venues, theatres, music venues, nightclubs
 // and stadiums across London, from one Overpass query (free, no key). Mappers often record the
-// address, website, phone and email. Run weekly (Mondays) to stay well inside fair use;
-// OSM_VENUES=daily runs it every night, OSM_VENUES=off never.
+// address, website, phone and email. The nightly run asks once a week, on the
+// first night the server answers, to stay well inside fair use. OSM_VENUES=daily: every night; off: never.
 const LONDON_BBOX = "51.28,-0.51,51.70,0.33";
 const OSM_PLACES: Record<string, { title: string; sector: Lead["sector"] }> = {
   "amenity=conference_centre": { title: "Conference centre", sector: "events" },
@@ -451,8 +451,7 @@ export function parseOsmVenues(json: any, now = new Date()): Found[] {
 }
 
 export async function collectOsmVenues(now = new Date()): Promise<Found[] | null> {
-  const mode = process.env.OSM_VENUES ?? "weekly";
-  if (mode === "off" || (mode !== "daily" && now.getUTCDay() !== 1)) return null;
+  if (process.env.OSM_VENUES === "off") return null;
   const filters = Object.keys(OSM_PLACES).map((k) => {
     const [key, value] = k.split("=");
     return `nwr["name"]["${key}"="${value}"](${LONDON_BBOX});`;

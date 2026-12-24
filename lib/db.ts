@@ -6,6 +6,7 @@ import { km, type Point } from "./geo.ts";
 import { foundSince, londonDay, trendOf, type Day } from "./overview.ts";
 import { factsKey, factsOf, reachable } from "./venues.ts";
 import { TRIAL_DAYS } from "./plans.ts";
+import { shown } from "./licensed.ts";
 import type { PushSub, Reach } from "./notify/types.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
@@ -21,12 +22,20 @@ export type UndoStep = { kind: "stage" | "draft" | "search"; at: string; label: 
  * they're on, the quick replies last offered ("2" picks the second), and undo.
  */
 export type Search = { leads: Lead[]; selected?: string; quick?: QuickReply[]; undo?: UndoStep };
+/** Saved leads without anything from a source we may not use. The demo's are made up. */
+const readLead = (orgId: string, l: Lead): Lead => (orgId === "demo" ? l : shown(l));
+const readSearch = (orgId: string, s: Search): Search => ({
+  ...s,
+  leads: s.leads.map((l) => readLead(orgId, l)),
+  ...(s.undo ? { undo: { ...s.undo, ...(s.undo.lead ? { lead: readLead(orgId, s.undo.lead) } : {}), ...(s.undo.leads ? { leads: s.undo.leads.map((l) => readLead(orgId, l)) } : {}) } } : {}),
+});
 /** The extra state kept beside the list, stored as one JSON column. */
 const stateOf = (s: Search) => ({ quick: s.quick, undo: s.undo });
 const searchOf = (s: Search): Search => ({ leads: s.leads, ...(s.selected ? { selected: s.selected } : {}), ...JSON.parse(JSON.stringify(stateOf(s))) });
 export type Billing = { customerId?: string; subscriptionId?: string; status?: string; priceId?: string; periodStart?: string | null; periodEnd?: string | null };
 
 export interface Db {
+  /** Tidies what is only kept for a while: demo visitors, and who has had a trial (two years). */
   pruneDemo(): Promise<void>;
   reserveUsage(orgId: string, kind: string, since: Date, limit: number, client?: string): Promise<boolean>;
   /** The signed-in member's agency, recording their membership. Null when the agency has no row yet. */
@@ -53,7 +62,7 @@ export interface Db {
    * when the first one's did. `creator` is a hash, kept after the agency is gone.
    */
   startTrial(orgId: string, creator: string): Promise<void>;
-  /** Agencies with a Stripe subscription, for the nightly check against Stripe. */
+  /** Agencies Stripe knows, for the nightly check: subscribed ones first, then those that only opened checkout. */
   subscribedOrgs(): Promise<Org[]>;
 
   getSearch(orgId: string, userId: string): Promise<Search>;
@@ -135,6 +144,7 @@ const blankOrg = (id: string, name = ""): Org => ({
   pitch: "",
   proof: "",
   replyTo: "",
+  createdAt: new Date().toISOString(),
   trialEndsAt: id === "demo" ? "9999-12-31T00:00:00.000Z" : new Date(Date.now() + TRIAL_DAYS * 86_400_000).toISOString(),
 });
 
@@ -246,21 +256,21 @@ export function memoryDb(): Db {
       if (end < Date.parse(o.trialEndsAt)) o.trialEndsAt = new Date(end).toISOString();
     },
     async subscribedOrgs() {
-      return clone([...orgs.values()].filter((o) => o.stripeSubscriptionId));
+      return clone([...orgs.values()].filter((o) => o.stripeCustomerId || o.stripeSubscriptionId).sort((a, b) => Number(!a.stripeSubscriptionId) - Number(!b.stripeSubscriptionId)));
     },
 
     async getSearch(orgId, userId) {
-      return clone(searches.get(key(orgId, userId)) ?? { leads: [] });
+      return readSearch(orgId, clone(searches.get(key(orgId, userId)) ?? { leads: [] }));
     },
     async saveSearch(orgId, userId, s) {
       searches.set(key(orgId, userId), clone(searchOf(s)));
     },
     async pipeline(orgId) {
-      return clone([...(leads.get(orgId)?.values() ?? [])]);
+      return clone([...(leads.get(orgId)?.values() ?? [])]).map((l) => readLead(orgId, l));
     },
     async getLead(orgId, id) {
       const l = leads.get(orgId)?.get(id);
-      return l ? clone(l) : null;
+      return l ? readLead(orgId, clone(l)) : null;
     },
     async saveLead(orgId, lead) {
       if (!leads.has(orgId)) leads.set(orgId, new Map());
@@ -286,6 +296,7 @@ export function memoryDb(): Db {
     },
     async pruneDemo() {
       for (const row of usage) if (row.client && row.at < Date.now() - 60000) delete row.client;
+      for (const [who, at] of trials) if (at < Date.now() - 730 * 86_400_000) trials.delete(who);
     },
     async reserveUsage(orgId, kind, since, limit, client) {
       // No await between checking and recording.
@@ -414,6 +425,7 @@ function toOrg(r: any): Org {
     proof: r.proof,
     replyTo: r.reply_to,
     trialEndsAt: iso(r.trial_ends_at) ?? new Date(0).toISOString(),
+    createdAt: iso(r.created_at),
     stripeCustomerId: r.stripe_customer_id ?? undefined,
     stripeSubscriptionId: r.stripe_subscription_id ?? undefined,
     subStatus: r.sub_status ?? undefined,
@@ -542,12 +554,13 @@ export function postgresDb(url: string): Db {
       ]);
     },
     async subscribedOrgs() {
-      return (await sql`select * from orgs where stripe_subscription_id is not null order by id`).map(toOrg);
+      return (await sql`select * from orgs where stripe_customer_id is not null or stripe_subscription_id is not null
+        order by stripe_subscription_id is null, id`).map(toOrg);
     },
 
     async getSearch(orgId, userId) {
       const r = await one(sql`select leads, selected, state from searches where org_id = ${orgId} and user_id = ${userId}`);
-      return r ? searchOf({ leads: r.leads, selected: r.selected ?? undefined, ...(r.state ?? {}) }) : { leads: [] };
+      return r ? readSearch(orgId, searchOf({ leads: r.leads, selected: r.selected ?? undefined, ...(r.state ?? {}) })) : { leads: [] };
     },
     async saveSearch(orgId, userId, s) {
       await sql`insert into searches (org_id, user_id, leads, selected, state)
@@ -555,10 +568,11 @@ export function postgresDb(url: string): Db {
         on conflict (org_id, user_id) do update set leads = excluded.leads, selected = excluded.selected, state = excluded.state`;
     },
     async pipeline(orgId) {
-      return (await sql`select data from leads where org_id = ${orgId} order by created_at, id`).map((r) => r.data);
+      return (await sql`select data from leads where org_id = ${orgId} order by created_at, id`).map((r) => readLead(orgId, r.data));
     },
     async getLead(orgId, id) {
-      return (await one(sql`select data from leads where org_id = ${orgId} and id = ${id}`))?.data ?? null;
+      const r = await one(sql`select data from leads where org_id = ${orgId} and id = ${id}`);
+      return r ? readLead(orgId, r.data) : null;
     },
     async saveLead(orgId, lead) {
       await sql`insert into leads (org_id, id, data) values (${orgId}, ${lead.id}, ${JSON.stringify(lead)})
@@ -585,6 +599,7 @@ export function postgresDb(url: string): Db {
     },
     async pruneDemo() {
       await sql`delete from demo_sessions where updated_at <= now() - interval '1 hour'`;
+      await sql`delete from processed_events where id like 'trial:%' and at < now() - interval '730 days'`;
       await sql`update usage set demo_client = null where org_id = 'demo' and kind = 'demo'
         and demo_client is not null and at < now() - interval '1 minute'`;
     },

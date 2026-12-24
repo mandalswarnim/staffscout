@@ -1018,8 +1018,3 @@ export async function research(
   if (!place && !phone) return { ...none, ...site };
   return { contact: Object.fromEntries(Object.entries({ website: place?.website, phone }).filter(([, v]) => v)) as Contact, people: [], ...(place ? { place } : {}), ...site };
 }
-
-/** The quick lookup used by the chat. */
-export async function findContact(company: string, timeoutMs = 6000, website?: string): Promise<Contact> {
-  return (await research(company, { timeoutMs, website })).contact;
-}

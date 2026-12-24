@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { db } from "./db.ts";
-import { appUrl } from "./billing.ts";
+import { appUrl, keepsTrial } from "./billing.ts";
 import { seatsOf } from "./plans.ts";
 import { syncSeats } from "./seats.ts";
 import type { Org } from "./types.ts";
@@ -61,7 +61,7 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string | nu
     }
   }
   const trialEnd = Math.floor(Date.parse(org.trialEndsAt) / 1000);
-  const keepTrial = trialEnd - Date.now() / 1000 > 48 * 3600;
+  const keepTrial = keepsTrial(org);
   const session = await sessions.create({
     mode: "subscription",
     customer,
@@ -155,7 +155,8 @@ export async function reconcile(budgetMs = 30_000): Promise<{ checked: number; f
   for (const org of await db().subscribedOrgs()) {
     if (Date.now() > until) break;
     try {
-      await syncSubscription(await stripe().subscriptions.retrieve(org.stripeSubscriptionId!));
+      if (org.stripeSubscriptionId) await syncSubscription(await stripe().subscriptions.retrieve(org.stripeSubscriptionId));
+      else if (!(await alreadySubscribed(org))) continue; // opened checkout and never paid
       await syncSeats(org.id, seatsOf((await db().getOrg(org.id)) ?? org));
       checked++;
     } catch (e) {

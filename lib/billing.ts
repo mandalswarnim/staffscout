@@ -29,6 +29,9 @@ export function access(org: Org, now = Date.now()): Access {
 /** Whether the agency has a subscription (paid, or carded and trialling in Stripe, or in its grace week). */
 export const paying = (org: Pick<Org, "subStatus">) => ["active", "trialing", "past_due", "unpaid"].includes(org.subStatus ?? "");
 
+/** Subscribing now charges only when the trial ends. Stripe needs at least 48 hours' notice for that. */
+export const keepsTrial = (org: Pick<Org, "trialEndsAt">, now = Date.now()) => Date.parse(org.trialEndsAt) - now > 48 * 3600_000 + 60_000;
+
 export const appUrl = () => (process.env.APP_URL || "https://staffscout.vercel.app").replace(/\/$/, "");
 
 export function blockedMessage(org: Org): string {

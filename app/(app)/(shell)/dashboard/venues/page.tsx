@@ -11,7 +11,7 @@ export default async function VenuesPage() {
   if (!me) redirect("/onboarding");
   return (
     <div className="space-y-5">
-      <PageHeader title="Venues" description="London venues that need staff now." />
+      <PageHeader title="Venues" description="London venues that may need staff." />
       <VenuesView />
     </div>
   );

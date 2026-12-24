@@ -6,8 +6,8 @@ import { recordSent } from "./sent.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor, templatePitch } from "./pitch.ts";
-import { whoToAsk } from "./people.ts";
-import { findContact } from "./contacts.ts";
+import { dropPerson, whoToAsk } from "./people.ts";
+import { addressOf, research } from "./contacts.ts";
 import { db, type Search } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
 import { nameKey, venueToLead } from "./venues.ts";
@@ -97,12 +97,12 @@ const listOf = (leads: Lead[], from = 0) => leads.map((l, i) => line(l, i + from
 
 export const helpReply = (): Reply =>
   say("help", [
-    `I'm StaffScout. I find London venues that need staff and help you get in touch. Tell me what you're after, like "hotels hiring chefs" or "security in Shoreditch".`,
+    `I'm StaffScout. I find London venues that may need staff and help you get in touch. Tell me what you're after, like "hotels hiring chefs" or "security in Shoreditch".`,
   ], START);
 
 export const unknownReply = (): Reply =>
   say("unknown", [
-    "Sorry, I didn't quite follow that. I can find venues that need staff, write to them for you and keep track of who you've contacted.",
+    "Sorry, I didn't quite follow that. I can find venues that may need staff, write to them for you and keep track of who you've contacted.",
   ], START);
 
 // ---------- The fast path: exact commands, no AI ----------
@@ -226,6 +226,13 @@ async function resolve(ctx: Ctx, s: Search, target: Target, store: ReturnType<ty
   return { lead, n };
 }
 
+/** The quick look at a venue's own website, without anyone who asked not to be collected. */
+async function findContact(lead: Lead, store: ReturnType<typeof db>): Promise<Contact> {
+  const [r, objected] = await Promise.all([research(lead.company, { timeoutMs: 6000, website: lead.known?.website }), store.optOuts("person")]);
+  for (const name of objected) dropPerson(r, name, addressOf);
+  return r.contact;
+}
+
 const defined = <T extends object>(o: T): Partial<T> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
@@ -240,7 +247,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
   // Contact details a source already gave (phone, website) come first; the website lookup fills the rest.
   // Venues researched overnight answer straight away.
   const lookup = async (lead: Lead): Promise<Contact> =>
-    ctx.demo ? {} : lead.known?.checkedAt ? lead.known : { ...lead.known, ...defined(await findContact(lead.company, 6000, lead.known?.website)) };
+    ctx.demo ? {} : lead.known?.checkedAt ? lead.known : { ...lead.known, ...defined(await findContact(lead, store)) };
 
   switch (action.kind) {
     case "help":
@@ -355,6 +362,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       const to = usable(l.contact ?? l.known, await blockedEmails(orgId, store))?.email;
       if (!recordSent(l, org, userId, to)) return say("sent", [`Already logged: ${l.company} is ${STAGE_WORD[l.status]}.`], [Q.today, Q.venues]);
       await Promise.all([store.saveLead(orgId, l), store.saveSearch(orgId, userId, s)]);
+      if (!ctx.demo) await store.addUsage(orgId, "sent");
       return say("sent", [`Logged your message to ${l.company}.${l.status === "contacted" ? " I'll remind you when it's time to follow up." : ""}`], [UNDO, Q.today, Q.venues]);
     }
 

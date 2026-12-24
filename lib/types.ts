@@ -132,6 +132,7 @@ export type Profile = {
 export type Org = Profile & {
   id: string;
   trialEndsAt: string; // ISO date
+  createdAt?: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   subStatus?: string; // Stripe subscription status

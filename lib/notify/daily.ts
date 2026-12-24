@@ -49,7 +49,8 @@ export async function runDaily(now = new Date(), { channels = CHANNELS, list }: 
         // Once a day each, even if the job runs twice.
         const id = `daily:${c.name}:${m.orgId}:${m.userId}:${londonDay(now.getTime())}`;
         if (!(await db().firstTime(id))) continue;
-        if (await c.send(m, note)) out.sent++;
+        const ok = await c.send(m, note).catch((e) => (console.warn("reminder not sent", c.name, (e as Error).message), false));
+        if (ok) out.sent++;
         else {
           out.failed++;
           await db().forget(id);

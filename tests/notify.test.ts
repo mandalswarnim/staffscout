@@ -51,6 +51,7 @@ test("only members who asked get one, once a day, while they belong to an agency
   const fake: Channel = { name: "fake", ready: () => true, wants: (r) => r.pushes.length > 0, send: async (r, n) => (got.push([r, n]), works) };
   const opts = { channels: [fake], list: async (u: string) => (u === "n_left" ? [] : ["org_n1", "org_n2"]) };
   assert.equal((await runDaily(now, opts)).failed, 1);
+  assert.equal((await runDaily(now, { ...opts, channels: [{ ...fake, send: async () => { throw new Error("Clerk is down"); } }] })).failed, 1);
   works = true;
   assert.equal((await runDaily(now, opts)).sent, 1, "a failed one is tried again");
   assert.equal((await runDaily(now, opts)).sent, 0, "but not sent twice");

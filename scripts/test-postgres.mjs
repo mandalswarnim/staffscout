@@ -19,6 +19,7 @@ await admin.query(`create database ${name}`);
 const own = new URL(base);
 own.pathname = `/${name}`;
 const pool = new pg.Pool({ connectionString: own.href, max: 10 });
+pool.on("error", () => {}); // an idle connection cut off when the database is dropped at the end
 
 let bytes = 0;
 const text = { getTypeParser: () => (v) => v };
