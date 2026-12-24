@@ -21,7 +21,7 @@ Paths below are relative to `app/(app)/(shell)/dashboard`.
 | Progress | `progress/` groups the agency pipeline by stage. Keep the stage menu usable without dragging. |
 | Reports | `reports/` shows new venues and team progress. `components/app/venue-trend.tsx` pairs the Recharts trend with a legend and table. Preserve the hiring, opening and event series order and chart tokens. |
 
-`use-dash.ts` reads `/api/dashboard` on mount, every eight seconds and on `staffscout:changed`. `act.tsx` posts actions to `/api/app/act`. Ask sends commands to `/api/app/brain`. Keep entitlement, suppression and sending decisions on the server. Use `markStatus` for stage transitions.
+`use-dash.ts` reads `/api/dashboard` on visible mount, on return after 30 seconds, on activity after two minutes and on `staffscout:changed`. `act.tsx` posts actions to `/api/app/act`. Ask sends commands to `/api/app/brain`. Keep entitlement, suppression and sending decisions on the server. Use `markStatus` for stage transitions.
 
 ## Checks before shipping
 

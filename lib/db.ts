@@ -421,6 +421,8 @@ function toOrg(r: any): Org {
 
 export function postgresDb(url: string): Db {
   const sql = neon(url);
+  // One bounded cache per warm instance. Only public venue rows, never agency data.
+  let venueCache: { key: string; revision: string; venues: Venue[] } | undefined;
   const one = async (q: Promise<any[]>) => (await q)[0] ?? null;
 
   return {
@@ -629,10 +631,27 @@ export function postgresDb(url: string): Db {
     async venuesNear(p, radiusKm, limit) {
       const dLat = radiusKm / 111;
       const dLon = radiusKm / (111 * Math.cos((p.lat * Math.PI) / 180));
-      const rows = await sql`select data from venues
-        where lat between ${p.lat - dLat} and ${p.lat + dLat} and lon between ${p.lon - dLon} and ${p.lon + dLon}
-        order by score desc, id limit ${limit * 2}`;
-      return near(rows.map((r) => r.data), p, radiusKm, limit);
+      const key = JSON.stringify([p.lat, p.lon, radiusKm, limit]);
+      const cached = venueCache?.key === key ? venueCache : undefined;
+      // xmin changes on every committed row update. Check the ordered candidate set
+      // and read any changed result in one snapshot, including deletes and opt-outs.
+      // A hit returns just the revision and a null data column.
+      const rows = await sql`with candidates as materialized (
+          select id, score, xmin::text as version from venues
+          where lat between ${p.lat - dLat} and ${p.lat + dLat} and lon between ${p.lon - dLon} and ${p.lon + dLon}
+          order by score desc, id limit ${limit * 2}
+        ), snapshot as (
+          select md5(coalesce(json_agg(array[id, version] order by score desc, id)::text, '[]')) as revision
+          from candidates
+        )
+        select revision, v.data from snapshot
+        left join candidates c on revision is distinct from ${cached?.revision ?? null}
+        left join venues v on v.id = c.id`;
+      const revision = rows[0].revision as string;
+      if (cached?.revision === revision) return structuredClone(cached.venues);
+      const venues = near(rows.flatMap((r) => r.data ? [r.data] : []), p, radiusKm, limit);
+      venueCache = { key, revision, venues };
+      return structuredClone(venues);
     },
     async venuePage(afterId, limit) {
       return (await sql`select data from venues where id > ${afterId} order by id limit ${limit}`).map((r) => r.data);

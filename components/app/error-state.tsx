@@ -3,8 +3,7 @@ import { CircleAlert, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "cn";
 
-// Something didn't load. Plain words, and a way to try again. useDash() also retries by itself
-// every 8 seconds, so the page recovers without the button too.
+// Something didn't load. Plain words, and a way to try again.
 type Props = { what: string; onRetry?: () => void; className?: string };
 
 export default function ErrorState({ what, onRetry, className }: Props) {

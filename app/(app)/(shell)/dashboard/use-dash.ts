@@ -11,7 +11,9 @@ export function dashKey(org?: string | null, user?: string | null) {
 
 export function createDashStore(key: string | null, request = fetch) {
   const listeners = new Set<() => void>();
-  let timer: ReturnType<typeof setInterval>;
+  let lastRequest = -Infinity;
+  let pending: AbortController | undefined;
+  let dirty = true;
   let version = 0;
   let snapshot = { data: null as DashData | null, failed: false };
   let content = "null";
@@ -26,9 +28,21 @@ export function createDashStore(key: string | null, request = fetch) {
 
   async function reload() {
     if (!key || !listeners.size) return;
+    if (typeof document !== "undefined" && document.hidden) {
+      dirty = true;
+      return;
+    }
+    dirty = false;
+    lastRequest = Date.now();
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
     const current = ++version;
     try {
-      const response = await request("/api/dashboard", { cache: "no-store" });
+      const response = await request("/api/dashboard", {
+        cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
+      });
       if (current !== version) return;
       if (!response.ok) {
         const denied = response.status === 401 || response.status === 403;
@@ -39,22 +53,36 @@ export function createDashStore(key: string | null, request = fetch) {
       if (current === version) publish(data, false);
     } catch {
       if (current === version) publish(snapshot.data, true);
+    } finally {
+      if (pending === controller) pending = undefined;
     }
   }
+
+  // No idle polling. Pick up teammate and iMessage changes on return or during use.
+  function refreshIfStale(event: Event) {
+    const returning = event.type === "focus" || event.type === "visibilitychange" || event.type === "online";
+    const age = Date.now() - lastRequest;
+    if (!pending && (dirty || age >= (returning || snapshot.failed ? 30_000 : 120_000))) void reload();
+  }
+  const events = ["focus", "online", "pointerdown", "keydown", "scroll"];
 
   function subscribe(notify: () => void) {
     if (!key) return () => {};
     listeners.add(notify);
     if (listeners.size === 1) {
       void reload();
-      timer = setInterval(reload, 8000);
+      for (const event of events) window.addEventListener(event, refreshIfStale, { passive: true });
+      if (typeof document !== "undefined") document.addEventListener("visibilitychange", refreshIfStale);
       window.addEventListener(CHANGED, reload);
     }
     return () => {
       if (!listeners.delete(notify)) return;
       if (listeners.size) return;
       ++version;
-      clearInterval(timer);
+      pending?.abort();
+      pending = undefined;
+      for (const event of events) window.removeEventListener(event, refreshIfStale);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", refreshIfStale);
       window.removeEventListener(CHANGED, reload);
     };
   }

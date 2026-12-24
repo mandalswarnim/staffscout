@@ -27,7 +27,7 @@ import { cn } from "cn";
 
 // Today: a greeting with one plain sentence, four figures, today's three best venues with their
 // one-tap actions, the 14-day chart, your week, and the iMessage line. Data from /api/dashboard
-// through useDash() (every 8 seconds and after any change).
+// through useDash() (on activity and after changes).
 
 function partOfDay() {
   const h = new Date().getHours();

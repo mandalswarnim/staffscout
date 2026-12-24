@@ -21,7 +21,7 @@ function setup(t: TestContext) {
   return { store, replies, stop, reply };
 }
 
-test("pages share one poll and keep the same snapshot across an unchanged refresh", async (t) => {
+test("pages share one request and keep the same snapshot across an unchanged refresh", async (t) => {
   const { store, replies, stop, reply } = setup(t);
   const second = store.subscribe(() => {});
   second();
@@ -71,3 +71,47 @@ for (const status of [401, 403]) {
     assert.deepEqual(store.read(), { data: null, failed: true });
   });
 }
+
+test("idle tabs never poll and activity only refreshes stale data once", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"] });
+  const { replies, reply, stop } = setup(t);
+  await reply(0, 1);
+  t.mock.timers.tick(119_999);
+  window.dispatchEvent(new Event("keydown"));
+  assert.equal(replies.length, 1);
+  t.mock.timers.tick(1);
+  window.dispatchEvent(new Event("pointerdown"));
+  window.dispatchEvent(new Event("scroll"));
+  assert.equal(replies.length, 2);
+  await reply(1, 2);
+  t.mock.timers.tick(3_600_000);
+  assert.equal(replies.length, 2);
+  window.dispatchEvent(new Event("focus"));
+  assert.equal(replies.length, 3);
+  await reply(2, 3);
+  stop();
+  t.mock.timers.tick(120_000);
+  window.dispatchEvent(new Event("focus"));
+  assert.equal(replies.length, 3);
+});
+
+test("hidden tabs defer changes and refresh once on return", async (t) => {
+  const page = Object.assign(new EventTarget(), { hidden: true });
+  Object.defineProperty(globalThis, "document", { value: page, configurable: true });
+  t.after(() => Reflect.deleteProperty(globalThis, "document"));
+  const { replies, reply } = setup(t);
+  assert.equal(replies.length, 0);
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  await reply(0, 1);
+  page.hidden = true;
+  window.dispatchEvent(new Event("staffscout:changed"));
+  assert.equal(replies.length, 1);
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("focus"));
+  assert.equal(replies.length, 2);
+  await reply(1, 2);
+  window.dispatchEvent(new Event("staffscout:changed"));
+  assert.equal(replies.length, 3);
+});
