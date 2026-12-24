@@ -149,36 +149,6 @@ export async function hunt(v: Venue, budget: Allowance, skip = new Set<string>()
   return { people };
 }
 
-const FRESH_DAYS = 90;
-
-/** Hunter's verifier for one address: valid, invalid, or unsure (catch-all, unknown...). Null when not checked. */
-export async function verifyEmail(email: string, timeoutMs = 8000): Promise<"valid" | "invalid" | "unsure" | null> {
-  if (!key()) return null;
-  const { json } = await call("email-verifier", { email }, timeoutMs);
-  const status = json?.data?.status;
-  if (typeof status !== "string") return null; // refused (allowance used up), timed out or failed
-  return status === "valid" ? "valid" : status === "invalid" ? "invalid" : "unsure";
-}
-
-/**
- * Before a live email: is the address real? A check from the last 90 days (on the lead, or on the
- * venue, shared by every agency) is reused, so an address costs at most one credit a quarter.
- * "invalid" stops the send; anything else, including no answer at all, lets it go.
- * Returns the stored check to keep on the contact, or "invalid".
- */
-export async function verifyBeforeSend(
-  email: string,
-  known: Contact["verified"][],
-  now = new Date(),
-): Promise<Contact["verified"] | "invalid" | null> {
-  const e = email.trim().toLowerCase();
-  const fresh = known.find((k) => k && k.email === e && now.getTime() - Date.parse(k.at) < FRESH_DAYS * 864e5);
-  if (fresh) return fresh;
-  const status = await verifyEmail(e);
-  if (status === "invalid") return "invalid";
-  return status ? { email: e, status, at: now.toISOString() } : null;
-}
-
 /** Worth a Hunter search: a good score, a website, no email, and not asked about in the last 90 days. */
 export function wantsHunter(v: Venue, now = new Date()): boolean {
   return (

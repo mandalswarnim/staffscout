@@ -1,9 +1,8 @@
 import type { Db } from "../db.ts";
 import type { Org } from "../types.ts";
-import { access, paying } from "../billing.ts";
+import { access } from "../billing.ts";
 import { followUpDue } from "../followup.ts";
-import { cap, since, type UsageKind } from "../limits.ts";
-import { testMode } from "../email.ts";
+import { cap, monthStart, type UsageKind } from "../limits.ts";
 import { STAGE_WORD } from "../brain.ts";
 
 // What the AI may know when it answers a question ("how many did I contact this week?"): figures
@@ -17,7 +16,7 @@ export async function factsFor(org: Org, userId: string, store: Db, now = new Da
   const byStage: Record<string, number> = {};
   for (const l of all) byStage[STAGE_WORD[l.status]] = (byStage[STAGE_WORD[l.status]] ?? 0) + 1;
   const contactedWithin = (days: number) => all.filter((l) => l.contactedAt && t - Date.parse(l.contactedAt) < days * DAY).length;
-  const used = async (k: UsageKind) => ({ used: await store.usageSince(org.id, k, since(k, now)), limit: cap(k, k === "email" && !paying(org)) });
+  const used = async (k: UsageKind) => ({ used: await store.usageSince(org.id, k, monthStart(now)), limit: cap(k, org) });
   const a = access(org, t);
   return {
     today: now.toISOString().slice(0, 10),
@@ -28,10 +27,9 @@ export async function factsFor(org: Org, userId: string, store: Db, now = new Da
     contactedLast30Days: contactedWithin(30),
     contactedByThisMemberLast7Days: all.filter((l) => l.owner === userId && l.contactedAt && t - Date.parse(l.contactedAt) < 7 * DAY).length,
     followUpsDueNow: all.filter((l) => followUpDue(l, t) !== null).length,
-    emailsToday: await used("email"),
     searchesThisMonth: await used("search"),
     draftsThisMonth: await used("draft"),
     plan: a.ok ? (a.state === "active" ? "subscribed" : `${a.state}, ${a.daysLeft} days left`) : "lapsed",
-    emailMode: testMode(org) ? "test mode: emails go to the agency's own inbox" : "live: emails go to venues",
+    howEmailsAreSent: "by the member, from their own email account; StaffScout never sends them",
   };
 }

@@ -1,28 +1,29 @@
 import type { Contact, Lead, Org } from "./types.ts";
 import type { QuickReply, Reply } from "./chat/types.ts";
+import { blockedEmails, SOLE_TRADER_NOTE, usable, usablePeople } from "./donotemail.ts";
 import { markStatus } from "./followup.ts";
+import { recordSent } from "./sent.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor, templatePitch } from "./pitch.ts";
 import { whoToAsk } from "./people.ts";
 import { findContact } from "./contacts.ts";
-import { sendEmail, testMode } from "./email.ts";
-import { bounced, retire } from "./bounce.ts";
-import { verifyBeforeSend } from "./hunter.ts";
 import { db, type Search } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
-import { paying } from "./billing.ts";
 import { nameKey, venueToLead } from "./venues.ts";
 
 // The agent's commands. Each one is a named action that takes parsed arguments and returns a Reply
 // in StaffScout's voice: a friendly colleague, short, plain British English. The command parser
 // below (the fast path) and the AI layer (lib/chat) both run actions through `run`, so every rule
-// (org scoping, fair use, opt-outs, test mode, the PECR note) lives in one place.
+// (org scoping, fair use, opt-outs, the PECR note) lives in one place.
 //
 // Who is talking: the pipeline is shared by everyone in the agency (org); each member keeps their
 // own last search, so "pitch 1" means their own list. The public demo only ever sees sample data
-// and cannot look up contacts or send email.
-export type Ctx = { org: Org; userId: string; demo?: boolean; outreachKey?: string };
+// and cannot look up contacts.
+//
+// StaffScout never sends email. "email 1" hands over the finished message for the member to send
+// from their own account, and only "sent" (or the "I've sent it" button) marks a venue contacted.
+export type Ctx = { org: Org; userId: string; demo?: boolean };
 
 /** Which venue a command means: a number on the member's list (or the agency's list), a name, or an id. */
 export type Target = { n?: number; list?: "search" | "pipeline"; name?: string; id?: string };
@@ -34,10 +35,8 @@ export type Action =
   | { kind: "more" }
   | { kind: "pitch"; target: Target }
   | { kind: "call"; target: Target }
-  /** The send itself. `confirmEmail`: the address the member said yes to; a different one isn't sent. */
-  | { kind: "email"; target: Target; confirmEmail?: string }
-  /** The AI understood "send it": ask for a yes first (see lib/chat). */
-  | { kind: "confirmSend"; target: Target }
+  /** The finished message, for the member to send from their own email. */
+  | { kind: "email"; target: Target }
   | { kind: "undo" }
   | { kind: "edit"; target: Target; instruction: string }
   | { kind: "wrong"; target: Target }
@@ -45,7 +44,6 @@ export type Action =
   | { kind: "sent" }
   | { kind: "pipeline" }
   | { kind: "today" }
-  | { kind: "morning"; on: boolean }
   | { kind: "block"; email: string };
 
 const ROLE_LABEL: Record<string, string> = {
@@ -70,14 +68,13 @@ export const STAGE_WORD: Record<Lead["status"], string> = {
   lost: "not now",
 };
 
-// Quick replies are verb phrases, so iMessage can read them as "Reply 1 to see my venues".
 export const Q = {
   today: { label: "See who to call today", send: "who should I call today" } as QuickReply,
   chefs: { label: "Find hotels hiring chefs", send: "hotels hiring chefs" } as QuickReply,
   venues: { label: "See my venues", send: "pipeline" } as QuickReply,
   more: { label: "See more", send: "more" } as QuickReply,
   pitch: (n: number, label = `Write to number ${n}`): QuickReply => ({ label, send: `pitch ${n}` }),
-  send: (n: number): QuickReply => ({ label: "Send it", send: `email ${n}` }),
+  send: (n: number): QuickReply => ({ label: "Get it ready to send", send: `email ${n}` }),
   shorter: (n: number): QuickReply => ({ label: "Make it shorter", send: `edit ${n} shorter` }),
   friendlier: (n: number): QuickReply => ({ label: "Make it friendlier", send: `edit ${n} friendlier` }),
   call: (n: number): QuickReply => ({ label: "Get the call script", send: `call ${n}` }),
@@ -85,7 +82,7 @@ export const Q = {
 export const START: QuickReply[] = [Q.today, Q.chefs, Q.venues];
 export const UNDO: QuickReply = { label: "Undo", send: "undo" };
 export const UNDO_MS = 10 * 60_000;
-export const PENDING_MS = 10 * 60_000;
+export const SENT: QuickReply = { label: "I've sent it", send: "sent" };
 
 export const say = (action: string, parts: (string | false | undefined | null)[], quick?: QuickReply[]): Reply => ({
   parts: parts.filter((p): p is string => !!p && !!p.trim()),
@@ -140,9 +137,6 @@ export function parse(text: string, { loose = false } = {}): Action | null {
 
   const block = t.match(/^(block|unsubscribe|optout|opt out)\s+(\S+)$/);
   if (block && EMAIL.test(block[2])) return { kind: "block", email: block[2].match(EMAIL)![0] };
-
-  const morning = t.match(/^morning\s+(on|off)$/);
-  if (morning) return { kind: "morning", on: morning[1] === "on" };
 
   if (/^(who|which (venue|venues|ones?))\b.*\b(call|contact|ring|phone|email|message|today)\b/.test(t)) return { kind: "today" };
   if (/^(pipeline|deals|status|crm|my venues|venues)$/.test(t)) return { kind: "pipeline" };
@@ -232,10 +226,6 @@ async function resolve(ctx: Ctx, s: Search, target: Target, store: ReturnType<ty
   return { lead, n };
 }
 
-// UK PECR: limited companies can be emailed about business services; sole traders and partnerships need consent.
-const SOLE_TRADER_NOTE =
-  "I couldn't confirm this venue is a limited company. If it's a sole trader or partnership, you need their consent before emailing them again.";
-
 const defined = <T extends object>(o: T): Partial<T> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
@@ -261,17 +251,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
     case "block": {
       if (ctx.demo) return say("block", ["Blocking works in your own account, not the demo."]);
       await store.suppress(orgId, action.email);
-      return say("block", [`Done. I won't email ${action.email} again from your agency.`]);
-    }
-
-    case "morning": {
-      if (ctx.demo) return say("morning", ["Morning messages work in your own account, not the demo."]);
-      await store.setMorning(userId, orgId, action.on);
-      return say("morning", [
-        action.on
-          ? "Morning messages on. Each morning I'll text you the best new venues and any follow-ups due."
-          : `Morning messages off. Say "morning on" whenever you want them back.`,
-      ]);
+      return say("block", [`Done. I won't show ${action.email} to anyone in your agency again.`]);
     }
 
     case "today": {
@@ -343,7 +323,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
     case "undo": {
       const u = s.undo;
       if (!u || Date.now() - Date.parse(u.at) > UNDO_MS) {
-        return say("undo", ["There's nothing to undo from the last 10 minutes. Sent emails can't be unsent, I'm afraid."], [Q.venues]);
+        return say("undo", ["There's nothing to undo from the last 10 minutes."], [Q.venues]);
       }
       s.undo = undefined;
       if (u.kind === "search") {
@@ -355,40 +335,27 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       const now = (await store.getLead(orgId, before.id)) ?? before;
       if (u.kind === "stage") {
         markStatus(now, before.status);
-        now.contactedAt = before.contactedAt;
-        now.followUps = before.followUps;
+        const { contactedAt, followUps, followUpAt, sends } = before;
+        Object.assign(now, { contactedAt, followUps, followUpAt, sends });
       } else {
         now.draft = before.draft;
         now.draftedBy = before.draftedBy;
-        // Only a stage the draft set is put back; a send since then stands.
+        // Only a stage the draft set is put back; being contacted since then stands.
         if (["new", "drafted"].includes(now.status)) now.status = before.status;
       }
       await Promise.all([store.saveLead(orgId, now), store.saveSearch(orgId, userId, s)]);
       return say("undo", [u.kind === "stage" ? `Done, ${now.company} is back to ${STAGE_WORD[now.status]}.` : `Done, ${now.company}'s message is back to how it was.`], [Q.venues]);
     }
 
-    case "confirmSend": {
-      if (ctx.demo) return say("email", ["Sending email works in your own StaffScout account, not the demo. Start a free trial to try it."]);
-      const found = await resolve(ctx, s, action.target, store);
-      if ("error" in found) return found.error;
-      const { n } = found;
-      const lead = (await store.getLead(orgId, found.lead.id)) ?? found.lead;
-      const email = lead.contact?.email ?? lead.known?.email;
-      if (!lead.draft) return say("confirm", [`I haven't written to ${lead.company} yet. Want me to draft it first?`], [Q.pitch(n, "Draft it"), Q.call(n)]);
-      if (!email) return say("confirm", [`I haven't got an email for ${lead.company}. Want the call script instead?`], [Q.call(n), Q.venues]);
-      s.pending = { leadId: lead.id, email: email.toLowerCase(), company: lead.company, at: new Date().toISOString() };
-      s.selected = lead.id;
-      await store.saveSearch(orgId, userId, s);
-      const test = testMode(org) ? " (Test mode: it'll come to your own inbox.)" : "";
-      return say("confirm", [`Send this to ${email} at ${lead.company}?${test} Reply yes to send.`], [{ label: "Send it", send: "yes" }, { label: "Leave it for now", send: "no" }]);
-    }
-
     case "sent": {
       const l = s.selected ? await store.getLead(orgId, s.selected) : null;
       if (!l) return say("sent", [`Which venue was that? Say "pitch 1" on one first and I'll log it when you're done.`], [Q.venues]);
-      markStatus(l, "contacted");
-      await store.saveLead(orgId, l);
-      return say("sent", [`Logged ${l.company} as contacted. I'll remind you to follow up in 3 days.`], [Q.today, Q.venues]);
+      if (!l.draft) return say("sent", [`I haven't got a message for ${l.company}. If you called them, say "contacted" and its number in your venues.`], [Q.venues]);
+      s.undo = { kind: "stage", at: new Date().toISOString(), label: "the sent message", lead: structuredClone(l) };
+      const to = usable(l.contact ?? l.known, await blockedEmails(orgId, store))?.email;
+      if (!recordSent(l, org, userId, to)) return say("sent", [`Already logged: ${l.company} is ${STAGE_WORD[l.status]}.`], [Q.today, Q.venues]);
+      await Promise.all([store.saveLead(orgId, l), store.saveSearch(orgId, userId, s)]);
+      return say("sent", [`Logged your message to ${l.company}.${l.status === "contacted" ? " I'll remind you when it's time to follow up." : ""}`], [UNDO, Q.today, Q.venues]);
     }
 
     case "more": {
@@ -400,7 +367,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
     case "search": {
       const { role, area: place, hotels } = action;
       status(`Looking for venues near ${place === "London" ? "you in London" : place.split(",")[0]}…`);
-      if (!ctx.demo && !(await use(orgId, "search"))) return say("limit", [overLimitMessage("search")]);
+      if (!ctx.demo && !(await use(org, "search"))) return say("limit", [overLimitMessage("search", org)]);
       const { leads, live, total, hiring } = await findLeads(role, place, hotels, { demo: ctx.demo });
       if (s.leads.length) s.undo = { kind: "search", at: new Date().toISOString(), label: "the search", leads: s.leads };
       s.leads = leads.slice(0, 10);
@@ -435,7 +402,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       const save = () => Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
       const draft = async (instruction?: string) => {
         if (ctx.demo) return templatePitch(lead, org); // sample data: no AI, nothing to pay for
-        if (!(await use(orgId, "draft"))) return null;
+        if (!(await use(org, "draft"))) return null;
         const had = lead.draft;
         const text = await draftPitch(lead, org, instruction);
         // The AI didn't answer: never swap a message the agency already has for the standard one.
@@ -446,18 +413,18 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
         action.kind === "pitch" ? `Researching ${lead.company} and writing a draft…`
         : action.kind === "edit" ? "Rewriting the draft…"
         : action.kind === "call" ? `Finding a number for ${lead.company}…`
-        : "Checking the address and sending…",
+        : `Getting your message to ${lead.company} ready…`,
       );
       if (action.kind === "edit") {
         if (!action.instruction.trim()) return say("edit", [`What should I change? For example "edit ${n} shorter".`], [Q.shorter(n), Q.friendlier(n)]);
         if (ctx.demo) return say("edit", ["In your own account I rewrite the message the way you ask, and you can edit every word yourself. The demo keeps its sample draft."], [Q.call(n)]);
         const before = lead.draft;
         const d = await draft(action.instruction);
-        if (!d) return say("limit", [overLimitMessage("draft")]);
+        if (!d) return say("limit", [overLimitMessage("draft", org)]);
         if (d === before) return say("edit", [`I couldn't rewrite it just now, so your draft for ${lead.company} is unchanged. Try again in a minute, or edit it yourself on the dashboard.`], [Q.shorter(n), Q.call(n)]);
         lead.draft = d;
         await save();
-        return say("edit", [`New draft for ${lead.company}:\n\n"${lead.draft}"`, "Shall I send it?"], [Q.send(n), Q.shorter(n), Q.call(n)]);
+        return say("edit", [`New draft for ${lead.company}:\n\n"${lead.draft}"`, "Happy with it?"], [Q.send(n), Q.shorter(n), Q.call(n)]);
       }
 
       if (action.kind === "call") {
@@ -474,88 +441,45 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       }
 
       if (action.kind === "email") {
-        if (ctx.demo) return say("email", ["Sending email works in your own StaffScout account, not the demo. Start a free trial to try it."]);
+        if (ctx.demo) return say("email", ["In your own account I get the message ready for you to send from your own email. Start a free trial to try it."]);
         const [d, contact] = await Promise.all([lead.draft ?? draft(), lead.contact ?? lookup(lead)]);
-        if (!d) return say("limit", [overLimitMessage("draft")]);
+        if (!d) return say("limit", [overLimitMessage("draft", org)]);
         lead.draft = d;
         lead.contact = contact;
-        if (action.confirmEmail && contact.email?.toLowerCase() !== action.confirmEmail) {
-          await save();
-          return say("email", [`Not sent: the address for ${lead.company} has changed${contact.email ? ` to ${contact.email}` : ""}. Say "email ${n}" if you want it to go there.`], [Q.call(n)]);
-        }
-        const live = !testMode(org);
-        if (live && contact.email && (await store.isSuppressed(orgId, contact.email))) {
-          await save();
-          return say("email", [`Not sent: ${contact.email} asked not to be emailed again.`], [Q.call(n)]);
-        }
-        if (live && contact.email && (await bounced(contact.email))) {
-          // Forget the dead address, so the next lookup reads the venue's fresh research.
-          const dead = contact.email;
-          const { email: _gone, ...rest } = lead.known ?? {};
-          lead.contact = undefined;
-          if (lead.known) lead.known = rest;
-          await save();
-          return say("email", [`Not sent: ${dead} bounced before, so that address is dead. I'll look for a better one tonight.`], [Q.call(n)]);
-        }
-        // Live only: Hunter checks the address first (free plan, cached 90 days, shared via the venue).
-        // A clear "invalid" stops it; catch-all, unknown or no answer still sends.
-        if (live && contact.email) {
-          const venue = lead.venueId ? await store.getVenue(lead.venueId) : null;
-          const check = await verifyBeforeSend(contact.email, [contact.verified, lead.known?.verified, venue?.contact?.verified]);
-          if (check === "invalid") {
-            const dead = contact.email;
-            await retire(dead, orgId);
-            const { email: _gone, verified: _check, ...rest } = lead.known ?? {};
-            lead.contact = undefined;
-            if (lead.known) lead.known = rest;
-            await save();
-            return say("email", [`Not sent: ${dead} doesn't exist (Hunter's email check), so I've retired it. I'll look for a better address tonight.`], [Q.call(n)]);
-          }
-          if (check) {
-            contact.verified = check;
-            if (venue?.contact?.email?.toLowerCase() === check.email && venue.contact.verified?.at !== check.at) {
-              venue.contact.verified = check;
-              await store.saveVenues([venue]);
-            }
-          }
-        }
-        const unpaid = !paying(org);
-        if (!(await use(orgId, "email", new Date(), unpaid))) return say("limit", [overLimitMessage("email", unpaid)]);
-        const res = await sendEmail(contact.email, emailFor(lead, org), org, undefined, ctx.outreachKey);
-        if (res.ok) markStatus(lead, "contacted");
-        else if (lead.status === "new") lead.status = "drafted";
-        await save();
-        if (!res.ok) return say("email", [`Not sent: ${res.error}`], [Q.call(n)]);
-        if (!live) {
-          return say("email", [`Test mode: sent the ${lead.company} email to your own inbox, not the venue, and marked it as contacted. Tick "Send emails to venues" in Settings when you're ready.`], [Q.today, Q.venues]);
-        }
+        if (lead.status === "new") lead.status = "drafted";
+        const [blocked] = await Promise.all([blockedEmails(orgId, store), save()]);
+        const to = usable(contact, blocked).email;
+        if (!to) return say("email", [`I haven't got an email address I can give you for ${lead.company}. Calling is best.`], [Q.call(n), Q.venues]);
+        const mail = emailFor(lead, org);
         return say("email", [
-          `Sent to ${contact.email}. I've marked ${lead.company} as contacted and I'll remind you to follow up in 3 days.`,
-          !lead.limitedCompany && SOLE_TRADER_NOTE,
-        ], [Q.today, Q.venues]);
+          `Draft for ${lead.company}:\n\n"${mail.text}"`,
+          `Send it from your own email to ${to}, with the subject "${mail.subject}". The dashboard has a button that opens it in your email app.${lead.limitedCompany ? "" : ` ${SOLE_TRADER_NOTE}`}`,
+          `Say "sent" once it's gone and I'll keep track.`,
+        ], [SENT, Q.shorter(n), Q.call(n)]);
       }
 
       // pitch: research and draft.
-      const [d, contact] = await Promise.all([draft(), lead.contact ?? lookup(lead)]);
-      if (!d) return say("limit", [overLimitMessage("draft")]);
+      const [d, looked, blocked] = await Promise.all([draft(), lead.contact ?? lookup(lead), ctx.demo ? new Set<string>() : blockedEmails(orgId, store)]);
+      if (!d) return say("limit", [overLimitMessage("draft", org)]);
       lead.draft = d;
-      lead.contact = contact;
+      lead.contact = looked;
       if (lead.status === "new") lead.status = "drafted";
       await save();
+      const contact = usable(looked, blocked);
       const from = contact.website ? "from their website" : "from public listings";
       const who = contact.email
-        ? `It'll go to ${contact.email} (${from}, worth a quick check).${contact.phone ? ` Their number is ${contact.phone}.` : ""}`
+        ? `Their email is ${contact.email} (${from}, worth a quick check).${contact.phone ? ` Their number is ${contact.phone}.` : ""}`
         : contact.phone
           ? `I couldn't find an email, but their number is ${contact.phone} (${from}).`
           : contact.website
             ? `I couldn't find an email or number. Their website is ${contact.website}.`
             : "I couldn't find their website.";
-      const person = whoToAsk(lead.people)[0];
+      const person = whoToAsk(usablePeople(lead.people, blocked))[0];
       const ask = person ? ` Ask for ${person.name}, ${person.role}${person.email ? ` (${person.email})` : ""}.` : " Ask for the General Manager.";
       return say("pitch", [
         `Draft for ${lead.company}:\n\n"${lead.draft}"`,
         `${who}${ask}`,
-        contact.email ? "Shall I send it?" : "Want the call script?",
+        contact.email ? "Happy with it?" : "Want the call script?",
       ], contact.email ? [Q.send(n), Q.shorter(n), Q.call(n)] : [Q.call(n), Q.shorter(n)]);
     }
   }

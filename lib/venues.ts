@@ -7,6 +7,7 @@ import { ukPhone } from "./contacts.ts";
 import { businessOf } from "./rivals.ts";
 import { AREAS, km, LONDON, type Point } from "./geo.ts";
 import { signalOf, type Kind } from "./overview.ts";
+import { licensedKey, signalsOf } from "./licensed.ts";
 
 // The venue store: one record per real venue, merged from every source, scored on what it shows.
 
@@ -96,10 +97,10 @@ export function prune(v: Venue, now = Date.now()): Venue | null {
   return signals.length ? { ...v, signals } : null;
 }
 
-const hiring = (v: Venue) => v.signals.filter((s) => s.kind === "hiring");
-const upcoming = (v: Venue, now: number) => v.signals.filter((s) => s.kind === "event" && Date.parse(s.at) >= now - DAY);
-const opened = (v: Venue) => v.signals.filter((s) => s.kind === "new");
-const places = (v: Venue) => v.signals.filter((s) => s.kind === "venue");
+const hiring = (v: Venue) => signalsOf(v).filter((s) => s.kind === "hiring");
+const upcoming = (v: Venue, now: number) => signalsOf(v).filter((s) => s.kind === "event" && Date.parse(s.at) >= now - DAY);
+const opened = (v: Venue) => signalsOf(v).filter((s) => s.kind === "new");
+const places = (v: Venue) => signalsOf(v).filter((s) => s.kind === "venue");
 
 /**
  * Is this a workplace to offer staff to?
@@ -112,10 +113,10 @@ export function isLead(v: Venue): boolean {
   if (v.rival) return false;
   if (v.subcontract) return hiring(v).length > 0;
   if (notAClient(v.name) || v.business === "agency") return false;
-  return v.signals.some((s) => s.source !== "companies-house") || v.placeFrom === "premises";
+  const signals = signalsOf(v);
+  return signals.some((s) => s.source !== "companies-house") || (signals.length > 0 && v.placeFrom === "premises");
 }
 
-/** Ready to pitch: research found an email for it. Only these are offered on the dashboard and in the morning. */
 /**
  * Ready to work: a lead with what an agency needs to act today. By default an email, a UK phone
  * number and the venue's own address (not a job board's area or a registered office).
@@ -148,9 +149,9 @@ export function fitsVenue(v: Venue, role: string): boolean {
 // ---------- What the store keeps beside each venue, so lists and counts never read every record ----------
 
 /** Raise when isLead, reachable, fitsVenue or signalOf change: stored rows are then worked out again. */
-const FACTS_VERSION = 1;
+const FACTS_VERSION = 2;
 /** Rows saved under other rules (or before these columns existed) no longer match this key. */
-export const factsKey = () => `${FACTS_VERSION}:${process.env.LEAD_NEEDS ?? ""}`;
+export const factsKey = () => `${FACTS_VERSION}:${process.env.LEAD_NEEDS ?? ""}:${licensedKey()}`;
 
 export type VenueFacts = {
   lead: boolean;
@@ -231,7 +232,7 @@ function areaLabel(v: Venue): string {
 
 export function venueToLead(v: Venue, now = Date.now()): Lead {
   const ads = hiring(v);
-  const newest = [...v.signals].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const newest = signalsOf(v).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   return {
     id: v.id,
     venueId: v.id,
@@ -248,7 +249,7 @@ export function venueToLead(v: Venue, now = Date.now()): Lead {
     postcode: v.postcode,
     lat: v.lat,
     lon: v.lon,
-    signals: v.signals.slice(-10),
+    signals: signalsOf(v).slice(-10),
     people: whoToAsk(v.people),
     known: v.contact,
     limitedCompany: v.limitedCompany,

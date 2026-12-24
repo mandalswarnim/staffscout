@@ -21,7 +21,7 @@ import { cn } from "cn";
 
 // A venue's one-tap actions, as a "More" menu. Every item runs the same thing as a text through
 // /api/app/act: a stage move (the same as "mark 3 contacted"), a call script ("call 3"), or
-// "Not interested" (moves it to Not now, with Undo). Sending a message opens the message sheet,
+// "Not interested" (moves it to Not now, with Undo). Writing a message opens the message sheet,
 // which the page owns: pass onMessage.
 
 /** Moves a venue to Not now and offers Undo in a toast. */
@@ -70,7 +70,7 @@ export default function LeadActions({ lead, onMessage, className, align = "end" 
           <DropdownMenuItem asChild>
             <Link href={`/dashboard/lead/${encodeURIComponent(lead.id)}`}><ExternalLink /> Open venue</Link>
           </DropdownMenuItem>
-          {canWrite && <DropdownMenuItem onSelect={() => onMessage?.()}><Mail /> Send message</DropdownMenuItem>}
+          {canWrite && <DropdownMenuItem onSelect={() => onMessage?.()}><Mail /> Write message</DropdownMenuItem>}
           {c.phone && (
             <DropdownMenuItem asChild>
               <a href={telHref(c.phone)}><Phone /> Call {c.phone}</a>

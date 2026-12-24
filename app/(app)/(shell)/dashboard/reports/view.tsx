@@ -63,7 +63,7 @@ export default function Reports() {
           value={today.filter((l) => whoToAsk(l.people).length).length + " of " + today.length}
           note="Venues ready to contact"
         />
-        <StatCard label="Venues in progress" value={data.pipeline.length} note={p.drafted + " ready to send"} />
+        <StatCard label="Venues in progress" value={data.pipeline.length} note={p.drafted + " written, not sent"} />
         <StatCard label="Won" value={p.won} note={p.replied + " replied so far"} />
       </div>
       <VenueTrend days={data.trend} />

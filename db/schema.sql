@@ -8,9 +8,9 @@ create table if not exists orgs (
   sender_name text not null default '',
   pitch text not null default '',              -- one line: what the agency supplies
   proof text not null default '',              -- optional proof point added to every pitch
-  reply_to text not null default '',           -- agency inbox: replies and test-mode emails go here
-  outreach_live boolean not null default true, -- false = test mode: every email goes to reply_to, never to the venue
-  trial_ends_at timestamptz not null default now() + interval '7 days',
+  reply_to text not null default '',           -- how to reach the agency; venues reply to the member's own email
+  outreach_live boolean not null default true, -- unused since StaffScout stopped sending email; kept so the previous version still runs after a rollback
+  trial_ends_at timestamptz not null default now() + interval '14 days',
   stripe_customer_id text unique,
   stripe_subscription_id text,
   sub_status text,                             -- Stripe subscription status
@@ -22,12 +22,15 @@ create table if not exists members (
   user_id text not null,                       -- Clerk user id
   org_id text not null references orgs(id) on delete cascade,
   role text not null default 'org:member',
-  handle_hash text unique,                     -- HMAC of the iMessage handle; the handle itself is never stored
+  handle_hash text unique,                     -- unused since iMessage was dropped; kept for rollback
   primary key (user_id, org_id)
 );
--- Linq's id for the member's chat (opaque, not a phone number), so the morning message can be sent.
 -- Start of the current billing period: a failed renewal's grace week counts from here.
 alter table orgs add column if not exists period_start timestamptz;
+-- The Stripe price they pay, which decides the plan (lib/plans.ts). Filled by the webhook and nightly.
+alter table orgs add column if not exists price_id text;
+-- No longer used since iMessage was retired: handle_hash, chat_id, morning, link_codes, outreach_live
+-- and processed_events.pending. Kept so the previous release still runs if we have to go back to it.
 alter table members add column if not exists chat_id text;
 alter table members add column if not exists morning boolean not null default true;
 
@@ -137,10 +140,9 @@ create table if not exists optouts (
   primary key (kind, value)
 );
 
--- New agencies: a 7-day trial, and emails go to the venues (test mode is opt-in from Settings).
+-- New agencies get a 14-day trial (lib/plans.ts). Trials already running keep their end date.
 -- Changing a default leaves existing rows alone.
-alter table orgs alter column trial_ends_at set default now() + interval '7 days';
-alter table orgs alter column outreach_live set default true;
+alter table orgs alter column trial_ends_at set default now() + interval '14 days';
 
 -- The public demo on the landing page. It never expires and only ever sees sample data.
 insert into orgs (id, name, sender_name, pitch, trial_ends_at)

@@ -26,7 +26,7 @@ export type Found = {
   signal: Signal;
 };
 
-export type SourceName = Signal["source"];
+export type SourceName = Exclude<Signal["source"], "website">; // jobs on a venue's own site come from the research (lib/enrich.ts)
 
 // One search per role an agency can fill (security needs both of its usual titles).
 const ROLE_QUERIES = [...Object.keys(ROLE_ALIASES).filter((r) => r !== "security").map(queryFor), "security officer", "door supervisor"];

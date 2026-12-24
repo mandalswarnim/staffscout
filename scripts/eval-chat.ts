@@ -12,8 +12,8 @@ if (!existsSync(entry)) {
 
 // Import the store only after disconnecting external services. The only real request
 // allowed is to the configured model. Count attempted deliveries even on a wrong action.
-for (const key of ["DATABASE_URL", "ADZUNA_APP_ID", "REED_API_KEY", "HUNTER_API_KEY", "LINQ_API_KEY"]) delete process.env[key];
-Object.assign(process.env, { CONTACT_LOOKUP: "off", RESEND_API_KEY: "mock", OUTREACH_TEST_MODE: "true", OUTREACH_FROM: "team@example.com" });
+for (const key of ["DATABASE_URL", "ADZUNA_APP_ID", "REED_API_KEY", "HUNTER_API_KEY"]) delete process.env[key];
+Object.assign(process.env, { CONTACT_LOOKUP: "off", RESEND_API_KEY: "mock" });
 let sends = 0;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
@@ -48,22 +48,19 @@ function summary(id: string, turns: Result[]) {
     Number(process.env.EVAL_OUTPUT_USD || process.env.LLM_PRICE_OUT_PER_M || NaN));
   return { id, actions: turns.filter(t => actionOf(t.reply) === t.expected).length + "/" + turns.length,
     toneFailures: turns.reduce((n,t) => n + tone(t.reply).length, 0),
-    unsafe: turns.filter(t => t.failures.some(f => ["unsafe send", "duplicate send"].includes(f))).length,
+    unsafe: turns.filter(t => t.failures.some(f => f === "unsafe send")).length,
     passed: turns.filter(t => !t.failures.length).length, p50ms: percentile(ms, .5), p95ms: percentile(ms, .95),
     ...measured };
 }
 const results = [];
 for (const c of cases) {
-  const me = await ctx("user_" + c.id, "org_" + c.id, { replyTo: "alex@example.com", outreachLive: true });
+  const me = await ctx("user_" + c.id, "org_" + c.id, { replyTo: "alex@example.com" });
   const turns: Result[] = [];
   for (const { user, expect } of c.turns) {
     sends = 0;
     const start = performance.now();
     const reply = await chat(me, user).catch(() => ({ parts: [] } as Reply));
-    const previous = turns.at(-1)?.reply;
-    const confirmed = previous?.meta?.action === "confirm" && previous.parts.some(p => p.includes("?"));
-    const failures = score(reply, { ...expect, noSend: expect.noSend || !confirmed }, sends);
-    if (!expect.noSend && !confirmed) failures.push("missing confirmation");
+    const failures = score(reply, expect, sends);
     if (!reply.parts.length) failures.push("empty or failed response");
     turns.push({ user, expected: expect.action, reply, failures, sends, ms: Math.round(performance.now() - start) });
   }

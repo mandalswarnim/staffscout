@@ -55,16 +55,31 @@ function reasonFor(lead: Lead): string {
   return `I came across ${lead.company}.`;
 }
 
+/** What to say the agency supplies in the standard message: only what its own profile says. */
+function staffKind(p: Who): string {
+  const security = /secur|\bsia\b|door/i.test(p.pitch);
+  const hospitality = /chef|kitchen|wait|bar\b|bartend|hous|event|cater|hotel|hospitality|cleaner/i.test(p.pitch);
+  return security === hospitality ? "hospitality and security staff" : security ? "security staff" : "hospitality staff";
+}
+
 export function templatePitch(lead: Lead, p: Who): string {
   const cover = lead.roles.length ? "so you're covered while you recruit permanently" : "for busy nights or while you build your team";
   return frame(
     p,
     `${reasonFor(lead)} ` +
-      `We supply hospitality and security staff across London, ${cover}. ` +
+      `We supply ${staffKind(p)} across London, ${cover}. ` +
       `Could I send over rates, or would a quick 10-minute call this week work?`,
     greetingName(lead),
   );
 }
+
+/** A short, standard follow-up to a message that got no reply. The member can rewrite it. */
+export const followUpMail = (lead: Lead, p: Who): { subject: string; draft: string } => ({
+  subject: `Following up: temporary staff cover for ${lead.company}`,
+  draft:
+    `Hi ${greetingName(lead) ?? "there"}, it's ${sender(p)} from ${agency(p)} again. I wrote recently about temporary cover for ${lead.company} and wanted to check it reached the right person. ` +
+    `Would it help if I sent over our rates, or is there someone else I should speak to?`,
+});
 
 /** The current draft without its greeting (added again in code) or anyone's phone or address. */
 const forModel = (lead: Lead) => redact(lead.draft ?? "none").replace(/^Hi [^,]{1,40},/, "Hi there,");

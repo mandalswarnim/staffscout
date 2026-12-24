@@ -1,5 +1,8 @@
 import { db, type VenueOverview } from "./db.ts";
 import { access, type Access } from "./billing.ts";
+import { blockedEmails, usable, usablePeople } from "./donotemail.ts";
+import { followUpDue, nextFollowUp } from "./followup.ts";
+import { licensedKey, shown } from "./licensed.ts";
 import { venueToLead } from "./venues.ts";
 import { needsProfile } from "./profile.ts";
 import { londonDay, progressOf, type Day, type Progress } from "./overview.ts";
@@ -10,7 +13,12 @@ import { createHash } from "node:crypto";
 // search and the agency's pipeline. Contacts and people are included only while the agency has
 // access (trial or paid), and only for signed-in members of that agency.
 
-export type LeadView = Omit<Lead, "known" | "contact"> & { contact?: Contact };
+export type LeadView = Omit<Lead, "known" | "contact" | "sends"> & {
+  contact?: Contact;
+  /** Days since it was contacted, when a follow-up is due; and when the next one is. */
+  due?: number;
+  next?: string;
+};
 export type Dash = {
   access: Access;
   today: LeadView[];
@@ -19,8 +27,6 @@ export type Dash = {
   draft: { company: string; text: string } | null;
   /** The names messages are signed with; `ready` is false while either is missing or a placeholder. */
   profile: { ready: boolean; name: string; senderName: string; canEdit: boolean };
-  /** Whether this member has connected iMessage, and the shared StaffScout number to text. */
-  imessage: { linked: boolean; number: string };
   /** Venues needing staff per day, last 14 days; venues found in the last day; pipeline progress. */
   trend: Day[];
   found: number;
@@ -50,7 +56,7 @@ const DEPLOY = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT
  */
 export async function dashboardIfChanged(me: Me, seen: string | null, now = Date.now()): Promise<{ tag: string; dash: Dash | null }> {
   const rev = await db().dashRevision(me.org.id, me.userId);
-  const parts = [DEPLOY, me.org, me.userId, !!me.isAdmin, access(me.org, now), londonDay(now), rev, process.env.LEAD_NEEDS, process.env.LINQ_PHONE_NUMBER];
+  const parts = [DEPLOY, me.org, me.userId, !!me.isAdmin, access(me.org, now), londonDay(now), rev, process.env.LEAD_NEEDS, licensedKey()];
   const tag = `"${createHash("sha256").update(JSON.stringify(parts)).digest("base64url").slice(0, 27)}"`;
   // Something on the way (compression) may mark the tag as weak: W/"...".
   return seen?.replace(/^W\//, "") === tag ? { tag, dash: null } : { tag, dash: await build(me, rev.venues, now) };
@@ -62,19 +68,25 @@ export async function dashboard(me: Me, now = Date.now()): Promise<Dash> {
 
 async function build(me: Me, revision: string, now: number): Promise<Dash> {
   const a = access(me.org, now);
-  const [s, pipeline, { overview, ready }, linked] = await Promise.all([
+  const [s, pipeline, { overview, ready }, blocked] = await Promise.all([
     db().getSearch(me.org.id, me.userId),
     db().pipeline(me.org.id),
     publicVenues(revision, now),
-    db().isLinked(me.userId, me.org.id),
+    blockedEmails(me.org.id),
   ]);
   const byId = new Map(pipeline.map((l) => [l.id, l]));
-  const view = ({ known, contact, ...l }: Lead): LeadView => {
-    const merged = { ...known, ...contact };
-    const { checkedAt: _c, v: _v, ...shown } = merged;
-    return a.ok
-      ? { ...l, status: byId.get(l.id)?.status ?? l.status, contact: Object.keys(shown).length ? shown : undefined }
-      : { ...l, status: byId.get(l.id)?.status ?? l.status, people: undefined };
+  const view = ({ known, contact, sends: _s, ...raw }: Lead): LeadView => {
+    const own = byId.get(raw.id);
+    const { checkedAt: _c, v: _v, ...details } = usable({ ...known, ...contact }, blocked);
+    const l = { ...shown(raw), status: own?.status ?? raw.status };
+    if (!a.ok) return { ...l, people: undefined };
+    return {
+      ...l,
+      people: usablePeople(l.people, blocked),
+      contact: Object.keys(details).length ? details : undefined,
+      due: (own && followUpDue(own, now)) ?? undefined,
+      next: (own && nextFollowUp(own)) ?? undefined,
+    };
   };
   // The chart counts every venue that needs staff; the list shows only venues with an email, a
   // phone and their own address, so anything there can be pitched or called straight away.
@@ -88,7 +100,6 @@ async function build(me: Me, revision: string, now: number): Promise<Dash> {
     pipeline: pipeline.map(view),
     draft: latest ? { company: latest.company, text: latest.draft! } : null,
     profile: { ready: !needsProfile(me.org), name: me.org.name, senderName: me.org.senderName, canEdit: !!me.isAdmin },
-    imessage: { linked, number: process.env.LINQ_PHONE_NUMBER ?? "" },
     trend: overview.trend,
     found: overview.found,
     researching: overview.leads - overview.ready,

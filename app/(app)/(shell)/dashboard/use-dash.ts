@@ -64,7 +64,7 @@ export function createDashStore(key: string | null, request = fetch) {
     }
   }
 
-  // No idle polling. Pick up teammate and iMessage changes on return or during use.
+  // No idle polling. Pick up teammate changes on return or during use.
   function refreshIfStale(event: Event) {
     const returning = event.type === "focus" || event.type === "visibilitychange" || event.type === "online";
     const age = Date.now() - lastRequest;

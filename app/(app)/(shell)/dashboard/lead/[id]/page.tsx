@@ -4,7 +4,9 @@ import PageHeader from "@/components/app/page-header.tsx";
 import StageBadge from "@/components/app/stage-badge.tsx";
 import { Card } from "@/components/ui/card.tsx";
 import EmptyState from "@/components/app/empty-state.tsx";
-import { followUpDue } from "@/lib/followup.ts";
+import { followUpDue, nextFollowUp } from "@/lib/followup.ts";
+import { blockedEmails, usable, usablePeople } from "@/lib/donotemail.ts";
+import { shown, signalsOf } from "@/lib/licensed.ts";
 import { PageCrumb } from "@/components/app/crumbs.tsx";
 import Actions from "./actions.tsx";
 import { MiniMap } from "../../map.tsx";
@@ -35,6 +37,7 @@ const SOURCE: Record<Signal["source"], string> = {
   skiddle: "Skiddle",
   osm: "OpenStreetMap",
   ticketmaster: "Ticketmaster",
+  website: "The venue’s own website",
 };
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -44,13 +47,14 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const me = await session();
   if (!me) redirect("/onboarding");
   const id = decodeURIComponent((await params).id);
-  const [lead, venue] = await Promise.all([findLead(me, id), db().getVenue(id)]);
-  if (!lead) notFound();
+  const [found, venue, blocked] = await Promise.all([findLead(me, id), db().getVenue(id), blockedEmails(me.org.id)]);
+  if (!found) notFound();
+  const lead = shown(found);
   const a = access(me.org);
-  const c = a.ok ? { ...venue?.contact, ...lead.known, ...lead.contact } : {};
-  const people = a.ok ? whoToAsk(venue?.people ?? lead.people ?? []) : [];
+  const c = a.ok ? usable({ ...venue?.contact, ...lead.known, ...lead.contact }, blocked) : {};
+  const people = a.ok ? whoToAsk(usablePeople(venue?.people ?? lead.people, blocked)) : [];
   const others = (c.emails ?? []).filter((e) => e !== c.email && !people.some((p) => p.email === e));
-  const signals = [...(venue?.signals ?? lead.signals ?? [])].sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+  const signals = [...(venue ? signalsOf(venue) : (lead.signals ?? []))].sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   const place = lead.lat != null && lead.lon != null ? { lat: lead.lat, lon: lead.lon } : null;
   const address = venue?.placeFrom === "office" ? undefined : venue?.address;
   const profile = {
@@ -98,6 +102,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           email={c.email}
           status={lead.status}
           can={a.ok}
+          next={nextFollowUp(lead)}
+          emailed={a.ok && !!c.email && !!lead.sends?.length}
           profile={profile}
         />
 
@@ -199,6 +205,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             )}
             <p className="block text-sm text-muted-foreground">
               Found on public listings and the venue&rsquo;s own website. Please check before you use it.
+              {venue && ` First seen ${day(venue.firstSeen)}.`}
+              {c.checkedAt && ` Details last checked ${day(c.checkedAt)}.`}
             </p>
           </Card>
 
@@ -212,12 +220,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                     {p.email && (
                       <>
                         {" "}
-                        <a
-                          className="inline-flex items-center text-primary underline-offset-4 hover:underline max-md:min-h-11"
-                          href={`mailto:${p.email}`}
-                        >
-                          {p.email}
-                        </a>
+                        <span className="wrap-anywhere">{p.email}</span>
                       </>
                     )}
                     <span className="block text-sm text-muted-foreground">
@@ -312,18 +315,28 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           <Card className="md:col-span-2" aria-labelledby="history-h">
             <h2 id="history-h">Activity and follow-ups</h2>
             {followUpDue(lead) != null && <strong>Follow-up due</strong>}
-            {lead.contactedAt && <p>Contacted on {day(lead.contactedAt)}.</p>}
-            {lead.draft ? (
+            {lead.contactedAt && <p>Last contacted on {day(lead.contactedAt)}.</p>}
+            {lead.draft && (lead.status === "drafted" || lead.status === "new") && (
               <>
-                <p className="block text-sm text-muted-foreground">
-                  {lead.status === "drafted" || lead.status === "new"
-                    ? "Your message, ready to send:"
-                    : "The last message:"}
-                </p>
+                <p className="block text-sm text-muted-foreground">Your message, not sent yet:</p>
                 <blockquote className="whitespace-pre-wrap rounded-lg bg-muted p-4">{lead.draft}</blockquote>
               </>
+            )}
+            {lead.sends?.length ? (
+              <ul className="space-y-3">
+                {[...lead.sends].reverse().map((m) => (
+                  <li key={m.at}>
+                    <details>
+                      <summary className="cursor-pointer max-md:py-3">
+                        {day(m.at)}: {m.subject}
+                      </summary>
+                      <blockquote className="mt-2 whitespace-pre-wrap rounded-lg bg-muted p-4">{m.text}</blockquote>
+                    </details>
+                  </li>
+                ))}
+              </ul>
             ) : (
-              <EmptyState title="No messages yet" />
+              !lead.draft && <EmptyState title="No messages yet" />
             )}
           </Card>
         </div>

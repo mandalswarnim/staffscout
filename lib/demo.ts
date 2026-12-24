@@ -9,7 +9,7 @@ import type { Lead, Org } from "./types.ts";
 
 const ORG: Org = {
   id: "demo", name: "Demo Staffing", senderName: "Sam", pitch: "London hospitality and security staffing",
-  proof: "", replyTo: "", outreachLive: false, trialEndsAt: "9999-12-31T00:00:00.000Z",
+  proof: "", replyTo: "", trialEndsAt: "9999-12-31T00:00:00.000Z",
 };
 const HOUR = 3600_000;
 export const DEMO_STATE_MAX = 60_000; // characters

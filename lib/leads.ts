@@ -2,6 +2,7 @@ import type { Lead } from "./types.ts";
 import { db } from "./db.ts";
 import { LONDON, placeCentre } from "./geo.ts";
 import { searchJobs } from "./jobs.ts";
+import { licensed } from "./licensed.ts";
 import { toLeads } from "./score.ts";
 import { agencyAd } from "./sources.ts";
 import { nameKey, venueToLead } from "./venues.ts";
@@ -32,8 +33,12 @@ export async function findLeads(
   const stored = hits.venues.map((v) => venueToLead(v, now));
   if (hits.total >= ENOUGH) return { leads: stored, live: true, total: hits.total, hiring: hits.hiring };
 
-  // Few venues stored for this search (or the collector hasn't run yet): ask the job board now.
-  const { ads, live } = await searchJobs(role, area, hotels, timeoutMs);
+  // Few venues stored for this search: ask the job board, if we may. In production nothing else can
+  // stand in for it; development and tests get the fictional sample, marked as such.
+  const mayAsk = licensed("adzuna") && !!process.env.ADZUNA_APP_ID && !!process.env.ADZUNA_APP_KEY;
+  if (!mayAsk && process.env.NODE_ENV === "production") return { leads: stored, live: true, total: hits.total, hiring: hits.hiring };
+  const { ads, live } = await searchJobs(role, area, hotels, timeoutMs, !mayAsk);
+  if (!live && process.env.NODE_ENV === "production") return { leads: stored, live: true, total: hits.total, hiring: hits.hiring };
   // Never mix the fictional sample (used when the job board is down) into real venues.
   if (!live && stored.length) return pick(stored, hotels, true);
   const seen = new Set(stored.map((l) => nameKey(l.company)));

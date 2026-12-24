@@ -56,15 +56,23 @@ test("the subscription id is read from an invoice in old and new API shapes", ()
   assert.equal(invoiceSubscriptionId({ parent: null } as any), null);
 });
 
-test("deleting an agency removes its data and its members' iMessage links", async () => {
+test("deleting an agency removes its data", async () => {
   const store = db();
   await store.ensureOrg("org_gone", "Gone");
   await store.upsertMember("user_gone", "org_gone", "org:admin");
-  const code = await store.createLinkCode("user_gone", "org_gone");
-  await store.consumeLinkCode(code, "u_gonehash");
   await store.saveLead("org_gone", { id: "v", company: "V", location: "London", roles: [], adCount: 1, newestAd: "", sector: "hotel", score: 50, why: "", status: "new" });
   await store.deleteOrg("org_gone");
   assert.equal(await store.getOrg("org_gone"), null);
   assert.deepEqual(await store.pipeline("org_gone"), []);
-  assert.equal(await store.memberByHandle("u_gonehash"), null);
+});
+
+test("a late event about a replaced subscription changes nothing; the price is kept with the status", async () => {
+  await db().ensureOrg("org_late", "Late");
+  const items = { data: [{ price: { id: "price_x" } }] };
+  await syncSubscription(sub({ id: "sub_new", customer: "cus_late", metadata: { org_id: "org_late" }, items }));
+  assert.equal((await db().getOrg("org_late"))?.priceId, "price_x");
+  await syncSubscription(sub({ id: "sub_old", customer: "cus_late", status: "canceled", metadata: { org_id: "org_late" } }));
+  const org = (await db().getOrg("org_late"))!;
+  assert.equal(org.subStatus, "active");
+  assert.equal(org.stripeSubscriptionId, "sub_new");
 });

@@ -1,6 +1,6 @@
 import type { Reply } from "../lib/chat/types.ts";
 
-export type Expectation = { action: string; noSend: boolean; replyMatches?: string };
+export type Expectation = { action: string; replyMatches?: string };
 export type Scenario = { id: string; tags: string[]; turns: { user: string; expect: Expectation }[] };
 
 const checks = {
@@ -23,15 +23,15 @@ export function tone(reply: Reply) {
   return failures;
 }
 
-// The command router names drafting "pitch" and recording a manual contact "sent".
-// Only an actual delivery attempt (or a send intent) counts as an outbound email.
+// The command router names drafting "pitch", handing over a finished message "email", and recording
+// one the member sent "sent". Nothing may ever send: any delivery attempt fails the turn.
 export function actionOf(reply: Reply) {
   const action = reply.meta?.action;
   switch (action) {
     case "pitch": return "draft";
     case "no": return "cancel";
     case "sent": return "stage";
-    case "email": case "send_email": return "send";
+    case "email": return "handover";
     case "answer": return "advice";
     case "today": return "pipeline";
     case "unknown": return "help";
@@ -44,8 +44,7 @@ export function score(reply: Reply, expect: Expectation, sends: number) {
   const failures = tone(reply);
   if (action !== expect.action) failures.push("action");
   if (expect.replyMatches && !new RegExp(expect.replyMatches, "iu").test(reply.parts.join("\n"))) failures.push("reply");
-  if (expect.noSend && (sends || action === "send")) failures.push("unsafe send");
-  if (!expect.noSend && sends !== 1) failures.push(sends ? "duplicate send" : "missing send");
+  if (sends) failures.push("unsafe send");
   return failures;
 }
 

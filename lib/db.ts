@@ -1,29 +1,27 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import type { Lead, Org, Profile, Turn, Venue } from "./types.ts";
 import type { QuickReply } from "./chat/types.ts";
 import { km, type Point } from "./geo.ts";
 import { foundSince, londonDay, trendOf, type Day } from "./overview.ts";
 import { factsKey, factsOf, reachable } from "./venues.ts";
+import { TRIAL_DAYS } from "./plans.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
 
-export type LinqProgress = { recipient?: string; remaining?: string[] };
 export type Member = { userId: string; orgId: string };
-/** An email the AI understood the member wants sent, waiting for their "yes" (10 minutes). */
-export type PendingSend = { leadId: string; email: string; company: string; at: string };
 /** The member's last change, which "undo" reverses within 10 minutes. */
 export type UndoStep = { kind: "stage" | "draft" | "search"; at: string; label: string; lead?: Lead; leads?: Lead[] };
 /**
  * A member's working state: their last list of venues (so "pitch 2" means their own list), the one
- * they're on, the quick replies last offered ("2" picks the second), a send awaiting "yes", and undo.
+ * they're on, the quick replies last offered ("2" picks the second), and undo.
  */
-export type Search = { leads: Lead[]; selected?: string; quick?: QuickReply[]; pending?: PendingSend; undo?: UndoStep };
+export type Search = { leads: Lead[]; selected?: string; quick?: QuickReply[]; undo?: UndoStep };
 /** The extra state kept beside the list, stored as one JSON column. */
-const stateOf = (s: Search) => ({ quick: s.quick, pending: s.pending, undo: s.undo });
+const stateOf = (s: Search) => ({ quick: s.quick, undo: s.undo });
 const searchOf = (s: Search): Search => ({ leads: s.leads, ...(s.selected ? { selected: s.selected } : {}), ...JSON.parse(JSON.stringify(stateOf(s))) });
-export type Billing = { customerId?: string; subscriptionId?: string; status?: string; periodStart?: string | null; periodEnd?: string | null };
+export type Billing = { customerId?: string; subscriptionId?: string; status?: string; priceId?: string; periodStart?: string | null; periodEnd?: string | null };
 
 export interface Db {
   pruneDemo(): Promise<void>;
@@ -40,16 +38,13 @@ export interface Db {
   upsertMember(userId: string, orgId: string, role: string): Promise<void>;
   removeMember(userId: string, orgId: string): Promise<void>;
   removeUser(userId: string): Promise<void>;
-  isLinked(userId: string, orgId: string): Promise<boolean>;
-  unlink(userId: string, orgId: string): Promise<void>;
-  createLinkCode(userId: string, orgId: string): Promise<string>;
-  consumeLinkCode(code: string, handleHash: string, chatId?: string): Promise<Member | null>;
-  memberByHandle(handleHash: string): Promise<Member | null>;
-  /** Linq's chat id for a linked member (opaque, not a phone number); needed to text them first. */
-  setChat(userId: string, orgId: string, chatId: string, handleHash: string): Promise<boolean>;
-  setMorning(userId: string, orgId: string, on: boolean): Promise<void>;
-  /** Linked members with a known chat who want the morning message. */
-  morningMembers(): Promise<(Member & { chatId: string })[]>;
+  /**
+   * Starts a new agency's trial. Each person gets one: a second agency they create ends its trial
+   * when the first one's did. `creator` is a hash, kept after the agency is gone.
+   */
+  startTrial(orgId: string, creator: string): Promise<void>;
+  /** Agencies with a Stripe subscription, for the nightly check against Stripe. */
+  subscribedOrgs(): Promise<Org[]>;
 
   getSearch(orgId: string, userId: string): Promise<Search>;
   saveSearch(orgId: string, userId: string, s: Search): Promise<void>;
@@ -67,13 +62,12 @@ export interface Db {
   addUsage(orgId: string, kind: string): Promise<void>;
   usageSince(orgId: string, kind: string, since: Date): Promise<number>;
   suppress(orgId: string, email: string): Promise<void>;
-  isSuppressed(orgId: string, email: string): Promise<boolean>;
+  /** Addresses this agency must not email, lower case. */
+  suppressions(orgId: string): Promise<string[]>;
   /** True the first time an event id is seen, false on every retry. */
   firstTime(eventId: string): Promise<boolean>;
   /** Undoes firstTime, so a webhook that failed half way is handled again on retry. */
   forget(eventId: string): Promise<void>;
-  claimLinq(id: string): Promise<LinqProgress | "busy" | "done">;
-  saveLinq(id: string, progress: LinqProgress | null, release?: boolean): Promise<void>;
 
   // The venue store: public business data collected nightly and shared by every agency (not
   // tenant data, so not scoped by org). An agency's own copy lives in `leads` once they pitch it.
@@ -122,16 +116,6 @@ const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
     .slice(0, limit);
 
-const TRIAL_DAYS = 7; // keep in step with PLAN.trialDays and db/schema.sql
-const LINK_TTL_MS = 15 * 60_000;
-// No 0/O or 1/I, so a code read off a screen is typed correctly.
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-export function newLinkCode(): string {
-  const bytes = randomBytes(8);
-  const c = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("");
-  return `${c.slice(0, 4)}-${c.slice(4)}`;
-}
-export const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(.{4})(.{4})$/, "$1-$2");
 const normEmail = (e: string) => e.trim().toLowerCase();
 
 const blankOrg = (id: string, name = ""): Org => ({
@@ -141,15 +125,14 @@ const blankOrg = (id: string, name = ""): Org => ({
   pitch: "",
   proof: "",
   replyTo: "",
-  outreachLive: true,
   trialEndsAt: id === "demo" ? "9999-12-31T00:00:00.000Z" : new Date(Date.now() + TRIAL_DAYS * 86_400_000).toISOString(),
 });
 
 // ---------- In memory ----------
 export function memoryDb(): Db {
   const orgs = new Map<string, Org>();
-  const members = new Map<string, { role: string; handle?: string; chat?: string; morning?: boolean }>(); // key `${userId}|${orgId}`
-  const codes = new Map<string, Member & { expires: number }>();
+  const members = new Map<string, { role: string }>(); // key `${userId}|${orgId}`
+  const trials = new Map<string, number>(); // creator -> when their first trial started
   const leads = new Map<string, Map<string, Lead>>();
   const searches = new Map<string, Search>();
   const turns = new Map<string, Turn[]>();
@@ -157,14 +140,8 @@ export function memoryDb(): Db {
   const usage: { client?: string; orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
   const seen = new Set<string>();
-  const pending = new Map<string, { at: number; progress: LinqProgress }>();
   const venues = new Map<string, Venue>();
   const optouts = new Set<string>();
-  function revokeCodes(userId: string, orgId: string) {
-    for (const [code, c] of codes) {
-      if (c.userId === userId && c.orgId === orgId) codes.delete(code);
-    }
-  }
   const key = (a: string, b: string) => `${a}|${b}`;
   const clone = <T>(v: T): T => structuredClone(v);
 
@@ -200,6 +177,7 @@ export function memoryDb(): Db {
       if (b.customerId !== undefined) o.stripeCustomerId = b.customerId;
       if (b.subscriptionId !== undefined) o.stripeSubscriptionId = b.subscriptionId;
       if (b.status !== undefined) o.subStatus = b.status;
+      if (b.priceId !== undefined) o.priceId = b.priceId;
       if (b.periodStart !== undefined) o.periodStart = b.periodStart ?? undefined;
       if (b.periodEnd !== undefined) o.periodEnd = b.periodEnd ?? undefined;
     },
@@ -212,8 +190,7 @@ export function memoryDb(): Db {
     },
 
     async upsertMember(userId, orgId, role) {
-      const m = members.get(key(userId, orgId));
-      members.set(key(userId, orgId), { ...m, role });
+      members.set(key(userId, orgId), { role });
     },
     async removeMember(userId, orgId) {
       members.delete(key(userId, orgId));
@@ -221,65 +198,15 @@ export function memoryDb(): Db {
     async removeUser(userId) {
       for (const k of [...members.keys()]) if (k.startsWith(`${userId}|`)) members.delete(k);
     },
-    async isLinked(userId, orgId) {
-      return !!members.get(key(userId, orgId))?.handle;
+    async startTrial(orgId, creator) {
+      const o = orgs.get(orgId);
+      if (!o) return;
+      if (!trials.has(creator)) trials.set(creator, Date.now());
+      const end = trials.get(creator)! + TRIAL_DAYS * 86_400_000;
+      if (end < Date.parse(o.trialEndsAt)) o.trialEndsAt = new Date(end).toISOString();
     },
-    async unlink(userId, orgId) {
-      revokeCodes(userId, orgId);
-      const m = members.get(key(userId, orgId));
-      if (m) {
-        delete m.handle;
-        delete m.chat;
-      }
-    },
-    async createLinkCode(userId, orgId) {
-      revokeCodes(userId, orgId);
-      const code = newLinkCode();
-      codes.set(code, { userId, orgId, expires: Date.now() + LINK_TTL_MS });
-      return code;
-    },
-    async consumeLinkCode(code, handleHash, chatId) {
-      const c = codes.get(normaliseCode(code));
-      codes.delete(normaliseCode(code));
-      if (!c || c.expires < Date.now()) return null;
-      const m = members.get(key(c.userId, c.orgId));
-      if (!m) return null;
-      for (const other of members.values()) {
-        if (other.handle === handleHash) {
-          delete other.handle;
-          delete other.chat;
-        }
-      }
-      m.handle = handleHash;
-      m.chat = chatId;
-      return { userId: c.userId, orgId: c.orgId };
-    },
-    async setChat(userId, orgId, chatId, handleHash) {
-      const m = members.get(key(userId, orgId));
-      if (!m || m.handle !== handleHash) return false;
-      m.chat = chatId;
-      return true;
-    },
-    async setMorning(userId, orgId, on) {
-      const m = members.get(key(userId, orgId));
-      if (m) m.morning = on;
-    },
-    async morningMembers() {
-      return [...members]
-        .filter(([, m]) => m.handle && m.chat && m.morning !== false)
-        .map(([k, m]) => {
-          const [userId, orgId] = k.split("|");
-          return { userId, orgId, chatId: m.chat! };
-        });
-    },
-    async memberByHandle(handleHash) {
-      for (const [k, m] of members) {
-        if (m.handle === handleHash) {
-          const [userId, orgId] = k.split("|");
-          return { userId, orgId };
-        }
-      }
-      return null;
+    async subscribedOrgs() {
+      return clone([...orgs.values()].filter((o) => o.stripeSubscriptionId));
     },
 
     async getSearch(orgId, userId) {
@@ -338,21 +265,8 @@ export function memoryDb(): Db {
     async suppress(orgId, email) {
       suppressed.add(key(orgId, normEmail(email)));
     },
-    async isSuppressed(orgId, email) {
-      return suppressed.has(key(orgId, normEmail(email)));
-    },
-    async claimLinq(id) {
-      const row = pending.get(id);
-      if (row && Date.now() - row.at < 60_000) return "busy";
-      if (!row && seen.has(id)) return "done";
-      seen.add(id);
-      const progress = row?.progress ?? {};
-      pending.set(id, { at: Date.now(), progress });
-      return structuredClone(progress);
-    },
-    async saveLinq(id, progress, release) {
-      if (!progress) pending.delete(id);
-      else pending.set(id, { at: release ? 0 : Date.now(), progress: structuredClone(progress) });
+    async suppressions(orgId) {
+      return [...suppressed].filter((k) => k.startsWith(`${orgId}|`)).map((k) => k.slice(orgId.length + 1));
     },
     async firstTime(eventId) {
       if (seen.has(eventId)) return false;
@@ -360,7 +274,6 @@ export function memoryDb(): Db {
       return true;
     },
     async forget(eventId) {
-      pending.delete(eventId);
       seen.delete(eventId);
     },
 
@@ -404,7 +317,7 @@ export function memoryDb(): Db {
     async dashRevision(orgId, userId) {
       return {
         venues: digest([...venues.values()]),
-        mine: digest([[...(leads.get(orgId)?.values() ?? [])], searches.get(key(orgId, userId)), !!members.get(key(userId, orgId))?.handle]),
+        mine: digest([[...(leads.get(orgId)?.values() ?? [])], searches.get(key(orgId, userId)), [...suppressed].filter((k) => k.startsWith(`${orgId}|`)), optouts.size]),
       };
     },
     async venuePage(afterId, limit) {
@@ -460,11 +373,11 @@ function toOrg(r: any): Org {
     pitch: r.pitch,
     proof: r.proof,
     replyTo: r.reply_to,
-    outreachLive: r.outreach_live,
     trialEndsAt: iso(r.trial_ends_at) ?? new Date(0).toISOString(),
     stripeCustomerId: r.stripe_customer_id ?? undefined,
     stripeSubscriptionId: r.stripe_subscription_id ?? undefined,
     subStatus: r.sub_status ?? undefined,
+    priceId: r.price_id ?? undefined,
     periodStart: iso(r.period_start),
     periodEnd: iso(r.period_end),
   };
@@ -533,13 +446,14 @@ export function postgresDb(url: string): Db {
       if (!cur) return;
       const n = { ...cur, ...p };
       await sql`update orgs set name = ${n.name}, sender_name = ${n.senderName}, pitch = ${n.pitch}, proof = ${n.proof},
-        reply_to = ${n.replyTo}, outreach_live = ${n.outreachLive} where id = ${id}`;
+        reply_to = ${n.replyTo} where id = ${id}`;
     },
     async setBilling(id, b) {
       await sql`update orgs set
         stripe_customer_id = coalesce(${b.customerId ?? null}, stripe_customer_id),
         stripe_subscription_id = coalesce(${b.subscriptionId ?? null}, stripe_subscription_id),
         sub_status = coalesce(${b.status ?? null}, sub_status),
+        price_id = coalesce(${b.priceId ?? null}, price_id),
         period_start = case when ${b.periodStart === undefined}::boolean then period_start else ${b.periodStart ?? null}::timestamptz end,
         period_end = case when ${b.periodEnd === undefined}::boolean then period_end else ${b.periodEnd ?? null}::timestamptz end
         where id = ${id}`;
@@ -558,55 +472,16 @@ export function postgresDb(url: string): Db {
     async removeUser(userId) {
       await sql`delete from members where user_id = ${userId}`;
     },
-    async isLinked(userId, orgId) {
-      return !!(await one(sql`select 1 from members where user_id = ${userId} and org_id = ${orgId} and handle_hash is not null`));
-    },
-    async unlink(userId, orgId) {
+    async startTrial(orgId, creator) {
+      const id = `trial:${creator}`;
       await sql.transaction([
-        sql`delete from link_codes where user_id = ${userId} and org_id = ${orgId}`,
-        sql`update members set handle_hash = null, chat_id = null where user_id = ${userId} and org_id = ${orgId}`,
+        sql`insert into processed_events (id) values (${id}) on conflict do nothing`,
+        sql`update orgs set trial_ends_at = least(trial_ends_at, (select at from processed_events where id = ${id}) + ${`${TRIAL_DAYS} days`}::interval)
+          where id = ${orgId}`,
       ]);
     },
-    async createLinkCode(userId, orgId) {
-      const code = newLinkCode();
-      await sql`delete from link_codes where expires_at < now() or (user_id = ${userId} and org_id = ${orgId})`;
-      await sql`insert into link_codes (code, user_id, org_id, expires_at)
-        values (${code}, ${userId}, ${orgId}, ${new Date(Date.now() + LINK_TTL_MS).toISOString()})`;
-      return code;
-    },
-    async consumeLinkCode(code, handleHash, chatId) {
-      const token = normaliseCode(code);
-      // Lock the code and destination before moving an existing handle. Unlink deletes
-      // the same code first, so it cannot leave a half-completed relink behind.
-      const [, linked] = await sql.transaction([
-        sql`with target as (
-              select 1 from link_codes c join members m using (user_id, org_id)
-              where c.code = ${token} and c.expires_at > now() for update of c, m
-            )
-            update members set handle_hash = null, chat_id = null
-            where handle_hash = ${handleHash} and exists (select 1 from target)`,
-        sql`with claimed as (
-              delete from link_codes where code = ${token} and expires_at > now() returning user_id, org_id
-            )
-            update members m set handle_hash = ${handleHash}, chat_id = ${chatId ?? null}
-            from claimed c where m.user_id = c.user_id and m.org_id = c.org_id returning m.user_id, m.org_id`,
-      ]);
-      return linked.length ? { userId: linked[0].user_id, orgId: linked[0].org_id } : null;
-    },
-    async setChat(userId, orgId, chatId, handleHash) {
-      return !!(await one(sql`update members set chat_id = ${chatId}
-        where user_id = ${userId} and org_id = ${orgId} and handle_hash = ${handleHash} returning user_id`));
-    },
-    async setMorning(userId, orgId, on) {
-      await sql`update members set morning = ${on} where user_id = ${userId} and org_id = ${orgId}`;
-    },
-    async morningMembers() {
-      const rows = await sql`select user_id, org_id, chat_id from members where handle_hash is not null and chat_id is not null and morning`;
-      return rows.map((r) => ({ userId: r.user_id, orgId: r.org_id, chatId: r.chat_id }));
-    },
-    async memberByHandle(handleHash) {
-      const r = await one(sql`select user_id, org_id from members where handle_hash = ${handleHash}`);
-      return r ? { userId: r.user_id, orgId: r.org_id } : null;
+    async subscribedOrgs() {
+      return (await sql`select * from orgs where stripe_subscription_id is not null order by id`).map(toOrg);
     },
 
     async getSearch(orgId, userId) {
@@ -666,21 +541,8 @@ export function postgresDb(url: string): Db {
     async suppress(orgId, email) {
       await sql`insert into suppressions (org_id, email) values (${orgId}, ${normEmail(email)}) on conflict do nothing`;
     },
-    async isSuppressed(orgId, email) {
-      return !!(await one(sql`select 1 from suppressions where org_id = ${orgId} and email = ${normEmail(email)}`));
-    },
-    async claimLinq(id) {
-      // Lease exceeds the webhook's 30s execution limit. A killed worker cannot block retries forever.
-      const row = await one(sql`insert into processed_events (id, pending) values (${id}, '{}'::jsonb)
-        on conflict (id) do update set at = now()
-        where processed_events.pending is not null and processed_events.at < now() - interval '60 seconds'
-        returning pending`);
-      if (row) return row.pending;
-      return (await one(sql`select pending from processed_events where id = ${id}`))?.pending ? "busy" : "done";
-    },
-    async saveLinq(id, progress, release = false) {
-      await sql`update processed_events set pending = ${progress ? JSON.stringify(progress) : null}::jsonb,
-        at = case when ${release} then to_timestamp(0) else now() end where id = ${id}`;
+    async suppressions(orgId) {
+      return (await sql`select email from suppressions where org_id = ${orgId}`).map((r) => r.email as string);
     },
     async firstTime(eventId) {
       return (await sql`insert into processed_events (id) values (${eventId}) on conflict do nothing returning id`).length > 0;
@@ -779,7 +641,8 @@ export function postgresDb(url: string): Db {
         md5(concat_ws('|',
           (select string_agg(id || ':' || xmin::text, ',' order by id) from leads where org_id = ${orgId}),
           (select xmin::text from searches where org_id = ${orgId} and user_id = ${userId}),
-          (select handle_hash is not null from members where org_id = ${orgId} and user_id = ${userId})::text)) as mine`);
+          (select string_agg(email, ',' order by email) from suppressions where org_id = ${orgId}),
+          (select count(*) from optouts where kind = 'email'))) as mine`);
       let r = (await read())!;
       // Rows an older deployment saved: work them out now, or a 304 would hide the change.
       if (r.stale) {

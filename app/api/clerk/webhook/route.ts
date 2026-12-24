@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { verifyWebhook } from "@clerk/nextjs/webhooks";
 import { db } from "@/lib/db.ts";
+import { newAgency } from "@/lib/new-agency.ts";
 import { stripe } from "@/lib/stripe.ts";
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
     switch (evt.type) {
       case "organization.created":
       case "organization.updated":
-        await store.ensureOrg(evt.data.id, evt.data.name);
+        await newAgency(evt.data.id, evt.data.name, evt.data.created_by);
         break;
       case "organization.deleted": {
         const id = evt.data.id;
@@ -38,13 +39,12 @@ export async function POST(req: NextRequest) {
       }
       case "organizationMembership.created":
       case "organizationMembership.updated":
-        await store.ensureOrg(evt.data.organization.id, evt.data.organization.name);
+        await newAgency(evt.data.organization.id, evt.data.organization.name, evt.data.organization.created_by);
         if (evt.data.public_user_data?.user_id) {
           await store.upsertMember(evt.data.public_user_data.user_id, evt.data.organization.id, evt.data.role);
         }
         break;
       case "organizationMembership.deleted":
-        // Removing someone from the agency also cuts off their iMessage.
         if (evt.data.public_user_data?.user_id) {
           await store.removeMember(evt.data.public_user_data.user_id, evt.data.organization.id);
         }

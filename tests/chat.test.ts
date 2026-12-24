@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chat, expand } from "../lib/chat/index.ts";
-import { forIMessage, numbered, plain } from "../lib/chat/format.ts";
+import { plain } from "../lib/chat/format.ts";
 import { parse } from "../lib/brain.ts";
 import { db } from "../lib/db.ts";
 import { ctx } from "./helpers.ts";
@@ -32,7 +32,7 @@ test("chat: commands take the fast path, with no AI call, and come back as tidy 
   const called: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string) => (called.push(String(url)), new Response("{}", { status: 500 })));
   const u = await ctx("user_chat_fast", "org_chat_fast");
-  for (const text of ["help", "hotels hiring chefs", "more", "pitch 1", "edit 1 shorter", "call 1", "pipeline", "won 1", "wrong 1", "morning off", "block a@venue.co.uk", "pitch 99", "sent"]) {
+  for (const text of ["help", "hotels hiring chefs", "more", "pitch 1", "edit 1 shorter", "call 1", "pipeline", "won 1", "wrong 1", "block a@venue.co.uk", "pitch 99", "sent"]) {
     const r = await chat(u, text);
     tidy(r, text);
     assert.ok(r.meta?.action, `${text}: has an action`);
@@ -95,23 +95,14 @@ test("fast path: only command-like text; questions and chat go to the AI", () =>
   assert.equal(parse("how should I price temp chefs?", { loose: true })?.kind, "search", "the old router still takes it when the AI is off");
 });
 
-test("iMessage: parts become bubbles, quick replies a numbered line, no markdown", () => {
-  const bubbles = forIMessage({
-    parts: ["**Found 3** venues:\n\n- One\n- Two", "Want me to write to the first one?"],
-    quick: [{ label: "Write to the first one", send: "pitch 1" }, { label: "Make it shorter", send: "x" }, { label: "See more", send: "more" }],
-  });
-  assert.equal(bubbles.length, 2);
-  assert.equal(bubbles[0], "Found 3 venues:\n\n- One\n- Two");
-  assert.match(bubbles[1], /\n\nReply 1 to write to the first one, 2 to make it shorter or 3 to see more\.$/);
-  assert.equal(numbered([{ label: "Send it", send: "" }]), "Reply 1 to send it.");
-  assert.equal(forIMessage({ parts: ["a", "b", "c", "d"] }).length, 3);
-  assert.equal(plain("# Hi\n`code` and [site](https://x.co.uk)"), "Hi\ncode and site (https://x.co.uk)");
-});
-
 test("parse: chatty sentences that look like commands are left to the AI", async () => {
   const { parse } = await import("../lib/brain.ts");
   for (const t of ["write to the first one", "write my history essay", "write something friendly for the first hotel", "mention we've got two chefs free Friday", "they need chefs"])
     assert.equal(parse(t), null, t);
   assert.equal(parse("write to Copper Spoon")?.kind, "pitch");
   assert.equal(parse("chefs in soho")?.kind, "search");
+});
+
+test("markdown a model adds is shown as plain text", () => {
+  assert.equal(plain("# Hi\n`code` and [site](https://x.co.uk)"), "Hi\ncode and site (https://x.co.uk)");
 });

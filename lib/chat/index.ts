@@ -3,43 +3,36 @@ import type { Reply, StreamEvent } from "./types.ts";
 import { db, memoryDb, type Db, type Search } from "../db.ts";
 import { access, blockedMessage } from "../billing.ts";
 import { redact } from "../privacy.ts";
-import { use } from "../limits.ts";
+import { overLimitMessage, use } from "../limits.ts";
 import { llmReady } from "../llm.ts";
-import { helpReply, parse, PENDING_MS, run, say, START, unknownReply } from "../brain.ts";
+import { helpReply, parse, run, say, SENT, START, unknownReply } from "../brain.ts";
 import { overBudget } from "./budget.ts";
 import { understand, type Decision } from "./ai.ts";
 import { asText } from "./format.ts";
 
-// The conversational entry point for the app chat, iMessage and the evaluation script.
+// The conversational entry point for the app chat and the evaluation script.
 // One text in, one Reply out:
 //   1. access(): a lapsed agency gets the billing reply and nothing runs.
-//   2. Shortcuts: a bare "1", "2" or "3" picks that quick reply; "yes" confirms a pending send or
-//      takes the first quick reply; "no" drops a pending send.
+//   2. Shortcuts: a bare "1", "2" or "3" picks that quick reply; "yes" takes the first one, except
+//      that only a clear "sent" ever records a message as sent.
 //   3. The fast path: exact commands ("pitch 1", "pipeline", "won 2") run with no AI call.
 //   4. The AI reads anything else and picks one allowed action (lib/chat/ai.ts), which runs through
-//      the same code as a command. A send it infers is only ever a question: "Reply yes to send."
+//      the same code as a command. Nothing here can send an email: that is the member's to do.
 //   5. If the AI is off, over budget or over the agency's chat cap, slow, or returns nonsense: the
 //      old command router, then a short, warm help reply.
 // Both turns are stored redacted, and the quick replies offered are kept with the member's state.
 
-export type ChatCtx = { org: Org; userId: string; demo?: boolean; outreachKey?: string };
+export type ChatCtx = { org: Org; userId: string; demo?: boolean };
 export type ChatOpts = {
   onEvent?: (e: StreamEvent) => void;
   store?: Db;
-  /** Only the dashboard's Send button (lib/act.ts), after the member reviewed the message: "email N" sends at once. */
-  confirmed?: boolean;
 };
 
 const NUMBER = /^\s*(?:#|no\.?\s*|number\s*|option\s*)?([1-3])\s*[.)!]?\s*$/i;
 const YES_WORD = "yes|yeah|yea|yep|yup|ye|go on|go for it|do it|go ahead|sure|ok|okay|please do|please|sounds good|perfect|great|lovely|then|that one";
 const YES = new RegExp(`^(?:\\s*(?:${YES_WORD})\\b[\\s,.!]*)+$`, "i");
-// A send needs a clear yes: "great", "lovely" or "please" can be a reply to something else.
-const SEND_YES = /^\s*(yes|yeah|yep|yup|yes please|send|send it|send it now|go ahead|do it|go for it)\b[\s,.!]*$/i;
 const NO = /^\s*(no|nah|nope|not now|not yet|no thanks|no thank you|leave it|leave it for now|skip it|cancel|don't|do not|hold off|hold on|wait|stop|don't send( it| that)?|do not send( it| that)?|not that one)\b[\s.!]*$/i;
 const AI_MS = 6000;
-// The same options as the send question in lib/brain.ts ("confirmSend").
-const SEND_QUICK = [{ label: "Send it", send: "yes" }, { label: "Leave it for now", send: "no" }];
-
 /** What the member's text means once shortcuts are read: the command to run instead, if any. */
 export function expand(text: string, quick: { send: string }[] | undefined): string | null {
   const num = text.match(NUMBER);
@@ -64,47 +57,24 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
   const status = (t: string) => opts.onEvent?.({ type: "status", text: t });
   const { org, userId } = ctx;
   const s: Search = await store.getSearch(org.id, userId);
-  let command = expand(text, s.quick) ?? text;
-
-  // A send waiting for "yes": only an explicit yes (or its quick reply) within 10 minutes sends.
-  if (s.pending) {
-    const p = s.pending;
-    const stale = Date.now() - Date.parse(p.at) > PENDING_MS;
-    // Judge what they typed, not what it expands to: "great" must not become the "Send it" reply.
-    // A number counts only when it picks that "Send it" option.
-    const yes = SEND_YES.test(text) || (NUMBER.test(text) && SEND_YES.test(command));
-    // "ok", "great" or a number that isn't an option: not a clear answer. Nothing is sent and the
-    // question stands, and the reply says so, since the member may think it went.
-    const unclear = !yes && !NO.test(command) && (YES.test(text) || NUMBER.test(text));
-    if (unclear && !stale) {
-      return say("confirm", [`I haven't sent it yet. Reply yes to send it to ${p.email} at ${p.company}, or no to leave it.`], SEND_QUICK);
-    }
-    s.pending = undefined;
-    await store.saveSearch(org.id, userId, s);
-    if (yes || unclear) {
-      if (stale) {
-        return say("confirm", [`That was a while ago, so I didn't send it. Say "send it" again if you still want it to go to ${p.company}.`], [{ label: "See my venues", send: "pipeline" }]);
-      }
-      return run(ctx, { kind: "email", target: { id: p.leadId }, confirmEmail: p.email }, store, status);
-    }
-    if (NO.test(command)) return say("no", [`Fine, I won't send it. The draft for ${p.company} is saved if you change your mind.`], START);
-    // Anything else is a new message: the question's quick replies no longer apply to it.
-    command = text;
+  const command = expand(text, s.quick) ?? text;
+  // "great" or "ok" isn't proof the email went.
+  if (command === SENT.send && !NUMBER.test(text) && YES.test(text)) {
+    return say("confirm", [`Has it gone? Say "sent" once you've sent it from your own email and I'll mark it as contacted.`], [SENT, { label: "Not yet", send: "no" }]);
   }
   if (NO.test(command)) return say("no", ["No problem. Just say when you want something else."], START);
   // "yeah", "go on" or "2" with nothing offered: say what's on offer rather than guess.
   if (command === text && (YES.test(text) || NUMBER.test(text)) && !s.quick?.length) return helpReply();
 
   const action = parse(command);
-  // A typed "email 1" (or a quick reply that sends one) asks first, naming the address; only the
-  // dashboard's Send button, which shows the message before sending, sends at once.
-  if (action?.kind === "email" && !opts.confirmed) return run(ctx, { kind: "confirmSend", target: action.target }, store, status);
   if (action) return run(ctx, action, store, status);
 
+  let off = "";
   if (!ctx.demo && llmReady()) {
-    if (await overBudget()) {
-      // Commands only until next month (one warning is logged).
-    } else if (await use(org.id, "chat")) {
+    // Without the AI, commands still work: say so rather than seem to misunderstand.
+    if (await overBudget()) off = "I'm having a quiet moment, so I can only read short commands for now.";
+    else if (!(await use(org, "chat"))) off = `${overLimitMessage("chat", org)} Short commands still work.`;
+    else {
       status("On it…");
       const onSay = opts.onEvent ? (t: string) => opts.onEvent!({ type: "delta", text: t }) : undefined;
       const d = await understand(ctx, command, s, store, { timeoutMs: AI_MS, onSay });
@@ -112,8 +82,8 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
     }
   }
   const loose = parse(command, { loose: true });
-  if (loose?.kind === "email" && !opts.confirmed) return run(ctx, { kind: "confirmSend", target: loose.target }, store, status);
-  return loose ? run(ctx, loose, store, status) : unknownReply();
+  if (loose) return run(ctx, loose, store, status);
+  return off ? say("limit", [off, `Try "hotels hiring chefs", "pitch 1" or "pipeline".`], START) : unknownReply();
 }
 
 export async function chat(ctx: ChatCtx, text: string, opts: ChatOpts = {}): Promise<Reply> {

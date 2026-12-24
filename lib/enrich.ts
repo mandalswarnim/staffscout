@@ -12,9 +12,9 @@ import { allowance, hunt, wantsHunter } from "./hunter.ts";
 // Nightly contact research (/api/cron/collect?source=enrich): the best venues get their website,
 // email, phone and named managers looked up ahead of time, so a text "pitch 1" answers instantly.
 
-const RECHECK_DAYS = 30;
+const RECHECK_DAYS = 14; // often enough to notice a new job on a venue's own site
 // Raise when research gets better: venues researched by an older version are redone first.
-export const RESEARCH_VERSION = 3; // 3: GM and hiring contacts with their own address, every usable email
+export const RESEARCH_VERSION = 4; // 4: open jobs on the venue's own site
 
 /** Adds what research found to a venue. Website managers come before Companies House directors. */
 export function applyResearch(
@@ -52,6 +52,11 @@ export function applyResearch(
   const own = r.site?.address;
   if (own?.point && v.placeFrom !== "premises") {
     Object.assign(v, { address: own.street ?? v.address, postcode: own.postcode, lat: own.point.lat, lon: own.point.lon, outcode: own.point.outcode, placeFrom: "premises" });
+  }
+  // The jobs on its site now replace the ones seen last time.
+  if (r.site) {
+    v.signals = v.signals.filter((s) => s.source !== "website");
+    for (const j of r.jobs ?? []) v.signals.push({ kind: "hiring", source: "website", ref: j.title.toLowerCase(), title: j.title, at: j.at, url: j.url });
   }
   if (company) {
     v.companyNumber ??= company.number;

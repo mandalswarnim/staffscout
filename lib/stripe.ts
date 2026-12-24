@@ -1,6 +1,8 @@
 import Stripe from "stripe";
 import { db } from "./db.ts";
 import { appUrl } from "./billing.ts";
+import { seatsOf } from "./plans.ts";
+import { syncSeats } from "./seats.ts";
 import type { Org } from "./types.ts";
 
 let client: Stripe | undefined;
@@ -24,8 +26,9 @@ async function customerFor(org: Org, email?: string): Promise<string> {
 // Subscribing keeps whatever is left of the free trial: Stripe only charges when it ends.
 // (Stripe needs a trial end at least 48 hours away; closer than that, billing starts now.)
 export async function checkoutUrl(org: Org, email?: string): Promise<string | null> {
-  const price = process.env.STRIPE_PRICE_ID;
-  if (!price) throw new Error("STRIPE_PRICE_ID is not set.");
+  // Never falls back to another price: the page they came from shows the Starter one.
+  const price = process.env.STRIPE_PRICE_STARTER;
+  if (!price) throw new NotForSale("STRIPE_PRICE_STARTER is not set.");
   const customer = await customerFor(org, email);
   const sessions = stripe().checkout.sessions;
   // Stripe lists newest first. Snapshot the predecessor before checking subscriptions:
@@ -38,6 +41,10 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string | nu
     }
   }
   if (await alreadySubscribed({ ...org, stripeCustomerId: customer })) return null;
+  if (previous?.status === "open" && previous.metadata?.price !== price) {
+    // Started before the price changed: close it, so nobody pays a price the site no longer shows.
+    previous = await sessions.expire(previous.id);
+  }
   if (previous?.status === "open") {
     if (!previous.url || previous.expires_at <= Date.now() / 1000) throw new NotReady("Checkout expiry pending");
     return previous.url;
@@ -59,6 +66,7 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string | nu
     mode: "subscription",
     customer,
     client_reference_id: org.id,
+    metadata: { price },
     line_items: [{ price, quantity: 1 }],
     subscription_data: { metadata: { org_id: org.id }, ...(keepTrial ? { trial_end: trialEnd } : {}) },
     allow_promotion_codes: true,
@@ -103,6 +111,7 @@ export async function portalUrl(org: Org): Promise<string> {
 }
 
 export class NotReady extends Error {}
+export class NotForSale extends Error {}
 
 // Copies a subscription's state onto its agency. Always pass a subscription just retrieved from
 // Stripe, never an event payload, so a late or duplicate event cannot write stale state.
@@ -116,17 +125,45 @@ export async function syncSubscription(sub: Stripe.Subscription): Promise<void> 
   if (org.stripeCustomerId && org.stripeCustomerId !== customerId) {
     throw new Error(`subscription ${sub.id} is for ${customerId}, but agency ${org.id} has ${org.stripeCustomerId}`);
   }
-  const orgId = org.id;
+  // A late event about a subscription they have since replaced must not undo the current one.
+  if (org.stripeSubscriptionId && org.stripeSubscriptionId !== sub.id && !currentSubscription([sub])) return;
   const legacy = sub as unknown as { current_period_start?: number; current_period_end?: number };
   const start = sub.items?.data?.[0]?.current_period_start ?? legacy.current_period_start;
   const end = sub.items?.data?.[0]?.current_period_end ?? legacy.current_period_end;
-  await db().setBilling(orgId, {
+  const priceId = sub.items?.data?.[0]?.price?.id;
+  await db().setBilling(org.id, {
     customerId,
     subscriptionId: sub.id,
     status: sub.status,
+    ...(priceId ? { priceId } : {}),
     periodStart: start ? new Date(start * 1000).toISOString() : null,
     periodEnd: end ? new Date(end * 1000).toISOString() : null,
   });
+  const seats = seatsOf({ subStatus: sub.status, priceId: priceId ?? org.priceId });
+  if (seats !== seatsOf(org) || org.stripeSubscriptionId !== sub.id) {
+    // Billing is already saved, so a Clerk hiccup must not fail it; the nightly check tries again.
+    await syncSeats(org.id, seats).catch((e) => console.error("seats not updated", org.id, (e as Error).message));
+  }
+}
+
+/** Nightly: every subscribed agency against Stripe, in case a webhook was lost. */
+export async function reconcile(budgetMs = 30_000): Promise<{ checked: number; failed: number }> {
+  const until = Date.now() + budgetMs;
+  let checked = 0;
+  let failed = 0;
+  if (!process.env.STRIPE_SECRET_KEY) return { checked, failed };
+  for (const org of await db().subscribedOrgs()) {
+    if (Date.now() > until) break;
+    try {
+      await syncSubscription(await stripe().subscriptions.retrieve(org.stripeSubscriptionId!));
+      await syncSeats(org.id, seatsOf((await db().getOrg(org.id)) ?? org));
+      checked++;
+    } catch (e) {
+      failed++;
+      console.error("billing check failed", org.id, (e as Error).message);
+    }
+  }
+  return { checked, failed };
 }
 
 // The subscription an invoice belongs to (newer API versions keep it under parent).

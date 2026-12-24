@@ -1,6 +1,6 @@
 import type { Org } from "./types.ts";
 
-// Who may use StaffScout right now. One rule, used by the dashboard, the web chat and iMessage.
+// Who may use StaffScout right now. One rule, used by the dashboard and the chat.
 export type Access =
   | { ok: true; state: "active" }
   | { ok: true; state: "trial"; daysLeft: number }

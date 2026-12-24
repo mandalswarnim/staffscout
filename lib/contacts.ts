@@ -3,6 +3,7 @@ export { safeUrl };
 import type { Contact, Person } from "./types.ts";
 import { cleanPostcode } from "./geo.ts";
 import { ROLES, roleOrder } from "./people.ts";
+import { normaliseRole } from "./jobs.ts";
 import { agencySite, companyNumberIn, EVENT_STAFFING } from "./rivals.ts";
 
 // Finds a venue's website, then reads its own pages for an email, phone and the people who run it.
@@ -234,6 +235,29 @@ function jsonLd(html: string): any[] {
     }
   }
   return out;
+}
+
+export type Job = { title: string; at: string; url: string };
+/**
+ * Open jobs a venue lists on its own page, from the schema.org JobPosting data it publishes there for
+ * search engines. Only roles an agency can fill, in London when the page says where, and still open.
+ */
+export function jobsIn(html: string, pageUrl: string, now = Date.now()): Job[] {
+  const out = new Map<string, Job>();
+  for (const x of jsonLd(html)) {
+    if (![x["@type"]].flat().includes("JobPosting") || typeof x.title !== "string") continue;
+    const title = textOf(x.title).trim().slice(0, 80);
+    const role = normaliseRole(title);
+    if (!role || role === "any") continue;
+    if (x.validThrough && Date.parse(x.validThrough) < now) continue;
+    // Without a date we can't say how fresh it is, so it isn't used.
+    const posted = Date.parse(x.datePosted);
+    if (!Number.isFinite(posted) || posted > now + 864e5 || now - posted > 30 * 864e5) continue;
+    const where = JSON.stringify(x.jobLocation ?? "");
+    if (/address/i.test(where) && !/london/i.test(where) && !where.match(LONDON_POSTCODE)) continue;
+    out.set(title.toLowerCase(), { title, at: new Date(posted).toISOString(), url: pageUrl });
+  }
+  return [...out.values()].slice(0, 10);
 }
 
 /** Every address written on the pages: plain, Cloudflare-hidden, "[at] [dot]" and schema.org. */
@@ -672,6 +696,8 @@ const DEEP_ONLY = /privacy|legal|terms/i;
 export type Research = {
   contact: Contact;
   people: Person[];
+  /** Jobs open now, from the venue's own pages. */
+  jobs?: Job[];
   place?: Place;
   /** The company number the site shows, whether it reads like a staffing, recruitment or guarding
    *  business, and the venue's own address on it (`point` is filled in by the nightly research). */
@@ -981,6 +1007,7 @@ export async function research(
         Object.entries({ website: site, email, emails: working.length > 1 ? working : undefined, phone: found.phone ?? place?.phone ?? osm?.phone, instagram, linkedin }).filter(([, v]) => v),
       ) as Contact,
       people,
+      jobs: [...new Map([home, ...read].flatMap((p) => jobsIn(p.html, p.url)).map((j) => [j.title.toLowerCase(), j])).values()],
       place,
       site: siteFacts,
     };

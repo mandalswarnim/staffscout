@@ -4,10 +4,7 @@ import { handle } from "../lib/brain.ts";
 import { fitsRole, normaliseRole } from "../lib/jobs.ts";
 import { toLeads } from "../lib/score.ts";
 import { domainGuesses, extract } from "../lib/contacts.ts";
-import { db } from "../lib/db.ts";
 import { ctx } from "./helpers.ts";
-import { sendEmail } from "../lib/email.ts";
-import { PLAN } from "../app/_landing/plan.ts";
 
 process.env.CONTACT_LOOKUP = "off";
 const ad = (id: string, company: string, title = "Chef") => ({
@@ -35,40 +32,6 @@ test("contacts: only the venue's own domain, preferred mailbox first", () => {
   assert.ok(domainGuesses("The Olive Group Ltd").includes("olive.co.uk"));
 });
 
-test("email: test mode goes to the agency inbox, live mode to the venue, blocked addresses never", async (t) => {
-  process.env.RESEND_API_KEY = "re_test";
-  delete process.env.OUTREACH_TEST_MODE;
-  const sent: any[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    sent.push(JSON.parse(String(init.body)));
-    return new Response("{}");
-  });
-
-  const u = await ctx("user_mail", "org_mail", { replyTo: "owner@agency.co.uk", outreachLive: false });
-  await handle(u, "chefs");
-  assert.match(await handle(u, "call 1"), /couldn't find a number/);
-  assert.match(await handle(u, "edit 1 shorter"), /New draft/);
-  assert.match(await handle(u, "email 1"), /Test mode/);
-  assert.deepEqual(sent[0].to, ["owner@agency.co.uk"]);
-  assert.equal(sent[0].reply_to, "owner@agency.co.uk");
-  assert.match(sent[0].from, /^Alex at Test Agency </);
-  assert.match(sent[0].text, /reply "unsubscribe"/);
-  assert.match(await handle(u, "pipeline"), /contacted/);
-
-  // Live: the venue gets it, unless it has opted out.
-  await db().updateProfile("org_mail", { outreachLive: true });
-  const live = await ctx("user_mail", "org_mail");
-  const lead = (await db().pipeline("org_mail"))[0];
-  await db().saveLead("org_mail", { ...lead, contact: { email: "gm@venue.co.uk" } });
-  await handle(live, "chefs");
-  // Not confirmed as a limited company: the sender is reminded about consent (PECR).
-  assert.match(await handle(live, "email 1"), /Sent to gm@venue.co.uk[\s\S]*need their consent/);
-  assert.deepEqual(sent[1].to, ["gm@venue.co.uk"]);
-  assert.match(await handle(live, "block gm@venue.co.uk"), /won't email/);
-  assert.match(await handle(live, "email 1"), /asked not to be emailed/);
-  assert.equal(sent.length, 2);
-});
-
 test("kitchen porters and commis waiters are not treated as chefs", () => {
   assert.equal(normaliseRole("hotels hiring kitchen porters"), "porter");
   assert.equal(normaliseRole("KPs in Soho"), "porter");
@@ -94,43 +57,4 @@ test("a kitchen porter request searches for porters and drops chef ads", async (
   assert.deepEqual(searched, ["kitchen porter hotel", "kitchen porter"]);
   assert.match(reply, /hiring kitchen porters/);
   assert.doesNotMatch(reply, /Elm Hotel|Sous Chef/);
-});
-
-test("a new agency: 7-day trial, emails go to venues, but never without its own inbox for replies", async (t) => {
-  process.env.RESEND_API_KEY = "re_test";
-  delete process.env.OUTREACH_TEST_MODE;
-  const sent: any[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    sent.push(JSON.parse(String(init.body)));
-    return new Response("{}");
-  });
-  const org = await db().ensureOrg("org_fresh", "Fresh Agency");
-  assert.equal(org.outreachLive, true);
-  const days = (Date.parse(org.trialEndsAt) - Date.now()) / 86_400_000;
-  assert.ok(days > 6.9 && days <= 7, `trial is ${days} days`);
-  assert.equal(PLAN.trialDays, 7);
-
-  const mail = { subject: "Hi", text: "Hello" };
-  const noInbox = await sendEmail("gm@venue.co.uk", mail, { ...org, replyTo: "" });
-  assert.equal(noInbox.ok, false);
-  assert.equal(sent.length, 0);
-
-  assert.deepEqual(await sendEmail("gm@venue.co.uk", mail, { ...org, replyTo: "owner@fresh.co.uk" }), { ok: true });
-  assert.deepEqual(sent[0].to, ["gm@venue.co.uk"]);
-  assert.equal(sent[0].reply_to, "owner@fresh.co.uk");
-  assert.equal(sent[0].subject, "Hi");
-});
-
-test("outreach retries carry the webhook's stable idempotency key", async (t) => {
-  process.env.RESEND_API_KEY = "stub";
-  const keys: (string | null)[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    keys.push(new Headers(init.headers).get("Idempotency-Key"));
-    return Response.json({});
-  });
-  const org = { name: "Agency", senderName: "Sam", replyTo: "sam@example.test", outreachLive: true };
-  for (let i = 0; i < 2; i++) {
-    await sendEmail("venue@example.test", { subject: "Hi", text: "Hello" }, org, undefined, "event-1");
-  }
-  assert.deepEqual(keys, ["event-1", "event-1"]);
 });

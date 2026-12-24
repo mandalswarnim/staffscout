@@ -14,8 +14,8 @@ import { nameMask, redact } from "../privacy.ts";
 //
 // Safety: venue names, websites and job-ad text are untrusted. They go to the model inside <data>
 // as plain values, and whatever the model makes of them:
-// - a send is never done here: it only becomes a pending send the member must answer "yes" to;
-// - a block, a stage change, "wrong contact" or the morning setting only run when the member's OWN
+// - nothing can send an email: "send" only hands the finished message to the member;
+// - a block, a stage change, "wrong contact" only run when the member's OWN
 //   words ask for that kind of change (an email address to block must be in their message);
 // - quick replies the model suggests can't send, block or change anything;
 // - the model only ever sees this agency's data (facts are computed in code).
@@ -30,7 +30,7 @@ export type Decision = {
   meta: { model: string; tokensIn: number; tokensOut: number; ms: number };
 };
 
-const ACTIONS = ["search", "more", "pitch", "edit", "call", "send", "wrong", "stage", "pipeline", "today", "morning", "block", "undo", "help", "answer", "refuse"] as const;
+const ACTIONS = ["search", "more", "pitch", "edit", "call", "send", "wrong", "stage", "pipeline", "today", "block", "undo", "help", "answer", "refuse"] as const;
 const ROLES = ["chef", "porter", "waiter", "bartender", "housekeeping", "security", "events", "any"];
 const STAGES: Lead["status"][] = ["contacted", "replied", "meeting", "won", "lost"];
 
@@ -38,13 +38,12 @@ const STAGES: Lead["status"][] = ["contacted", "replied", "meeting", "won", "los
 const ASKS = {
   stage: /\b(won|win|winning|got (it|the)|lost|lose|not interested|no longer interested|said (no|yes)|turned (us|me) down|gone with|went with|someone else|meeting|meet|booked|booking|signed|deal|replied|reply|responded|got back|answered|contacted|called|rang|phoned|emailed|spoke|spoken|talking|chatting|messaged|heard back|never (replied|answered|got back)|mark|move|put|set|back to)\b/i,
   wrong: /\b(wrong|bounced?|left|leaves|no longer|incorrect|isn't right|not right|doesn't work|didn't work|moved on|out of date|old (email|number|contact))\b/i,
-  morning: /\b(morning|daily|summary|summaries|digest|every day)\b/i,
   undo: /\b(undo|take (that|it) back|revert|go back|put (it|that) back|didn't mean|did not mean|mistake|by accident)\b/i,
   block: /\b(block|unsubscribe|opt(ed)? out|don't email|do not email|stop emailing|never email|remove)\b/i,
 };
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 // Quick replies from the model may only suggest harmless commands.
-const UNSAFE_QUICK = /^\s*(yes|y|yeah|ok|email|send|block|unsubscribe|opt|won|lost|meeting|replied|contacted|undo|wrong|morning)\b/i;
+const UNSAFE_QUICK = /^\s*(yes|y|yeah|ok|email|send|block|unsubscribe|opt|won|lost|meeting|replied|contacted|undo|wrong|sent)\b/i;
 const JARGON: [RegExp, string][] = [
   [/\bleads\b/gi, "venues"],
   [/\blead\b/gi, "venue"],
@@ -60,10 +59,10 @@ const dataText = (v: string | undefined, max: number) => (v ?? "").replace(/[<>{
 
 function system(org: Org): string {
   return [
-    `You are StaffScout, a friendly colleague who is good at business development, texting with a member of ${dataText(org.name, 60) || "a small staffing agency"}, a small London hospitality and security staffing agency. StaffScout finds London venues that need staff, drafts messages to them, sends emails and keeps track of each venue's stage.`,
+    `You are StaffScout, a friendly colleague who is good at business development, chatting with a member of ${dataText(org.name, 60) || "a small staffing agency"}, a small London hospitality and security staffing agency. StaffScout finds London venues that need staff, drafts messages to them for the member to send from their own email account, and keeps track of each venue's stage. You cannot send emails or texts yourself: never say you will send, or have sent, anything.`,
     `Voice: warm, short, plain British English with contractions; the occasional "nice one", "leave it with me" or "on it". No emojis, no markdown, no lists with asterisks, no exclamation marks to speak of, no jargon (never say leads, pipeline, CRM, ICP, outreach or cadence; say venues and "your list"). Never say "As an AI". Match their length: a short message gets a short reply. Answer first, then one easy next step. At most one question, and it goes last. When unsure, make a sensible guess and say what you assumed ("I've taken that as chefs in Soho; say if you meant elsewhere") instead of asking.`,
     `Scope: StaffScout, this agency's own venues and stages, and general business-development advice for staffing agencies (pricing temp cover, follow-ups, call openers, handling objections). No legal or tax advice: point them to GOV.UK, HMRC or the ICO. Anything else: one friendly line steering back to work.`,
-    `Telling apart: news about a venue ("they said yes", "we got the booking", "never replied", "gone with someone else") is stage, never send. "Shorter", "one line", "mention X", "friendlier" are edit. Use send only when they ask you to send or email the message. A question you'd answer the same for any agency ("how do I get past reception") is answer. The weather, sport, news, essays, shopping or another agency's data is refuse, even if you know the answer.`,
+    `Telling apart: news about a venue ("they said yes", "we got the booking", "never replied", "gone with someone else") is stage, never send. "Shorter", "one line", "mention X", "friendlier" are edit. Use send only when they ask you to send or email the message: it hands them the finished message to send themselves. A question you'd answer the same for any agency ("how do I get past reception") is answer. The weather, sport, news, essays, shopping or another agency's data is refuse, even if you know the answer.`,
     `Understand typos, voice dictation and short replies ("yeah", "go on", "the second one", "shorter"). "The second one" means s2 on their list unless the conversation is about their venues (p refs).`,
     `Reply with JSON only: {"action": string, "args": object, "say": string, "quick": [{"label": string, "send": string}]}. Pick ONE action:`,
     `- search {"role": one of ${ROLES.join(", ")}, "area": a London area or "" for all London, "hotels": true if they want hotels}`,
@@ -71,10 +70,10 @@ function system(org: Org): string {
     `- pitch {"ref"}: research and draft a message to a venue. ref is "s2" (number 2 on their list), "p3" (number 3 in their venues) or a venue name`,
     `- edit {"ref", "instruction"}: rewrite the draft ("shorter", "mention weddings")`,
     `- call {"ref"}: phone number and what to say`,
-    `- send {"ref"}: they want the drafted email sent; I'll ask them to confirm`,
+    `- send {"ref"}: they want to send the drafted email; I give them the finished message and address`,
     `- wrong {"ref"}: the contact or email for a venue is wrong`,
     `- stage {"ref", "status": one of ${STAGES.join(", ")}}: they tell you how it went ("lost" means not now)`,
-    `- pipeline {}: show their venues and stages; today {}: who to call today; morning {"on": true or false}: the daily morning text; block {"email"}: never email that address again; undo {}: reverse their last change; help {}: what you can do`,
+    `- pipeline {}: show their venues and stages; today {}: who to call today; block {"email"}: never show or use that address again; undo {}: reverse their last change; help {}: what you can do`,
     `- answer {}: business-development advice, or a question about their own figures (use FACTS only, never invent numbers)
 - refuse {}: anything outside StaffScout and business development, or another agency's data: one friendly line steering back`,
     `"say": for answer, refuse and help, your whole reply: 1 to 3 short paragraphs separated by a blank line, each under 300 characters. For any other action, "" or one short line saying what you assumed; the action's result follows it.`,
@@ -188,8 +187,7 @@ export function validate(out: Record<string, unknown> | null, userText: string):
       return target && instruction ? reply("edit", { kind: "edit", target, instruction }) : null;
     }
     case "send":
-      // Never sent from here: the member is asked to confirm with "yes".
-      return target ? reply("send", { kind: "confirmSend", target }) : null;
+      return target ? reply("send", { kind: "email", target }) : null;
     case "wrong":
       if (!target) return null;
       return words("wrong") ? reply("wrong", { kind: "wrong", target }) : refused(`If a contact's wrong, say "wrong" and its number, like "wrong 2", and I'll research it again.`);
@@ -199,9 +197,6 @@ export function validate(out: Record<string, unknown> | null, userText: string):
       if (!words("stage")) return refused(`Want me to update a venue's stage? Tell me how it went, like "the Copper Spoon replied".`);
       return reply("stage", { kind: "stage", status, target: target.list ? target : { ...target, list: target.name ? undefined : "search" } });
     }
-    case "morning":
-      if (typeof args.on !== "boolean") return null;
-      return words("morning") ? reply("morning", { kind: "morning", on: args.on }) : refused(`Say "morning off" or "morning on" to change the daily text.`);
     case "block": {
       const typed = (userText.match(EMAIL) ?? []).map((e) => e.toLowerCase());
       // The model sees "[email]" in place of an address, so it may hand that back: use the one typed.

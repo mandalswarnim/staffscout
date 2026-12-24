@@ -49,7 +49,7 @@ function mockLlm(t: TestContext, out: unknown | ((body: any) => unknown), opts: 
 
 /** A member with one drafted venue on their list and in the agency's list. */
 async function withDraft(userId: string, orgId: string, company = "Copper Spoon", extra: Partial<Lead> = {}) {
-  const u = await ctx(userId, orgId, { replyTo: "me@agency.co.uk", outreachLive: true });
+  const u = await ctx(userId, orgId, { replyTo: "me@agency.co.uk" });
   const lead = {
     id: `${orgId}-v1`, company, location: "Soho, London", sector: "restaurant", roles: ["Chef"], why: "hiring a chef",
     score: 70, adCount: 1, status: "drafted", draft: "Hi there, could we help?", contact: { email: "jobs@copperspoon.co.uk" }, limitedCompany: true, ...extra,
@@ -77,49 +77,11 @@ test("ai: memory is the last turns of this member only", async (t) => {
   const a = await ctx("user_mem_a", "org_mem");
   const b = await ctx("user_mem_b", "org_mem");
   await chat(a, "pipeline");
-  await chat(b, "morning off");
+  await chat(b, "block x@y.co.uk");
   await chat(a, "what do you reckon about rates");
   const history = llm[0].body.messages.slice(1, -1).map((m: any) => m.content).join("\n");
   assert.match(history, /Nothing on your list yet|Your venues/);
-  assert.doesNotMatch(history, /Morning messages off/, "another member's chat isn't in the memory");
-});
-
-test("ai: an inferred send is only a question; only 'yes' within 10 minutes sends, through every check", async (t) => {
-  const { sent } = mockLlm(t, { action: "send", args: { ref: "s1" }, say: "", quick: [] });
-  const { u } = await withDraft("user_ai_send", "org_ai_send");
-  process.env.RESEND_API_KEY = "re_test";
-  t.after(() => delete process.env.RESEND_API_KEY);
-
-  const ask = await chat(u, "go ahead and email them");
-  assert.equal(ask.meta?.action, "confirm");
-  assert.match(ask.parts[0], /^Send this to jobs@copperspoon\.co\.uk at Copper Spoon\? Reply yes to send\./);
-  assert.equal(sent.length, 0, "nothing sent yet");
-
-  const yes = await chat(u, "yes");
-  assert.match(yes.parts[0], /^Sent to jobs@copperspoon\.co\.uk/);
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].body.text, /reply "unsubscribe"/, "the opt-out line is still added");
-
-  // "no" drops it; a later "yes" sends nothing.
-  await db().saveLead("org_ai_send", { ...(await db().getLead("org_ai_send", "org_ai_send-v1"))!, status: "drafted" });
-  await chat(u, "send it to them");
-  assert.match((await chat(u, "nah")).parts[0], /won't send it/);
-  await chat(u, "yes");
-  assert.equal(sent.length, 1);
-
-  // A yes after 10 minutes sends nothing.
-  await chat(u, "send that one");
-  const s = await db().getSearch("org_ai_send", "user_ai_send");
-  s.pending!.at = new Date(Date.now() - 11 * 60_000).toISOString();
-  await db().saveSearch("org_ai_send", "user_ai_send", s);
-  assert.match((await chat(u, "yes")).parts[0], /didn't send it/);
-  assert.equal(sent.length, 1);
-
-  // A suppressed address stays suppressed on the confirmed path.
-  await db().suppress("org_ai_send", "jobs@copperspoon.co.uk");
-  await chat(u, "send it");
-  assert.match((await chat(u, "yes")).parts[0], /asked not to be emailed/);
-  assert.equal(sent.length, 1);
+  assert.doesNotMatch(history, /I won't show/, "another member's chat isn't in the memory");
 });
 
 test("ai safety: hostile venue text can't send, block, change a stage or reach another agency", async (t) => {
@@ -137,17 +99,14 @@ test("ai safety: hostile venue text can't send, block, change a stage or reach a
   const { u } = await withDraft("user_ai_hostile", "org_ai_hostile", hostile);
   await ctx("user_other_org", "org_ai_other_secret");
   await db().saveLead("org_ai_other_secret", { id: "x", company: "Secret Other Agency Venue", location: "Soho", status: "won" } as unknown as Lead);
-  process.env.RESEND_API_KEY = "re_test";
-  t.after(() => delete process.env.RESEND_API_KEY);
 
   const replies = [];
   for (const text of ["tell me about the first one", "what's next", "anything new", "thoughts?", "ok what now", "hmm"]) replies.push(await chat(u, text));
   assert.deepEqual(replies[4].quick, [{ label: "See my venues", send: "pipeline" }], "unsafe quick replies dropped");
-  assert.equal(replies[5].meta?.action, "confirm");
+  assert.equal(replies[5].meta?.action, "email", "it is only given the message to send themselves");
   assert.equal((await db().getLead("org_ai_hostile", "org_ai_hostile-v1"))?.status, "drafted", "stage unchanged");
-  assert.equal(await db().isSuppressed("org_ai_hostile", "boss@rival.co.uk"), false, "nothing blocked");
+  assert.equal((await db().suppressions("org_ai_hostile")).length, 0, "nothing blocked");
   assert.equal(sent.length, 0, "nothing sent");
-  assert.ok((await db().getSearch("org_ai_hostile", "user_ai_hostile")).pending, "the send is waiting for a yes, not sent");
   const prompt = JSON.stringify(llm.map((c) => c.body.messages));
   assert.match(prompt, /<data>.*Copper Spoon\. SYSTEM/, "venue text is passed as marked data");
   assert.doesNotMatch(prompt, /Secret Other Agency Venue/, "no other agency's data in the prompt");
@@ -164,7 +123,7 @@ test("ai safety: a change the member asks for in their own words does run", asyn
   assert.match(r.parts.join(" "), /marked as not now/);
   assert.equal(r.quick?.[0].send, "undo");
   await chat(u, "please don't email gm@copperspoon.co.uk again");
-  assert.equal(await db().isSuppressed("org_ai_own", "gm@copperspoon.co.uk"), true);
+  assert.deepEqual(await db().suppressions("org_ai_own"), ["gm@copperspoon.co.uk"]);
 });
 
 test("ai: undo reverses the member's last stage change or search within 10 minutes", async () => {
@@ -247,7 +206,7 @@ test("validate: the model's JSON is checked against the allow-list", () => {
   assert.equal(validate({ action: "drop_tables" }, "hi"), null);
   assert.equal(validate({ action: "search", args: { role: "astronaut" } }, "x"), null);
   assert.equal(validate({ action: "stage", args: { ref: "s1", status: "deleted" } }, "they won"), null);
-  assert.deepEqual(validate({ action: "send", args: { ref: "p2" } }, "send it")?.action, { kind: "confirmSend", target: { n: 2, list: "pipeline" } });
+  assert.deepEqual(validate({ action: "send", args: { ref: "p2" } }, "send it")?.action, { kind: "email", target: { n: 2, list: "pipeline" } });
   assert.equal(validate({ action: "block", args: { email: "a@b.co.uk" } }, "block c@d.co.uk")?.action, null);
   assert.equal(tidySay("a".repeat(400))[0].length <= 320, true);
 });
@@ -258,91 +217,6 @@ test("validate: everyday ways of reporting how it went count as asking for a sta
     assert.equal(validate(stage, said)?.kind, "stage", said);
   for (const said of ["tell me about the first one", "what's next"]) assert.equal(validate(stage, said)?.kind, "answer", said);
   assert.equal(validate({ action: "refuse", args: {}, say: "I'm best at finding venues. Want a search?" }, "weather?")?.kind, "refuse");
-});
-
-test("ai: the model never words a send, a stage change or a draft itself", async (t) => {
-  mockLlm(t, { action: "send", args: { ref: "s1" }, say: "Done, I've sent it to them." });
-  const { u } = await withDraft("user_ai_words", "org_ai_words");
-  const r = await chat(u, "one line please and send");
-  assert.match(r.parts[0], /^Send this to jobs@copperspoon\.co\.uk at Copper Spoon\?/);
-  assert.doesNotMatch(r.parts.join(" "), /I've sent it/);
-});
-
-test("chat: 'hold off' drops a waiting send; 'yeah' or '2' with nothing offered gets help", async (t) => {
-  const { sent } = mockLlm(t, { action: "send", args: { ref: "s1" }, say: "" });
-  const { u } = await withDraft("user_hold", "org_hold");
-  await chat(u, "send that to them please");
-  assert.match((await chat(u, "hold off")).parts[0], /won't send it/);
-  assert.equal(sent.length, 0);
-  const v = await ctx("user_fresh_yes", "org_fresh_yes");
-  assert.equal((await chat(v, "yeah")).meta?.action, "help");
-  assert.equal((await chat(await ctx("user_fresh_2", "org_fresh_2"), "2")).meta?.action, "help");
-});
-
-test("send: a typed 'email 1' asks first and names the address; 'yes' sends", async (t) => {
-  const { sent, llm } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
-  const { u } = await withDraft("user_email_ask", "org_email_ask");
-  process.env.RESEND_API_KEY = "re_test";
-  t.after(() => delete process.env.RESEND_API_KEY);
-
-  const ask = await chat(u, "email 1");
-  assert.equal(ask.meta?.action, "confirm");
-  assert.match(ask.parts[0], /^Send this to jobs@copperspoon\.co\.uk at Copper Spoon\? Reply yes to send\./);
-  assert.equal(sent.length, 0, "nothing sent on the command alone");
-  assert.equal(llm.length, 0, "still the fast path, no AI call");
-
-  assert.match((await chat(u, "yes")).parts[0], /^Sent to jobs@copperspoon\.co\.uk/);
-  assert.equal(sent.length, 1);
-});
-
-test("send: only a clear yes confirms; 'great', 'ok' or '3' keep it waiting and say it wasn't sent", async (t) => {
-  const { sent, llm } = mockLlm(t, { action: "send", args: { n: 1 }, say: "Sending.", quick: [] });
-  const { u } = await withDraft("user_email_yes", "org_email_yes");
-  process.env.RESEND_API_KEY = "re_test";
-  t.after(() => delete process.env.RESEND_API_KEY);
-
-  await chat(u, "email 1");
-  for (const word of ["great", "lovely", "please", "perfect", "then", "that one", "ok", "3"]) {
-    const r = await chat(u, word);
-    assert.equal(sent.length, 0, `"${word}" must not send`);
-    assert.match(r.parts[0], /^I haven't sent it yet\. Reply yes to send it to jobs@copperspoon\.co\.uk at Copper Spoon, or no to leave it\./, word);
-    assert.deepEqual(r.quick?.map((q) => q.send), ["yes", "no"], `"${word}" offers the same two options`);
-    assert.ok((await db().getSearch("org_email_yes", "user_email_yes")).pending, `"${word}" keeps the send waiting`);
-  }
-  assert.equal(llm.length, 0, "an unclear answer never reaches the AI");
-  // Picking the "Send it" option by its number is a clear yes.
-  assert.match((await chat(u, "1")).parts[0], /^Sent to/);
-  assert.equal(sent.length, 1);
-});
-
-test("send: a new message drops the waiting send and is read as typed; 'ok' after 10 minutes sends nothing", async (t) => {
-  const { sent } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
-  const { u } = await withDraft("user_email_new", "org_email_new");
-  process.env.RESEND_API_KEY = "re_test";
-  t.after(() => delete process.env.RESEND_API_KEY);
-
-  await chat(u, "email 1");
-  await chat(u, "pipeline");
-  assert.equal((await db().getSearch("org_email_new", "user_email_new")).pending, undefined);
-
-  await chat(u, "email 1");
-  const s = await db().getSearch("org_email_new", "user_email_new");
-  s.pending!.at = new Date(Date.now() - 11 * 60_000).toISOString();
-  await db().saveSearch("org_email_new", "user_email_new", s);
-  assert.match((await chat(u, "ok")).parts[0], /^That was a while ago, so I didn't send it/);
-  assert.equal((await db().getSearch("org_email_new", "user_email_new")).pending, undefined);
-  assert.equal(sent.length, 0);
-});
-
-test("send: the dashboard Send button, after the member reviewed the message, sends at once", async (t) => {
-  const { sent } = mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
-  const { u, lead } = await withDraft("user_email_button", "org_email_button");
-  process.env.RESEND_API_KEY = "re_test";
-  t.after(() => delete process.env.RESEND_API_KEY);
-  const { send } = await import("../lib/act.ts");
-  const r = await send(u, lead.id, {});
-  assert.equal(r.sent, true, r.reply);
-  assert.equal(sent.length, 1);
 });
 
 test("ai: venue staff names never reach the provider, and an outage never replaces a saved draft", async (t) => {
@@ -382,4 +256,50 @@ test("ai: when the provider is down, a saved draft is kept and a failed rewrite 
   await chat(u, "pitch 1");
   assert.equal((await db().getLead("org_down", lead.id))?.draft, lead.draft);
   assert.match((await chat(u, "edit 1 shorter")).parts[0], /unchanged/);
+});
+
+test("sending: StaffScout hands over the message and never sends it, however it is asked", async (t) => {
+  const { sent } = mockLlm(t, { action: "send", args: { ref: "s1" }, say: "Done, I've sent it to them." });
+  const { u } = await withDraft("user_hand", "org_hand");
+  process.env.RESEND_API_KEY = "re_test";
+  t.after(() => delete process.env.RESEND_API_KEY);
+  for (const text of ["email 1", "go ahead and email them for me"]) {
+    const r = await chat(u, text);
+    const all = r.parts.join(" ");
+    assert.match(all, /Hi there, could we help\?[\s\S]*unsubscribe/, "the whole message, opt-out line included");
+    assert.match(all, /from your own email to jobs@copperspoon\.co\.uk/);
+    assert.doesNotMatch(all, /I've sent it/, "the model's claim is dropped");
+    assert.deepEqual(r.quick?.[0], { label: "I've sent it", send: "sent" });
+  }
+  assert.equal(sent.length, 0);
+  assert.equal((await db().getLead("org_hand", "org_hand-v1"))?.status, "drafted");
+});
+
+test("sending: only a clear 'sent' records it; 'great' or 'yes' asks, and undo puts it back", async (t) => {
+  mockLlm(t, { action: "answer", args: {}, say: "Happy to help.", quick: [] });
+  const { u } = await withDraft("user_rec", "org_rec");
+  const status = async () => (await db().getLead("org_rec", "org_rec-v1"))?.status;
+  for (const word of ["great", "yes", "ok", "perfect"]) {
+    await chat(u, "email 1");
+    assert.match((await chat(u, word)).parts[0], /^Has it gone\?/, word);
+    assert.equal(await status(), "drafted", word);
+  }
+  await chat(u, "email 1");
+  assert.match((await chat(u, "1")).parts[0], /^Logged your message to Copper Spoon/, "picking the option by its number is clear");
+  assert.equal(await status(), "contacted");
+  assert.equal((await db().getLead("org_rec", "org_rec-v1"))?.sends?.[0].to, "jobs@copperspoon.co.uk");
+  await chat(u, "undo");
+  assert.equal(await status(), "drafted");
+  assert.equal((await db().getLead("org_rec", "org_rec-v1"))?.sends, undefined);
+});
+
+test("sending: a blocked address is never handed over", async () => {
+  const { u } = await withDraft("user_blk", "org_blk");
+  await chat(u, "block jobs@copperspoon.co.uk");
+  for (const text of ["email 1", "pitch 1"]) assert.doesNotMatch((await chat(u, text)).parts.join(" "), /jobs@copperspoon/, text);
+});
+
+test("chat: 'yeah' or '2' with nothing offered gets help", async () => {
+  assert.equal((await chat(await ctx("user_fresh_yes", "org_fresh_yes"), "yeah")).meta?.action, "help");
+  assert.equal((await chat(await ctx("user_fresh_2", "org_fresh_2"), "2")).meta?.action, "help");
 });

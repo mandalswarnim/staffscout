@@ -1,4 +1,5 @@
 import { absorb, place, pruneAll, type Summary } from "./collect.ts";
+import { licensed } from "./licensed.ts";
 import { enrichAll, hunterRound } from "./enrich.ts";
 import type { Venue } from "./types.ts";
 import { SOURCES, startBudget, type SourceName } from "./sources.ts";
@@ -14,7 +15,7 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
   const start = Date.now();
   const left = () => totalMs - (Date.now() - start);
   startBudget(fetchMs);
-  const names = Object.keys(SOURCES) as SourceName[];
+  const names = (Object.keys(SOURCES) as SourceName[]).filter(licensed);
   const fetched = await Promise.all(
     names.map(async (n) => {
       const t = Date.now();

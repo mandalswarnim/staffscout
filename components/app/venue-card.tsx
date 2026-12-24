@@ -12,7 +12,7 @@ import { useOpenVenue, VenueName } from "./venue-name.tsx";
 import { cn } from "cn";
 
 // One venue worth contacting: what and where it is, why now, who to ask for, and one clear next
-// step (send a message when there's an email, otherwise call), with the rest in the More menu.
+// step (write a message when there's an email, otherwise call), with the rest in the More menu.
 // The score only sets the order; it is never shown.
 type Props = {
   lead: VenueRow;
@@ -54,7 +54,7 @@ export default function VenueCard({ lead, surface, n, onMessage, className }: Pr
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
         {c.email ? (
-          <Button type="button" className="flex-1" onClick={onMessage}><Mail /> Send message</Button>
+          <Button type="button" className="flex-1" onClick={onMessage}><Mail /> Write message</Button>
         ) : (
           <p className="w-full text-sm text-muted-foreground">No email found. Calling is best.</p>
         )}

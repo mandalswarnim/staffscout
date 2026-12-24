@@ -68,7 +68,7 @@ function Account() {
           <OrganizationSwitcher
             hidePersonal
             afterSelectOrganizationUrl="/dashboard"
-            afterCreateOrganizationUrl="/settings?welcome=1"
+            afterCreateOrganizationUrl="/onboarding/profile"
             appearance={{ elements: { rootBox: "w-full", organizationSwitcherTrigger: "w-full justify-between rounded-md px-2 py-2 min-h-11 md:min-h-9" } }}
           />
         </ClerkLoaded>

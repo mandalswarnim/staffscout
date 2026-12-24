@@ -1,4 +1,5 @@
 import type { Lead, Venue } from "./types.ts";
+import { signalsOf } from "./licensed.ts";
 
 // The numbers behind the dashboard overview. Pure functions, so they're easy to test.
 
@@ -15,10 +16,11 @@ export const londonDay = (t: number | string) => fmt.format(new Date(t));
  * day StaffScout found it (a new opening, or events coming up). One entry per venue.
  */
 export function signalOf(v: Venue): { kind: Kind; at: string } | null {
-  const ads = v.signals.filter((s) => s.kind === "hiring").map((s) => s.at).sort();
+  const signals = signalsOf(v);
+  const ads = signals.filter((s) => s.kind === "hiring").map((s) => s.at).sort();
   if (ads.length) return { kind: "hiring", at: ads[ads.length - 1] };
-  if (v.signals.some((s) => s.kind === "new")) return { kind: "new", at: v.firstSeen };
-  if (v.signals.some((s) => s.kind === "event")) return { kind: "event", at: v.firstSeen };
+  if (signals.some((s) => s.kind === "new")) return { kind: "new", at: v.firstSeen };
+  if (signals.some((s) => s.kind === "event")) return { kind: "event", at: v.firstSeen };
   return null;
 }
 

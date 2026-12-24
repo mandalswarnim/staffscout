@@ -3,7 +3,7 @@ import { useState } from "react";
 import { changed } from "./use-dash.ts";
 import type { VenueRow, Verb } from "./types.ts";
 
-const post = (body: object) =>
+export const post = (body: object) =>
   fetch("/api/app/act", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

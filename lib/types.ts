@@ -41,14 +41,17 @@ export type Lead = {
   verified?: boolean;
   /** An event staffing firm that is hiring: the agency would supply it as a subcontractor. */
   subcontract?: boolean;
-  contactedAt?: string; // ISO: when it was last marked contacted, for follow-up reminders
-  followUps?: number; // reminders sent since then (one at 3 days, one at 7)
+  contactedAt?: string; // ISO: when it was last contacted, for follow-ups (lib/followup.ts)
+  followUps?: number; // follow-ups sent since the first message
+  followUpAt?: string | null; // the member's own choice of when to follow up; null for never
+  /** Messages the member says they sent from their own email, newest last (at most 10). */
+  sends?: { at: string; by: string; to?: string; subject: string; text: string }[];
 };
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
 export type Signal = {
   kind: "hiring" | "new" | "event" | "venue"; // venue: a standing event place (conference centre, nightclub...)
-  source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle" | "osm" | "ticketmaster";
+  source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle" | "osm" | "ticketmaster" | "website"; // website: a job on the venue's own site
   ref: string;
   title: string; // job title, "Awaiting first hygiene inspection", event name...
   at: string; // ISO: when posted / registered / when the event happens
@@ -105,8 +108,7 @@ export type Contact = {
   /** Where the email came from when not the venue's own pages: published under its domain and found
    *  by Hunter, or a named manager's address that Hunter verified. */
   via?: "hunter" | "verified-guess";
-  /** Hunter's check of `email` before a live send (lib/hunter.ts verifyBeforeSend). "unsure": a
-   *  catch-all domain or an unknown answer, which is still sent. Rechecked after 90 days. */
+  /** Hunter's check of `email`. "unsure": a catch-all domain or an unknown answer. */
   verified?: { email: string; status: "valid" | "unsure"; at: string };
 };
 
@@ -124,7 +126,6 @@ export type Profile = {
   pitch: string;
   proof: string;
   replyTo: string;
-  outreachLive: boolean;
 };
 
 // One agency: a Clerk organization plus its billing state.
@@ -134,6 +135,7 @@ export type Org = Profile & {
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   subStatus?: string; // Stripe subscription status
+  priceId?: string; // the Stripe price they pay, which decides the plan (lib/plans.ts)
   periodStart?: string; // ISO date: start of the current billing period
   periodEnd?: string; // ISO date
 };

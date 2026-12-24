@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test": "node --experimental-strip-types --import ./tests/setup.ts --test tests/*.test.ts",
     "test:pg": "node scripts/test-postgres.mjs",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs --required",
     "vercel-build": "node scripts/migrate.mjs && next build",
