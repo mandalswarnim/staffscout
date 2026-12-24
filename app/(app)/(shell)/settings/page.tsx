@@ -4,7 +4,8 @@ import { Card } from "@/components/ui/card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import Profile from "./profile.tsx";
 import LinkPhone from "./link.tsx";
-import { access } from "@/lib/billing.ts";
+import { PLAN } from "@/app/_landing/plan.ts";
+import { access, subscriptionsOpen } from "@/lib/billing.ts";
 import { db } from "@/lib/db.ts";
 import { session } from "@/lib/session.ts";
 
@@ -13,9 +14,10 @@ export const metadata = { title: "Settings: StaffScout" };
 
 const NOTICES: Record<string, string> = {
   saved: "Saved.",
-  welcome: "Your 7-day free trial has started. Fill in your agency details, then connect your iMessage.",
+  welcome: "Your 14-day free trial has started. Fill in your agency details, then connect your iMessage.",
   success: "Thanks: your subscription is set up. It can take a few seconds to show here.",
   cancelled: "Checkout was cancelled. Nothing was charged.",
+  paused: "New subscriptions are paused at the moment. Nothing was charged.",
   email: "That email address doesn’t look right.",
   admin: "Only an agency admin can change billing or the agency profile.",
 };
@@ -33,6 +35,7 @@ export default async function Settings({
   const a = access(org);
   const linked = await db().isLinked(me.userId, org.id);
   const subscribed = !!org.subStatus && !["canceled", "incomplete_expired"].includes(org.subStatus);
+  const open = subscriptionsOpen();
   const ro = !isAdmin;
 
   return (
@@ -77,6 +80,7 @@ export default async function Settings({
           </p>
           <Profile
             ro={ro}
+            sendingOff={process.env.OUTREACH_TEST_MODE === "true"}
             initial={{
               name: org.name,
               senderName: org.senderName,
@@ -106,12 +110,14 @@ export default async function Settings({
             {subscribed
               ? `Subscription: ${org.subStatus?.replace("_", " ")}${org.periodEnd ? `, renews or ends ${new Date(org.periodEnd).toLocaleDateString("en-GB")}` : ""}.`
               : a.state === "trial"
-                ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. Subscribe any time; you won’t be charged until the trial ends.`
-                : "No active subscription."}
+                ? `£${PLAN.price} a month for one person. Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. ${open ? "Subscribe any time; you won’t be charged until the trial ends." : "New subscriptions are paused at the moment, so there’s nothing to pay."}`
+                : open
+                  ? "No active subscription."
+                  : "No active subscription. New subscriptions are paused at the moment. Your venues and progress are kept."}
           </p>
           {isAdmin ? (
             <div className="flex flex-wrap gap-2">
-              {!subscribed && (
+              {!subscribed && open && (
                 <form method="post" action="/api/billing/checkout">
                   <Button type="submit">Subscribe</Button>
                 </form>

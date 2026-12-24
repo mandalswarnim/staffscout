@@ -2,7 +2,7 @@
 
 **Text it like a sharp BD manager.** StaffScout is an iMessage agent (built on [Linq](https://linqapp.com)) for small hospitality and security staffing agencies. It finds London venues hiring right now, ranks them by how badly they need staff, writes the outreach, and keeps the pipeline. It replaces Clay/Apollo, Instantly and a CRM for a 5-person agency.
 
-Agencies sign up on the web (Clerk), get a 7-day free trial with no card, connect each team member's iMessage, and subscribe through Stripe.
+Agencies sign up on the web (Clerk), get a 14-day free trial with no card, connect each team member's iMessage, and subscribe through Stripe.
 
 Built at Merry Shipmas London (Linq Main + Nebius Power-Up).
 
@@ -44,7 +44,7 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `wrong 1` (the contact is
 ## Accounts, teams and billing
 - **Agencies are Clerk Organizations.** Everyone in an agency shares one pipeline (each lead records who first worked it); each member keeps their own last search, so "pitch 1" means their own list. Admins edit the agency profile and billing; members can use everything else.
 - **Connecting iMessage:** in Settings a member gets a one-time code (`LINK ABCD-EFGH`, valid 15 minutes) and texts it to the StaffScout number. The handle is stored only as an HMAC hash. Leaving the agency disconnects it.
-- **Trial and plan:** every new agency gets 7 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_ID`; any trial days left carry over, so nothing is charged until the trial ends. Invoices, card and cancelling live in the Stripe customer portal.
+- **Trial and plan:** every new agency gets 14 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_STARTER`, which must be exactly £29 a month; any trial days left carry over, so nothing is charged until the trial ends. New subscriptions are refused unless `SUBSCRIPTIONS_OPEN=true`. Invoices, card and cancelling live in the Stripe customer portal.
 - **Access rule** (`lib/billing.ts`): active or trialing subscription, or inside the free trial, works. A failed payment keeps working for 7 days from the start of the failed billing period (period end for older records). Otherwise the dashboard shows a banner and iMessage replies with a billing link; the pipeline is kept.
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
 - **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), with no AI and no database, so it works when either is down. The visitor's sample pipeline travels in a signed, one-hour `state` token (`lib/demo.ts`); messages are limited per IP in memory.
@@ -106,12 +106,12 @@ Use `db()` for application data. Keep the in-memory and Postgres implementations
 
 ## Configuration
 
-[.env.example](.env.example) lists provider credentials, limits and optional settings. Match `NEXT_PUBLIC_PLAN_PRICE_GBP` to Stripe and check `COMPANY_*` before publishing. Public variables are bundled at build time. Keep `ALLOW_MEMORY_DB` unset on deployments. Trial agencies have a separate daily email cap of 20 by default. `LEAD_NEEDS` controls the minimum contact details for recommendations.
+[.env.example](.env.example) lists provider credentials, limits and optional settings. Check `COMPANY_*` before publishing. Public variables are bundled at build time. Keep `ALLOW_MEMORY_DB` unset on deployments. Trial agencies have a separate daily email cap of 20 by default. `LEAD_NEEDS` controls the minimum contact details for recommendations.
 
 ## Go-live setup
 1. **Postgres:** add Neon from the Vercel marketplace (sets `DATABASE_URL`), then `npm run db:migrate`. Run it again after schema changes; it is idempotent.
 2. **Clerk:** create the app, copy the keys, and enable **Organizations** (set the membership limit to 5 to match the plan). Add a webhook to `https://<app>/api/clerk/webhook` for `organization.created`, `organization.updated`, `organization.deleted`, `organizationMembership.created`, `organizationMembership.updated`, `organizationMembership.deleted` and `user.deleted`; put its secret in `CLERK_WEBHOOK_SIGNING_SECRET`.
-3. **Stripe:** create a product "StaffScout" with a monthly GBP price and put the price id in `STRIPE_PRICE_ID`. Turn on the customer portal (allow card updates, invoices and cancellation). Add a webhook to `https://<app>/api/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` and `invoice.payment_failed`; put its secret in `STRIPE_WEBHOOK_SECRET`. Set up Stripe Tax, then `STRIPE_AUTOMATIC_TAX=true`.
+3. **Stripe:** create a product "StaffScout" with a monthly GBP price and put the price id in `STRIPE_PRICE_STARTER`. Turn on the customer portal (allow card updates, invoices and cancellation). Add a webhook to `https://<app>/api/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` and `invoice.payment_failed`; put its secret in `STRIPE_WEBHOOK_SECRET`. Set up Stripe Tax, then `STRIPE_AUTOMATIC_TAX=true`.
 4. **Linq:** point a webhook subscription at the app:
    ```bash
    curl -X POST https://api.linqapp.com/api/partner/v3/webhook-subscriptions \

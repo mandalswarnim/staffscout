@@ -122,7 +122,7 @@ const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
     .slice(0, limit);
 
-const TRIAL_DAYS = 7; // keep in step with PLAN.trialDays and db/schema.sql
+const TRIAL_DAYS = 14; // keep in step with PLAN.trialDays and db/schema.sql
 const LINK_TTL_MS = 15 * 60_000;
 // No 0/O or 1/I, so a code read off a screen is typed correctly.
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

@@ -1,3 +1,4 @@
+import { subscriptionsOpen } from "./billing.ts";
 import { db } from "./db.ts";
 
 // Fair-use caps per agency. They protect Adzuna, LLM and email costs and the sending domain's
@@ -31,7 +32,7 @@ export async function use(orgId: string, kind: UsageKind, now = new Date(), unpa
 
 export function overLimitMessage(kind: UsageKind, unpaid = false): string {
   if (kind === "email" && unpaid) {
-    return `That's today's ${cap(kind, true)} trial emails sent. They reset tomorrow, or subscribe in Settings to send up to ${full(kind)} a day.`;
+    return `That's today's ${cap(kind, true)} trial emails sent. They reset tomorrow${subscriptionsOpen() ? `, or subscribe in Settings to send up to ${full(kind)} a day` : ""}.`;
   }
   const what = { search: "searches", draft: "drafts", email: "emails", chat: "chat messages" }[kind];
   const reset = LIMITS[kind].per === "day" ? "tomorrow" : "on the 1st";

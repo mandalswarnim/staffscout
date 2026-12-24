@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { db } from "./db.ts";
-import { appUrl } from "./billing.ts";
+import { appUrl, subscriptionsOpen } from "./billing.ts";
+import { PLAN } from "../app/_landing/plan.ts";
 import type { Org } from "./types.ts";
 
 let client: Stripe | undefined;
@@ -21,11 +22,20 @@ async function customerFor(org: Org, email?: string): Promise<string> {
   return c.id;
 }
 
+/** Exactly the plan on the site: £29, every month, in pounds, still active. */
+export const isPlanPrice = (p: Pick<Stripe.Price, "active" | "currency" | "unit_amount" | "recurring">) =>
+  p.active && p.currency === "gbp" && p.unit_amount === PLAN.price * 100 &&
+  p.recurring?.interval === "month" && p.recurring.interval_count === 1 && p.recurring.usage_type === "licensed";
+
 // Subscribing keeps whatever is left of the free trial: Stripe only charges when it ends.
 // (Stripe needs a trial end at least 48 hours away; closer than that, billing starts now.)
 export async function checkoutUrl(org: Org, email?: string): Promise<string | null> {
-  const price = process.env.STRIPE_PRICE_ID;
-  if (!price) throw new Error("STRIPE_PRICE_ID is not set.");
+  if (!subscriptionsOpen()) throw new NotForSale("New subscriptions are paused");
+  // Never the earlier £49 price (STRIPE_PRICE_ID), and never an amount the site doesn't show.
+  const price = process.env.STRIPE_PRICE_STARTER!;
+  if (!isPlanPrice(await stripe().prices.retrieve(price))) {
+    throw new NotForSale(`STRIPE_PRICE_STARTER is not an active £${PLAN.price} monthly price`);
+  }
   const customer = await customerFor(org, email);
   const sessions = stripe().checkout.sessions;
   // Stripe lists newest first. Snapshot the predecessor before checking subscriptions:
@@ -38,6 +48,10 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string | nu
     }
   }
   if (await alreadySubscribed({ ...org, stripeCustomerId: customer })) return null;
+  if (previous?.status === "open" && previous.metadata?.price !== price) {
+    // Started at another price: close it, so nobody pays an amount the site no longer shows.
+    previous = await sessions.expire(previous.id);
+  }
   if (previous?.status === "open") {
     if (!previous.url || previous.expires_at <= Date.now() / 1000) throw new NotReady("Checkout expiry pending");
     return previous.url;
@@ -59,6 +73,7 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string | nu
     mode: "subscription",
     customer,
     client_reference_id: org.id,
+    metadata: { price },
     line_items: [{ price, quantity: 1 }],
     subscription_data: { metadata: { org_id: org.id }, ...(keepTrial ? { trial_end: trialEnd } : {}) },
     allow_promotion_codes: true,
@@ -103,6 +118,7 @@ export async function portalUrl(org: Org): Promise<string> {
 }
 
 export class NotReady extends Error {}
+export class NotForSale extends Error {}
 
 // Copies a subscription's state onto its agency. Always pass a subscription just retrieved from
 // Stripe, never an event payload, so a late or duplicate event cannot write stale state.

@@ -29,9 +29,15 @@ export function access(org: Org, now = Date.now()): Access {
 /** Whether the agency has a subscription (paid, or carded and trialling in Stripe, or in its grace week). */
 export const paying = (org: Pick<Org, "subStatus">) => ["active", "trialing", "past_due", "unpaid"].includes(org.subStatus ?? "");
 
+/** New subscriptions need SUBSCRIPTIONS_OPEN=true and the £29 price. Trials and existing subscriptions carry on. */
+export const subscriptionsOpen = () => process.env.SUBSCRIPTIONS_OPEN === "true" && !!process.env.STRIPE_PRICE_STARTER;
+
 export const appUrl = () => (process.env.APP_URL || "https://staffscout.vercel.app").replace(/\/$/, "");
 
 export function blockedMessage(org: Org): string {
   const why = org.subStatus ? "Your StaffScout subscription isn't active at the moment" : "Your free trial has ended";
+  if (!paying(org) && !subscriptionsOpen()) {
+    return `${why}, so I can't search or write for now. New subscriptions are paused at the moment. Your venues and progress are kept.`;
+  }
   return `${why}, so I can't search or write for now. Subscribe or update your card at ${appUrl()}/settings and I'll pick up right where we left off.`;
 }

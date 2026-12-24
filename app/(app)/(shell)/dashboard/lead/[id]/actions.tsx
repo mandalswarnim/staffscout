@@ -25,7 +25,7 @@ export default function Actions({ id, company, phone, email, status, can, profil
   const router = useRouter();
   if (!can)
     return (
-      <p className="block text-sm text-muted-foreground">Choose a plan in Settings to message and call venues.</p>
+      <p className="block text-sm text-muted-foreground">You need an active trial or plan to message and call venues.</p>
     );
   const done = status === "won" || status === "lost";
   // Messages go to venues not yet talking to you; once they reply, a call is the next step.
