@@ -60,3 +60,6 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
   out.push(await pruneAll(now));
   return out;
 }
+
+/** Did the night bring anything in? False when every source failed, so the heartbeat stays silent. */
+export const collected = (night: Summary[]) => night.some((s) => s.source in SOURCES && !s.skipped && s.found > 0);

@@ -25,7 +25,10 @@ export function applyResearch(
   noPeople = new Set<string>(),
 ): Venue {
   // Someone who objected: neither their name nor their own address is taken from the page again.
-  for (const p of [...r.people]) if (noPeople.has(p.name.toLowerCase())) dropPerson(r, p.name.toLowerCase(), addressOf);
+  for (const name of noPeople) {
+    dropPerson(r, name, addressOf);
+    dropPerson(v, name, addressOf);
+  }
   // Research replaces what earlier research found (it may have been a namesake's site); a phone a
   // source gave is kept when research finds none, if it is a real UK number.
   const phone = r.contact.phone ?? ukPhone(v.contact?.phone);

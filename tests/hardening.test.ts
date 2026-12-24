@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryDb } from "../lib/db.ts";
 import { demoReply } from "../lib/demo.ts";
+import { publicReady } from "../lib/ready.ts";
+import { collected } from "../lib/nightly.ts";
 import { ready } from "../lib/ready.ts";
 import { publicAddress, safeUrl, venueFetch, venueTransport } from "../lib/venue-fetch.ts";
 import { GET } from "../app/api/turns/route.ts";
@@ -49,6 +51,7 @@ test("demo: each tab keeps its own signed state, with no database, AI or shared 
   const a2 = await demoReply("pitch 1", a1.state);
   assert.match(a2.reply, /^Draft for /);
   assert.match((await demoReply("pipeline", a2.state)).reply, /Your venues \(1\)/);
+  assert.match((await demoReply("undo", a2.state)).reply, /^Done/, "undo works in the demo");
   const empty = (await demoReply("pipeline")).reply;
   assert.match(empty, /Nothing on your list yet/, "another tab starts afresh");
   assert.match((await demoReply("email 1", a2.state)).reply, /not the demo/);
@@ -70,4 +73,17 @@ test("readiness says what is wrong without repeating the error", async () => {
   assert.doesNotMatch(JSON.stringify(down), /secret-host/);
   const at = (hours: number) => ready(Date.now(), { status: async () => ({ venuesSavedAt: new Date(Date.now() - hours * 36e5).toISOString() }) });
   assert.deepEqual([(await at(8)).ready, (await at(8)).nightlyLate, (await at(40)).nightlyLate], [true, false, true]);
+});
+
+test("the public readiness check asks the database once an hour, and the heartbeat needs real results", async () => {
+  let asked = 0;
+  const check = (ready: boolean) => async () => (asked++, { ready });
+  const t0 = Date.now();
+  assert.deepEqual(await Promise.all([publicReady(t0, check(false)), publicReady(t0, check(false))]), [false, false]);
+  assert.equal(await publicReady(t0 + 61_000, check(true)), true);
+  for (let i = 0; i < 20; i++) await publicReady(t0 + 62_000 + i * 60_000, check(true));
+  assert.equal(asked, 2);
+  const row = { source: "fsa", found: 0, created: 0, updated: 0, ms: 1 };
+  assert.equal(collected([{ ...row, skipped: "down" }, { ...row, source: "enrich", found: 9 }]), false);
+  assert.equal(collected([{ ...row, found: 3 }]), true);
 });

@@ -33,7 +33,7 @@ export async function demoReply(text: string, token?: unknown, now = Date.now())
     for (const lead of before.pipeline) await store.saveLead("demo", lead);
   }
   const reply = await handle({ org: ORG, userId: "demo", demo: true }, redact(text), store);
-  const { leads, selected } = await store.getSearch("demo", "demo");
-  const state = JSON.stringify({ at: now, search: { leads, selected }, pipeline: await store.pipeline("demo") } satisfies State);
+  const { leads, selected, undo } = await store.getSearch("demo", "demo");
+  const state = JSON.stringify({ at: now, search: { leads, selected, undo }, pipeline: await store.pipeline("demo") } satisfies State);
   return { reply, state: `${sign(state)}.${Buffer.from(state).toString("base64url")}` };
 }

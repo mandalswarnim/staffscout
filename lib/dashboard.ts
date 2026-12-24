@@ -52,7 +52,8 @@ export async function dashboardIfChanged(me: Me, seen: string | null, now = Date
   const rev = await db().dashRevision(me.org.id, me.userId);
   const parts = [DEPLOY, me.org, me.userId, !!me.isAdmin, access(me.org, now), londonDay(now), rev, process.env.LEAD_NEEDS, process.env.LINQ_PHONE_NUMBER];
   const tag = `"${createHash("sha256").update(JSON.stringify(parts)).digest("base64url").slice(0, 27)}"`;
-  return seen === tag ? { tag, dash: null } : { tag, dash: await build(me, rev.venues, now) };
+  // Something on the way (compression) may mark the tag as weak: W/"...".
+  return seen?.replace(/^W\//, "") === tag ? { tag, dash: null } : { tag, dash: await build(me, rev.venues, now) };
 }
 
 export async function dashboard(me: Me, now = Date.now()): Promise<Dash> {

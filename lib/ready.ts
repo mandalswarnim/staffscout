@@ -37,3 +37,17 @@ export async function ready(now = Date.now(), store: { status(): Promise<{ venue
     },
   };
 }
+
+// The public answer, kept by each server: an hour when all is well, a minute when not. However often
+// it is asked, and with whatever query string, it can't keep the database awake.
+let last: { ok: boolean; until: number } | undefined;
+let asking: Promise<boolean> | undefined;
+export async function publicReady(now = Date.now(), check: () => Promise<{ ready: boolean }> = () => ready(now)): Promise<boolean> {
+  if (last && now < last.until) return last.ok;
+  return (asking ??= check()
+    .then(({ ready: ok }) => {
+      last = { ok, until: now + (ok ? 3600_000 : 60_000) };
+      return ok;
+    })
+    .finally(() => (asking = undefined)));
+}

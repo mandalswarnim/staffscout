@@ -1,3 +1,5 @@
+import { nameMask } from "../lib/privacy.ts";
+import { draftPitch } from "../lib/pitch.ts";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { chat } from "../lib/chat/index.ts";
@@ -352,6 +354,26 @@ test("ai: venue staff names never reach the provider, and an outage never replac
   await chat(u, "edit 1 warmer");
   assert.ok(llm.length >= 2);
   assert.doesNotMatch(JSON.stringify(llm.map((c) => c.body)), /Priya|Nair/);
+});
+
+test("ai: staff names go out as placeholders and come back as names", async (t) => {
+  const mask = nameMask(["Alex Morgan", "Rose Will", "Mark Lee"], ["The Rose and Crown"]);
+  assert.equal(mask.hide("ask alex about it, or Mr Morgan, or ALEX MORGAN").match(/\[person \d\]/g)?.length, 3);
+  for (const plain of ["Mark the Ivy as replied", "Will you pitch the Rose and Crown?", "will they mark it?"]) assert.equal(mask.hide(plain), plain);
+  assert.doesNotMatch(mask.hide("I spoke to Mark and Rose"), /Mark|Rose/);
+  for (const said of ["Ask for Alex", "Ask for Alex Morgan at The Rose and Crown"]) assert.equal(mask.show(mask.hide(said)), said);
+  let out = "";
+  const send = mask.showStream((s) => (out += s));
+  for (const c of mask.hide("Ask for Alex today")) send(c);
+  assert.equal(out, "Ask for Alex today");
+
+  const lead = { id: "x", company: "Copper Spoon", location: "Soho", roles: [], adCount: 0, newestAd: "", sector: "restaurant" as const, score: 1, why: "", status: "drafted" as const, draft: "Hi there, hello.", people: [{ name: "Alex Morgan", role: "General Manager", source: "venue website" }] };
+  const who = { name: "Test Agency", senderName: "Sam", pitch: "", proof: "" };
+  const first = mockLlm(t, "Could [person 1] spare ten minutes this week?");
+  assert.match(await draftPitch({ ...lead }, who, "ask for alex morgan"), /Could Alex Morgan spare/);
+  assert.doesNotMatch(JSON.stringify(first.llm.map((c) => c.body)), /alex|morgan/i);
+  mockLlm(t, "Could [name] spare ten minutes this week?");
+  assert.equal(await draftPitch({ ...lead }, who, "shorter"), lead.draft, "a leftover placeholder never becomes the message");
 });
 
 test("ai: when the provider is down, a saved draft is kept and a failed rewrite is not called new", async (t) => {

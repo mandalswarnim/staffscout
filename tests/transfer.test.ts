@@ -104,6 +104,13 @@ test("dashboard reads stay within their transfer budgets, and both stores agree"
     const fresh = postgresDb(url!);
     const [a, b] = await Promise.all([fresh.venueOverview(NOW), fresh.readyVenues({ limit: 45 })]);
     assert.deepEqual([a.leads, b.length], [overview.value.leads - 1, 45], "filled in on first use");
+    // An older deployment saves a venue after this one last checked: noticed at once, bad date and all.
+    const id = b[0].id;
+    const tag = (await fresh.dashRevision("org_cost", "u")).venues;
+    await sql`update venues set data = jsonb_set(data #- '{contact,email}', '{signals,0,at}', '"31/12/2026"'), updated_at = now() + interval '1 second' where id = ${id}`;
+    assert.notEqual((await fresh.dashRevision("org_cost", "u")).venues, tag);
+    assert.equal((await sql`select is_ready from venues where id = ${id}`)[0].is_ready, false);
+    assert.equal(ids(await fresh.readyVenues({ limit: 2000 })).includes(id), false);
   } finally {
     await pg.deleteVenues(VENUES.map((v) => v.id));
     await pg.deleteOrg("org_cost");

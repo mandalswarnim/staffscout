@@ -4,7 +4,7 @@ import type { Lead, Org, Profile, Turn, Venue } from "./types.ts";
 import type { QuickReply } from "./chat/types.ts";
 import { km, type Point } from "./geo.ts";
 import { foundSince, londonDay, trendOf, type Day } from "./overview.ts";
-import { factsKey, factsOf } from "./venues.ts";
+import { factsKey, factsOf, reachable } from "./venues.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
@@ -475,7 +475,7 @@ export function postgresDb(url: string): Db {
   const one = async (q: Promise<any[]>) => (await q)[0] ?? null;
   const factsSql = (v: Venue) => {
     const f = factsOf(v);
-    return [f.lead, f.ready, f.roles, f.kind, f.at, iso(v.firstSeen) ?? null, f.londonKm] as const;
+    return [f.lead, f.ready, f.roles, f.kind, f.at, Number.isFinite(Date.parse(v.firstSeen)) ? iso(v.firstSeen)! : null, f.londonKm] as const;
   };
 
   // Works out the facts of rows that lack them: once after this version is first deployed, and after
@@ -483,8 +483,8 @@ export function postgresDb(url: string): Db {
   // Usually a single "none" from an instance's first venue read, and again at most every 10 minutes.
   let checkedFacts = 0;
   let checking: Promise<void> | undefined;
-  const freshFacts = async () => {
-    if (Date.now() - checkedFacts < 10 * 60_000) return;
+  const freshFacts = async (now = false) => {
+    if (!now && Date.now() - checkedFacts < 10 * 60_000) return;
     await (checking ??= workOutFacts().finally(() => (checking = undefined))); // one at a time per instance
   };
   async function workOutFacts() {
@@ -750,7 +750,7 @@ export function postgresDb(url: string): Db {
         and (${since ?? null}::timestamptz is null or first_seen >= ${since ?? null}::timestamptz
           or (signal_kind = 'hiring' and signal_at >= ${since ?? null}::timestamptz))
         order by score desc, id limit ${limit}`;
-      return rows.map((r) => r.data);
+      return rows.map((r) => r.data).filter(reachable); // an older deployment may just have dropped an email
     },
     async searchVenues({ near: p, radiusKm, role, sector, limit }) {
       await freshFacts();
@@ -773,12 +773,20 @@ export function postgresDb(url: string): Db {
     async dashRevision(orgId, userId) {
       // xmin changes on every committed update, so edits, deletes and opt-outs always show, whichever
       // instance made them. Two short strings come back however much there is to check.
-      return (await one(sql`select
+      const read = () => one(sql`select
+        exists(select 1 from venues where facts_at is null or facts_at < updated_at) as stale,
         (select md5(coalesce(string_agg(id || ':' || xmin::text, ',' order by id), '')) from venues) as venues,
         md5(concat_ws('|',
           (select string_agg(id || ':' || xmin::text, ',' order by id) from leads where org_id = ${orgId}),
           (select xmin::text from searches where org_id = ${orgId} and user_id = ${userId}),
-          (select handle_hash is not null from members where org_id = ${orgId} and user_id = ${userId})::text)) as mine`))!;
+          (select handle_hash is not null from members where org_id = ${orgId} and user_id = ${userId})::text)) as mine`);
+      let r = (await read())!;
+      // Rows an older deployment saved: work them out now, or a 304 would hide the change.
+      if (r.stale) {
+        await freshFacts(true);
+        r = (await read())!;
+      }
+      return { venues: r.venues, mine: r.mine };
     },
     async venuePage(afterId, limit) {
       return (await sql`select data from venues where id > ${afterId} order by id limit ${limit}`).map((r) => r.data);

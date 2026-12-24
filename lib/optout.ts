@@ -20,8 +20,12 @@ export async function optOut(kind: OptOut, value: string): Promise<{ removed: nu
     const page = await db().venuePage(after, 500);
     if (!page.length) break;
     after = page[page.length - 1].id;
-    const changed = page.filter((v) => v.people?.some((p) => p.name.toLowerCase() === key));
-    for (const v of changed) dropPerson(v, key, addressOf);
+    // Every venue: their address can be kept where their name isn't.
+    const changed = page.filter((v) => {
+      const before = JSON.stringify(v);
+      dropPerson(v, key, addressOf);
+      return JSON.stringify(v) !== before;
+    });
     await db().saveVenues(changed);
     removed += changed.length;
   }

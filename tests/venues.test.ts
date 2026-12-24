@@ -181,6 +181,16 @@ test("a privacy objection removes a venue or a person and they are never collect
   const again = applyResearch(cleared, { contact: { ...contact }, people: [{ ...gm }] }, null, now, new Set(["ada marsh"]));
   assert.doesNotMatch(JSON.stringify(again), /marsh/i);
 
+  // An address left where their name isn't stored goes too, with the notes about it; a namesake's doesn't.
+  const stray = { email: "zoe.lark@strayaddress.co.uk", via: "hunter" as const, verified: { email: "zoe.lark@strayaddress.co.uk", status: "valid" as const, at: now.toISOString() } };
+  await absorb([{ ...fsa("Stray Address", "sa1"), contact: stray }, { ...fsa("Other Zoe", "oz1"), contact: { email: "zoe@otherzoe.co.uk" } }], ["W1F", "W1F"], now);
+  assert.deepEqual(await optOut("person", "Zoe Lark"), { removed: 1 });
+  const [gone] = await stored("strayaddress");
+  assert.deepEqual([gone.contact?.email, gone.contact?.via, gone.contact?.verified], [undefined, undefined, undefined]);
+  assert.equal((await stored("otherzoe"))[0].contact?.email, "zoe@otherzoe.co.uk");
+  const page = applyResearch(gone, { contact: { email: stray.email, emails: [stray.email] }, people: [] }, null, now, new Set(["zoe lark"]));
+  assert.doesNotMatch(JSON.stringify(page), /lark/i, "not collected again from a page without the name");
+
   // Nor does a live job search show a venue that objected.
   const { findLeads } = await import("../lib/leads.ts");
   t.mock.method(globalThis, "fetch", async () => Response.json({ results: [{ id: 1, title: "Mixologist", company: { display_name: "Quiet Corner" }, created: now.toISOString(), location: { display_name: "London" } }] }));

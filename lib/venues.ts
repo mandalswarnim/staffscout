@@ -168,7 +168,7 @@ export function factsOf(v: Venue): VenueFacts {
     ready: reachable(v),
     roles: Object.keys(ROLE_ALIASES).filter((role) => fitsVenue(v, role)),
     kind: s?.kind ?? null,
-    at: s?.at ?? null,
+    at: s && Number.isFinite(Date.parse(s.at)) ? new Date(s.at).toISOString() : null, // one bad date must not break a read
     londonKm: has(v) ? km(LONDON, v) : null,
   };
 }
