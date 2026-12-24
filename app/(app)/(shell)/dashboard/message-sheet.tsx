@@ -126,6 +126,7 @@ export default function MessageSheet({
     try {
       await navigator.clipboard.writeText(value);
       setCopied(what);
+      if (what === "message") setOpened(true);
       setNote("");
       setTimeout(() => setCopied(""), 2500);
     } catch {

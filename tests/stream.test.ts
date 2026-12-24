@@ -7,7 +7,7 @@ import { eventStream } from "../lib/chat/sse.ts";
 import type { StreamEvent } from "../lib/chat/types.ts";
 import { ctx } from "./helpers.ts";
 
-// Streaming to the app and bubbles to iMessage. No keys, no network.
+// Streaming to the app. No keys, no network.
 
 process.env.CONTACT_LOOKUP = "off";
 

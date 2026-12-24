@@ -10,7 +10,7 @@ import type { Summary } from "./collect.ts";
 import { allowance, hunt, wantsHunter } from "./hunter.ts";
 
 // Nightly contact research (/api/cron/collect?source=enrich): the best venues get their website,
-// email, phone and named managers looked up ahead of time, so a text "pitch 1" answers instantly.
+// email, phone and named managers looked up ahead of time, so "pitch 1" answers instantly.
 
 const RECHECK_DAYS = 14; // often enough to notice a new job on a venue's own site
 // Raise when research gets better: venues researched by an older version are redone first.
