@@ -305,8 +305,8 @@ export default function MessageSheet({
               )}
               {msg.test && (
                 <p className="block text-sm text-muted-foreground">
-                  Test mode is on, so this goes to your own inbox, not to {msg.company}. Tick “Send emails to
-                  venues” in Settings to change that.
+                  Test mode is on, so this goes to your own inbox, not to {msg.company}. You can
+                  forward it to them yourself.
                 </p>
               )}
             </div>

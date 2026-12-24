@@ -10,9 +10,11 @@ import type { Org } from "@/lib/types.ts";
 export default function Profile({
   initial,
   ro,
+  sendingOff,
 }: {
   initial: Pick<Org, "name" | "senderName" | "pitch" | "proof" | "replyTo" | "outreachLive">;
   ro: boolean;
+  sendingOff: boolean;
 }) {
   const [org, update] = useState(initial);
   return (
@@ -91,6 +93,12 @@ export default function Profile({
             instead.
           </span>
         </Label>
+        {sendingOff && (
+          <p className="text-muted-foreground">
+            Sending to venues is switched off for everyone at the moment, so every email comes to your own inbox, ticked
+            or not. You can forward it to the venue yourself.
+          </p>
+        )}
         <div className="flex">
           <Button type="submit">Save</Button>
         </div>

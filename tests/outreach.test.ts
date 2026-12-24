@@ -96,7 +96,7 @@ test("a kitchen porter request searches for porters and drops chef ads", async (
   assert.doesNotMatch(reply, /Elm Hotel|Sous Chef/);
 });
 
-test("a new agency: 7-day trial, emails go to venues, but never without its own inbox for replies", async (t) => {
+test("a new agency: 14-day trial, emails go to venues, but never without its own inbox for replies", async (t) => {
   process.env.RESEND_API_KEY = "re_test";
   delete process.env.OUTREACH_TEST_MODE;
   const sent: any[] = [];
@@ -107,8 +107,8 @@ test("a new agency: 7-day trial, emails go to venues, but never without its own 
   const org = await db().ensureOrg("org_fresh", "Fresh Agency");
   assert.equal(org.outreachLive, true);
   const days = (Date.parse(org.trialEndsAt) - Date.now()) / 86_400_000;
-  assert.ok(days > 6.9 && days <= 7, `trial is ${days} days`);
-  assert.equal(PLAN.trialDays, 7);
+  assert.ok(days > 13.9 && days <= 14, `trial is ${days} days`);
+  assert.equal(PLAN.trialDays, 14);
 
   const mail = { subject: "Hi", text: "Hello" };
   const noInbox = await sendEmail("gm@venue.co.uk", mail, { ...org, replyTo: "" });

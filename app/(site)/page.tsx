@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import { publicStats } from "@/lib/stats.ts";
+import { subscriptionsOpen } from "@/lib/billing.ts";
 import { COMPANY } from "@/lib/company.ts";
 import Mirror from "../mirror.tsx";
 import HeroDemo from "../_landing/hero-demo.tsx";
@@ -30,13 +31,13 @@ const STEPS = [
   },
   {
     you: "email 1",
-    what: "Send it, or don’t.",
-    then: "It emails the venue from your agency, with replies coming to your own inbox. Want to see what would go out first? Switch on test mode in Settings and every email comes to you instead.",
+    what: "Send it yourself, or don’t.",
+    then: "It emails the finished message to your own inbox. Read it, then forward it to the venue from your own address, so replies come straight back to you.",
   },
   {
     you: "won 1",
     what: "Keep track as things move.",
-    then: "Every venue you’ve contacted, met or won goes into one pipeline that your whole team shares. You can see it by texting “pipeline”, or in the web dashboard.",
+    then: "Every venue you’ve contacted, met or won goes into one pipeline. You can see it by texting “pipeline”, or in the web dashboard.",
   },
 ];
 
@@ -47,7 +48,7 @@ const FAQ = [
   },
   {
     q: "Will it email venues without me knowing?",
-    a: "No. It only sends what you tell it to, it’s capped at 100 emails a day (20 during the free trial), and it never writes to anyone who has asked it to stop. Test mode in Settings sends every email to your own inbox instead.",
+    a: "No. Messages go to your own inbox, and you decide whether to forward them to the venue.",
   },
   {
     q: "Do I need to install anything?",
@@ -55,11 +56,13 @@ const FAQ = [
   },
   {
     q: "Can my team use it?",
-    a: `Yes, up to ${PLAN.seats} people on one plan. Everyone shares the agency’s pipeline, and each venue shows who’s looking after it.`,
+    a: "The plan covers one person for now.",
   },
   {
     q: "What happens when the trial ends?",
-    a: `We don’t take a card for the trial. After ${PLAN.trialDays} days, choose the plan to keep going. If you don’t, StaffScout stops replying, and your pipeline is kept in case you come back.`,
+    a: subscriptionsOpen()
+      ? `We don’t take a card for the trial. After ${PLAN.trialDays} days, choose the plan to keep going. If you don’t, StaffScout stops replying, and your pipeline is kept in case you come back.`
+      : `We don’t take a card for the trial. New subscriptions are paused at the moment, so after ${PLAN.trialDays} days StaffScout stops replying, and your pipeline is kept.`,
   },
   {
     q: "What do you do with our data?",
@@ -70,6 +73,7 @@ const FAQ = [
 export default async function Home() {
   // Signed-in members only see this page through /?home; give them a way back to the app.
   const [stats, { userId }] = await Promise.all([publicStats(), auth()]);
+  const open = subscriptionsOpen();
   return (
     <div className="lp aurora">
       <LandingMotion />
@@ -107,7 +111,7 @@ export default async function Home() {
                 <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
                 <a href="#try" className="hero__more">Try it here</a>
               </p>
-              <p className="hero__fine">No card needed. Then £{PLAN.price} a month for up to {PLAN.seats} people.</p>
+              <p className="hero__fine">{open ? <>No card needed. Then £{PLAN.price} a month for one person.</> : "No card needed. New subscriptions are paused at the moment."}</p>
             </div>
           </div>
           <div className="hero__demo">
@@ -172,11 +176,12 @@ export default async function Home() {
           <h2 id="cost-h">What it costs</h2>
           <div className="sec__body prose">
             <p className="price">
-              <b className="fig">£{PLAN.price}</b> a month for your agency.
+              <b className="fig">£{PLAN.price}</b> a month for one person.
             </p>
             <p>
-              That covers up to {PLAN.seats} people and everything StaffScout does: live London venues, rankings, pitches, venue contact details, email outreach of up to 100 a day (20 during the free trial), the text agent and the dashboard. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
+              That covers everything StaffScout does: live London venues, rankings, pitches, venue contact details, the text agent and the dashboard. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
             </p>
+            {!open && <p>New subscriptions are paused at the moment. You can still start a free trial.</p>}
             <Roi />
             <p className="hero__act">
               <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>

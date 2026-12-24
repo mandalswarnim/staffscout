@@ -10,7 +10,7 @@ create table if not exists orgs (
   proof text not null default '',              -- optional proof point added to every pitch
   reply_to text not null default '',           -- agency inbox: replies and test-mode emails go here
   outreach_live boolean not null default true, -- false = test mode: every email goes to reply_to, never to the venue
-  trial_ends_at timestamptz not null default now() + interval '7 days',
+  trial_ends_at timestamptz not null default now() + interval '14 days',
   stripe_customer_id text unique,
   stripe_subscription_id text,
   sub_status text,                             -- Stripe subscription status
@@ -137,9 +137,9 @@ create table if not exists optouts (
   primary key (kind, value)
 );
 
--- New agencies: a 7-day trial, and emails go to the venues (test mode is opt-in from Settings).
+-- New agencies: a 14-day trial, and emails go to the venues (test mode is opt-in from Settings).
 -- Changing a default leaves existing rows alone.
-alter table orgs alter column trial_ends_at set default now() + interval '7 days';
+alter table orgs alter column trial_ends_at set default now() + interval '14 days';
 alter table orgs alter column outreach_live set default true;
 
 -- The public demo on the landing page. It never expires and only ever sees sample data.

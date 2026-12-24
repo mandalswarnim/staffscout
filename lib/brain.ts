@@ -527,7 +527,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
         await save();
         if (!res.ok) return say("email", [`Not sent: ${res.error}`], [Q.call(n)]);
         if (!live) {
-          return say("email", [`Test mode: sent the ${lead.company} email to your own inbox, not the venue, and marked it as contacted. Tick "Send emails to venues" in Settings when you're ready.`], [Q.today, Q.venues]);
+          return say("email", [`Test mode: sent the ${lead.company} email to your own inbox, not the venue, and marked it as contacted. You can forward it to them yourself.`], [Q.today, Q.venues]);
         }
         return say("email", [
           `Sent to ${contact.email}. I've marked ${lead.company} as contacted and I'll remind you to follow up in 3 days.`,
