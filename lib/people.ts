@@ -1,4 +1,4 @@
-import type { Person } from "./types.ts";
+import type { Person, Venue } from "./types.ts";
 
 // Who an agency should ask for when offering staff: the people who hire, then whoever runs the
 // venue day to day. Company directors (Companies House) are kept for checks but never offered:
@@ -47,4 +47,18 @@ export function whoToAsk(people: Person[] = []): Person[] {
 export function askForLine(people: Person[] = []): string {
   const p = whoToAsk(people)[0];
   return p ? `${p.name} (${p.role}${p.email ? `, ${p.email}` : ""})` : "the General Manager";
+}
+
+/**
+ * Takes a person who objected off a venue: their name, and any address that is theirs (given on the
+ * page beside their name, or spelling it), wherever the venue keeps it. `name` in lower case.
+ */
+export function dropPerson(v: Pick<Venue, "people" | "contact">, name: string, spells: (email: string, name: string) => boolean): void {
+  const own = new Set((v.people ?? []).filter((p) => p.name.toLowerCase() === name && p.email).map((p) => p.email!.toLowerCase()));
+  const theirs = (e: string) => own.has(e.toLowerCase()) || spells(e, name);
+  v.people = v.people?.filter((p) => p.name.toLowerCase() !== name);
+  if (!v.contact) return;
+  const emails = v.contact.emails?.filter((e) => !theirs(e));
+  if (v.contact.emails) v.contact.emails = emails?.length ? emails : undefined;
+  if (v.contact.email && theirs(v.contact.email)) v.contact.email = emails?.[0];
 }

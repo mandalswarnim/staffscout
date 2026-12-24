@@ -21,12 +21,14 @@ const LABELS: Record<StatKey, string> = {
   won: "contracts won",
 };
 
-const TTL_MS = 5 * 60_000;
+// The homepage must never wait for, wake or depend on the database, so these are off until there is
+// something worth showing (PUBLIC_STATS=on), and then counted once a day per instance.
+const TTL_MS = 24 * 3600_000;
 let cache: { at: number; stats: Stat[] } | undefined;
 
 async function count(): Promise<Record<StatKey, number> | null> {
   const url = process.env.DATABASE_URL;
-  if (!url) return null;
+  if (!url || process.env.PUBLIC_STATS !== "on") return null;
   const sql = neon(url);
   const [row] = await sql`
     select
@@ -37,7 +39,7 @@ async function count(): Promise<Record<StatKey, number> | null> {
   return row as Record<StatKey, number>;
 }
 
-/** Counters that have cleared their floor, newest at most five minutes old. Never throws. */
+/** Counters that have cleared their floor, at most a day old. Never throws. */
 export async function publicStats(now = Date.now()): Promise<Stat[]> {
   if (cache && now - cache.at < TTL_MS) return cache.stats;
   let stats: Stat[] = [];

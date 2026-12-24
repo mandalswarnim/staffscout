@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Turn } from "./types.ts";
 
 // Stable pseudonymous id for an iMessage handle (phone number or Apple ID email). Handles are
@@ -9,6 +9,25 @@ export function hashUser(handle: string): string {
   if (!secret && process.env.NODE_ENV === "production") throw new Error("HASH_SECRET is not set.");
   const norm = handle.trim().toLowerCase().replace(/^(\+?\d[\d\s().-]+)$/, (h) => h.replace(/[\s().-]/g, ""));
   return "u_" + createHmac("sha256", secret || "staffscout-dev").update(norm).digest("hex").slice(0, 24);
+}
+
+/** Signs text we hand to a browser and expect back unchanged (the demo's sample state). */
+export function sign(text: string): string {
+  const secret = process.env.HASH_SECRET;
+  if (!secret && process.env.NODE_ENV === "production") throw new Error("HASH_SECRET is not set.");
+  return createHmac("sha256", secret || "staffscout-dev").update("signed:" + text).digest("base64url");
+}
+export function signed(text: string, signature: string): boolean {
+  const want = Buffer.from(sign(text));
+  const given = Buffer.from(signature);
+  return given.length === want.length && timingSafeEqual(given, want);
+}
+
+/** Replaces the given people's names (whole, and first name alone) before text goes to the AI provider. */
+export function maskNames(text: string, names: string[], as = "[name]"): string {
+  const parts = [...new Set(names.flatMap((n) => [n.trim(), n.trim().split(/\s+/)[0]]))].filter((n) => n.length >= 3).sort((a, b) => b.length - a.length);
+  for (const n of parts) text = text.replace(new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "gu"), as);
+  return text;
 }
 
 export function redact(text: string): string {

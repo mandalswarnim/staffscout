@@ -6,7 +6,7 @@ import { normaliseRole } from "../jobs.ts";
 import { STAGE_WORD, type Action, type Target } from "../brain.ts";
 import { factsFor } from "./facts.ts";
 import { plain } from "./format.ts";
-import { redact } from "../privacy.ts";
+import { maskNames, redact } from "../privacy.ts";
 
 // The AI layer: one LLM call reads a free-text message and picks ONE action from a fixed list,
 // returning JSON { action, args, say, quick }. The result is checked strictly here before anything
@@ -275,11 +275,13 @@ export async function understand(
     store.pipeline(ctx.org.id),
     factsFor(ctx.org, ctx.userId, store),
   ]);
+  // The AI never gets the names of venue staff, including ones in our own earlier replies ("Ask for ...").
+  const names = [...s.leads, ...pipeline].flatMap((l) => l.people ?? []).map((p) => p.name);
   const messages: LlmMessage[] = [
     { role: "system", content: system(ctx.org) },
-    ...history.map((t: Turn): LlmMessage => ({ role: t.role === "user" ? "user" : "assistant", content: t.text.slice(0, 600) })),
+    ...history.map((t: Turn): LlmMessage => ({ role: t.role === "user" ? "user" : "assistant", content: maskNames(t.text, names).slice(0, 600) })),
     // Phone numbers and email addresses are masked, as in stored turns; validate() reads the original.
-    { role: "user", content: context(redact(text), s, pipeline, facts) },
+    { role: "user", content: context(maskNames(redact(text), names), s, pipeline, facts) },
   ];
   const r = await llm(messages, { json: true, timeoutMs, maxTokens: 350, temperature: 0.3, ...(onSay ? { onDelta: sayStreamer(onSay) } : {}) });
   if (!r) return null;

@@ -5,7 +5,7 @@ type Turn = { at: string; role: "user" | "agent"; text: string };
 
 const TRIES = ["hotels hiring chefs", "pitch 1", "security in Shoreditch", "pipeline"];
 
-// Each mounted chat has its own transcript. Only the sample demo needs a session token.
+// Each mounted chat has its own transcript. The sample demo's state comes back with each reply.
 type Props = { onSent?: () => void; brainUrl?: string; tries?: string[]; initial?: string; placeholder?: string };
 export default function Mirror({ onSent, brainUrl = "/api/brain", tries = TRIES, initial = "hotels hiring chefs", placeholder = "Try: security in Shoreditch" }: Props = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -14,7 +14,7 @@ export default function Mirror({ onSent, brainUrl = "/api/brain", tries = TRIES,
   const [help, setHelp] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
 
-  const demoToken = useRef("");
+  const demoState = useRef<string | undefined>(undefined); // signed by the server; sample data only
   useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -27,15 +27,15 @@ export default function Mirror({ onSent, brainUrl = "/api/brain", tries = TRIES,
     const at = new Date().toISOString();
     setTurns((t) => [...t, { at, role: "user", text: msg }]);
     try {
-      if (brainUrl === "/api/brain") demoToken.current ||= crypto.randomUUID();
-      const r = await fetch(brainUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: msg, session: demoToken.current || undefined }) });
+      const r = await fetch(brainUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: msg, state: demoState.current }) });
       if (r.status === 429) {
         setHelp((await r.json().catch(() => ({}))).error ?? "Too many messages. Try again in a minute.");
         setBusy(false);
         return;
       }
       if (!r.ok) throw new Error();
-      const { reply } = await r.json();
+      const { reply, state } = await r.json();
+      demoState.current = state;
       setTurns((t) => [...t, { at, role: "agent", text: String(reply ?? "") }]);
       setText("");
     } catch {

@@ -105,3 +105,24 @@ test("the dashboard knows whether the member has iMessage connected, and buttons
   assert.match(r.command ?? "", /^pitch \d+$/);
   delete process.env.LINQ_PHONE_NUMBER;
 });
+
+test("dashboard: an unchanged one is not sent again, and the tag never matches another member, agency or a lapsed trial", async () => {
+  const { dashboardIfChanged } = await import("../lib/dashboard.ts");
+  const v = await seed();
+  const me = await ctx("user_tag", "org_tag");
+  const first = await dashboardIfChanged(me, null);
+  assert.ok(first.dash);
+  assert.equal((await dashboardIfChanged(me, first.tag)).dash, null);
+
+  assert.ok((await dashboardIfChanged(await ctx("user_tag2", "org_tag"), first.tag)).dash);
+  assert.ok((await dashboardIfChanged(await ctx("user_tag", "org_tag2"), first.tag)).dash);
+  const lapsed = { ...me, org: { ...me.org, trialEndsAt: new Date(Date.now() - 1000).toISOString() } };
+  assert.ok((await dashboardIfChanged(lapsed, first.tag)).dash);
+
+  await setStage(me, v.id, "contacted");
+  const second = await dashboardIfChanged(me, first.tag);
+  assert.equal(second.dash?.pipeline[0].status, "contacted");
+  await db().deleteVenues([v.id]);
+  const third = await dashboardIfChanged(me, second.tag);
+  assert.equal(third.dash?.today.some((l) => l.id === v.id), false, "a removed venue goes at once");
+});

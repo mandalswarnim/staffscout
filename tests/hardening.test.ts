@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryDb } from "../lib/db.ts";
 import { demoReply } from "../lib/demo.ts";
+import { ready } from "../lib/ready.ts";
 import { publicAddress, safeUrl, venueFetch, venueTransport } from "../lib/venue-fetch.ts";
 import { GET } from "../app/api/turns/route.ts";
 
@@ -36,14 +37,37 @@ test("concurrent reservations respect both shared and individual caps", async ()
   assert.equal(await store.usageSince("demo", "demo", new Date(0)), 12);
 });
 
-test("demo tabs have independent searches and pipelines and no public history", async () => {
-  const store = memoryDb();
-  const ask = (tab: string, text: string) => demoReply(tab, text, store);
-  await ask("a", "hotels hiring chefs");
-  const empty = await ask("b", "pipeline");
-  assert.notEqual(await ask("a", "call 1"), await ask("b", "call 1"));
-  assert.notEqual(await ask("a", "pipeline"), empty);
-  assert.equal(await ask("b", "pipeline"), empty);
-  assert.deepEqual(await store.pipeline("demo"), []);
+test("demo: each tab keeps its own signed state, with no database, AI or shared history", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => assert.fail("the demo called an outside service"));
+  process.env.LLM_BASE_URL = "https://llm.test/v1";
+  process.env.LLM_API_KEY = "k";
+  t.after(() => {
+    delete process.env.LLM_BASE_URL;
+    delete process.env.LLM_API_KEY;
+  });
+  const a1 = await demoReply("hotels hiring chefs");
+  const a2 = await demoReply("pitch 1", a1.state);
+  assert.match(a2.reply, /^Draft for /);
+  assert.match((await demoReply("pipeline", a2.state)).reply, /Your venues \(1\)/);
+  const empty = (await demoReply("pipeline")).reply;
+  assert.match(empty, /Nothing on your list yet/, "another tab starts afresh");
+  assert.match((await demoReply("email 1", a2.state)).reply, /not the demo/);
+
+  const [mac, body] = a2.state.split(".");
+  const forged = Buffer.from(Buffer.from(body, "base64url").toString().replaceAll("Hotel", "Forged")).toString("base64url");
+  for (const bad of [`${mac}.${forged}`, body, "x.y", "", 7, null, "a".repeat(100_000)]) {
+    assert.equal((await demoReply("pipeline", bad)).reply, empty, "a changed token is ignored");
+  }
+  assert.equal((await demoReply("pipeline", a2.state, Date.now() + 2 * 3600_000)).reply, empty, "an old one expires");
   assert.deepEqual(await GET().json(), { turns: [] });
+});
+
+test("readiness says what is wrong without repeating the error", async () => {
+  const fail = (message: string) => ready(Date.now(), { status: async () => { throw new Error(message); } });
+  assert.equal((await fail("Server error (HTTP status 402): exceeded the quota")).database, "quota used up");
+  const down = await fail("connect ECONNREFUSED ep-secret-host.neon.tech");
+  assert.deepEqual([down.ready, down.database], [false, "unreachable"]);
+  assert.doesNotMatch(JSON.stringify(down), /secret-host/);
+  const at = (hours: number) => ready(Date.now(), { status: async () => ({ venuesSavedAt: new Date(Date.now() - hours * 36e5).toISOString() }) });
+  assert.deepEqual([(await at(8)).ready, (await at(8)).nightlyLate, (await at(40)).nightlyLate], [true, false, true]);
 });

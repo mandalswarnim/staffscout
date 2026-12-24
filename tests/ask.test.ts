@@ -45,5 +45,5 @@ test("'Write to <venue>' drafts for that venue by name; a name it can't find is 
   assert.match(await handle(u, "write to Nowhere In Particular"), /couldn't find nowhere in particular/i);
   // Numbers still work exactly as before.
   await handle(u, "pitch 1");
-  assert.match(await handle(u, "edit 1 shorter"), /New draft/);
+  assert.match(await handle(u, "edit 1 shorter"), /unchanged/, "with no AI to rewrite it, the reply says so");
 });

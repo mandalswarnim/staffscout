@@ -1,8 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import type { Lead, Org, Profile, Turn, Venue } from "./types.ts";
 import type { QuickReply } from "./chat/types.ts";
 import { km, type Point } from "./geo.ts";
+import { foundSince, londonDay, trendOf, type Day } from "./overview.ts";
+import { factsKey, factsOf } from "./venues.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
@@ -23,13 +25,11 @@ const stateOf = (s: Search) => ({ quick: s.quick, pending: s.pending, undo: s.un
 const searchOf = (s: Search): Search => ({ leads: s.leads, ...(s.selected ? { selected: s.selected } : {}), ...JSON.parse(JSON.stringify(stateOf(s))) });
 export type Billing = { customerId?: string; subscriptionId?: string; status?: string; periodStart?: string | null; periodEnd?: string | null };
 
-export type DemoState = { search: Search; pipeline: Lead[] };
-
 export interface Db {
-  demoState(id: string): Promise<DemoState | null>;
-  saveDemoState(id: string, state: DemoState): Promise<void>;
   pruneDemo(): Promise<void>;
   reserveUsage(orgId: string, kind: string, since: Date, limit: number, client?: string): Promise<boolean>;
+  /** The signed-in member's agency, recording their membership. Null when the agency has no row yet. */
+  memberOrg(userId: string, orgId: string, role: string): Promise<Org | null>;
   ensureOrg(id: string, name?: string): Promise<Org>;
   getOrg(id: string): Promise<Org | null>;
   orgByCustomer(customerId: string): Promise<Org | null>;
@@ -82,10 +82,22 @@ export interface Db {
   saveVenues(venues: Venue[]): Promise<void>;
   /** Venues within `radiusKm` of a point, best score first. Venues with no known place are left out. */
   venuesNear(p: Point, radiusKm: number, limit: number): Promise<Venue[]>;
+  /** Counts over every London venue that needs staff, worked out in the database. */
+  venueOverview(now: number): Promise<VenueOverview>;
+  /** London venues ready to pitch, best score first. */
+  readyVenues(o: ReadyQuery): Promise<Venue[]>;
+  /** Venues that need staff and fit a role near a point: ready ones first, then best score. */
+  searchVenues(o: VenueSearch): Promise<{ venues: Venue[]; total: number; hiring: number }>;
+  /** The best-scored London venue whose name contains this name key. */
+  venueNamed(key: string): Promise<Venue | null>;
+  /** Short strings that change when what a member's dashboard shows changes. */
+  dashRevision(orgId: string, userId: string): Promise<{ venues: string; mine: string }>;
   /** Every venue, `limit` at a time, in id order after `afterId`. */
   venuePage(afterId: string, limit: number): Promise<Venue[]>;
   deleteVenues(ids: string[]): Promise<void>;
-  /** Best-scored venues whose contact was never researched, not since `checkedBefore` (ISO), or by an older research `version`. */
+  /** Whether the store answers, and when a venue was last saved (the nightly run saves hundreds). */
+  status(): Promise<{ venuesSavedAt: string | null }>;
+  /** Best-scored leads whose contact was never researched, not since `checkedBefore` (ISO), or by an older research `version`. */
   venuesToEnrich(checkedBefore: string, limit: number, version?: number): Promise<Venue[]>;
   /** Privacy objections: a venue (by name key) or a person (by name) is never collected again.
    *  Kind "email": an address that hard-bounced, never collected or emailed again. */
@@ -97,6 +109,12 @@ export interface Db {
 
 export type OptOut = "venue" | "person" | "email" | "rival"; // rival: a staffing or guarding firm's name_key
 const optKey = (value: string) => value.trim().toLowerCase();
+
+export type VenueOverview = { leads: number; ready: number; found: number; trend: Day[] };
+export type ReadyQuery = { limit: number; /** leave these venues out */ not?: string[]; /** only venues first seen, or with a job ad, since this ISO time */ since?: string };
+export type VenueSearch = { near: Point; radiusKm: number; role: string; sector?: Venue["sector"]; limit: number };
+/** How far from the centre a venue still counts as London. */
+const LONDON_KM = 25;
 
 const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
   list
@@ -136,7 +154,6 @@ export function memoryDb(): Db {
   const searches = new Map<string, Search>();
   const turns = new Map<string, Turn[]>();
   const spend: { model: string; tokensIn: number; tokensOut: number; usd: number; at: number }[] = [];
-  const sessions = new Map<string, { state: DemoState; at: number }>();
   const usage: { client?: string; orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
   const seen = new Set<string>();
@@ -151,7 +168,16 @@ export function memoryDb(): Db {
   const key = (a: string, b: string) => `${a}|${b}`;
   const clone = <T>(v: T): T => structuredClone(v);
 
+  const inLondon = () => [...venues.values()].map((v) => ({ v, f: factsOf(v) })).filter(({ f }) => f.londonKm != null && f.londonKm <= LONDON_KM);
+  const best = (a: Venue, b: Venue) => (b.score ?? 0) - (a.score ?? 0) || (a.id < b.id ? -1 : 1);
+  const digest = (x: unknown) => createHash("md5").update(JSON.stringify(x) ?? "").digest("hex");
+
   return {
+    async memberOrg(userId, orgId, role) {
+      if (!orgs.has(orgId)) return null;
+      await this.upsertMember(userId, orgId, role);
+      return clone(orgs.get(orgId)!);
+    },
     async ensureOrg(id, name) {
       if (!orgs.has(id)) orgs.set(id, blankOrg(id, name));
       else if (name && !orgs.get(id)!.name) orgs.get(id)!.name = name;
@@ -291,15 +317,7 @@ export function memoryDb(): Db {
     async recentTurns(orgId, n) {
       return clone((turns.get(orgId) ?? []).slice(-n));
     },
-    async demoState(id) {
-      const row = sessions.get(id);
-      return row && row.at > Date.now() - 3600000 ? clone(row.state) : null;
-    },
-    async saveDemoState(id, state) {
-      sessions.set(id, { state: clone(state), at: Date.now() });
-    },
     async pruneDemo() {
-      for (const [id, row] of sessions) if (row.at <= Date.now() - 3600000) sessions.delete(id);
       for (const row of usage) if (row.client && row.at < Date.now() - 60000) delete row.client;
     },
     async reserveUsage(orgId, kind, since, limit, client) {
@@ -359,8 +377,41 @@ export function memoryDb(): Db {
     async venuesNear(p, radiusKm, limit) {
       return clone(near([...venues.values()], p, radiusKm, limit));
     },
+    async venueOverview(now) {
+      const leads = inLondon().filter(({ f }) => f.lead);
+      const list = leads.map(({ v }) => v);
+      return { leads: list.length, ready: leads.filter(({ f }) => f.ready).length, found: foundSince(list, now), trend: trendOf(list, now) };
+    },
+    async readyVenues({ limit, not = [], since }) {
+      return clone(
+        inLondon()
+          .filter(({ v, f }) => f.ready && !not.includes(v.id) && (!since || v.firstSeen >= since || (f.kind === "hiring" && f.at! >= since)))
+          .map(({ v }) => v)
+          .sort(best)
+          .slice(0, limit),
+      );
+    },
+    async searchVenues({ near: p, radiusKm, role, sector, limit }) {
+      const hits = [...venues.values()]
+        .map((v) => ({ v, f: factsOf(v) }))
+        .filter(({ v, f }) => f.lead && v.lat != null && v.lon != null && km(p, { lat: v.lat, lon: v.lon }) <= radiusKm && (role === "any" || f.roles.includes(role)) && (!sector || v.sector === sector))
+        .sort((a, b) => Number(b.f.ready) - Number(a.f.ready) || best(a.v, b.v));
+      return { venues: clone(hits.slice(0, limit).map(({ v }) => v)), total: hits.length, hiring: hits.filter(({ f }) => f.kind === "hiring").length };
+    },
+    async venueNamed(key) {
+      return clone(inLondon().map(({ v }) => v).filter((v) => v.nameKey.includes(key)).sort(best)[0] ?? null);
+    },
+    async dashRevision(orgId, userId) {
+      return {
+        venues: digest([...venues.values()]),
+        mine: digest([[...(leads.get(orgId)?.values() ?? [])], searches.get(key(orgId, userId)), !!members.get(key(userId, orgId))?.handle]),
+      };
+    },
     async venuePage(afterId, limit) {
       return clone([...venues.values()].filter((v) => v.id > afterId).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit));
+    },
+    async status() {
+      return { venuesSavedAt: [...venues.values()].map((v) => v.updatedAt).sort().at(-1) ?? null };
     },
     async deleteVenues(ids) {
       for (const id of ids) venues.delete(id);
@@ -368,7 +419,7 @@ export function memoryDb(): Db {
     async venuesToEnrich(checkedBefore, limit, version = 0) {
       return clone(
         [...venues.values()]
-          .filter((v) => (v.contact?.checkedAt ?? "") < checkedBefore || (v.contact?.v ?? 0) < version)
+          .filter((v) => factsOf(v).lead && ((v.contact?.checkedAt ?? "") < checkedBefore || (v.contact?.v ?? 0) < version))
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
           .slice(0, limit),
       );
@@ -421,11 +472,49 @@ function toOrg(r: any): Org {
 
 export function postgresDb(url: string): Db {
   const sql = neon(url);
-  // One bounded cache per warm instance. Only public venue rows, never agency data.
-  let venueCache: { key: string; revision: string; venues: Venue[] } | undefined;
   const one = async (q: Promise<any[]>) => (await q)[0] ?? null;
+  const factsSql = (v: Venue) => {
+    const f = factsOf(v);
+    return [f.lead, f.ready, f.roles, f.kind, f.at, iso(v.firstSeen) ?? null, f.londonKm] as const;
+  };
+
+  // Works out the facts of rows that lack them: once after this version is first deployed, and after
+  // anything that changed a venue without them (dropEmail, or an older deployment still running).
+  // Usually a single "none" from an instance's first venue read, and again at most every 10 minutes.
+  let checkedFacts = 0;
+  let checking: Promise<void> | undefined;
+  const freshFacts = async () => {
+    if (Date.now() - checkedFacts < 10 * 60_000) return;
+    await (checking ??= workOutFacts().finally(() => (checking = undefined))); // one at a time per instance
+  };
+  async function workOutFacts() {
+    for (;;) {
+      const rows = await sql`select id, data, updated_at::text as version from venues
+        where facts_key is distinct from ${factsKey()} or facts_at is null or facts_at < updated_at limit 500`;
+      if (!rows.length) break;
+      const list = rows.map((r) => ({ id: r.id as string, version: r.version as string, f: factsSql(r.data) }));
+      // Only if the row is still the one just read, so a venue saved meanwhile keeps its own facts.
+      await sql`update venues v set facts_key = ${factsKey()}, facts_at = v.updated_at, is_lead = x.is_lead, is_ready = x.is_ready,
+          roles = array(select jsonb_array_elements_text(x.roles)), signal_kind = x.signal_kind, signal_at = x.signal_at,
+          first_seen = x.first_seen, london_km = x.london_km
+        from jsonb_to_recordset(${JSON.stringify(list.map(({ id, version, f }) => ({
+          id, version, is_lead: f[0], is_ready: f[1], roles: f[2], signal_kind: f[3], signal_at: f[4], first_seen: f[5], london_km: f[6],
+        })))}::jsonb) as x(id text, version text, is_lead boolean, is_ready boolean, roles jsonb, signal_kind text, signal_at timestamptz, first_seen timestamptz, london_km double precision)
+        where v.id = x.id and v.updated_at::text = x.version`;
+      if (rows.length < 500) break;
+    }
+    checkedFacts = Date.now();
+  }
 
   return {
+    async memberOrg(userId, orgId, role) {
+      // One round trip, and no write unless the member is new or their role changed.
+      const r = await one(sql`with seen as (
+          insert into members (user_id, org_id, role) select ${userId}, id, ${role} from orgs where id = ${orgId}
+          on conflict (user_id, org_id) do update set role = excluded.role where members.role is distinct from excluded.role
+        ) select * from orgs where id = ${orgId}`);
+      return r ? toOrg(r) : null;
+    },
     async ensureOrg(id, name = "") {
       await sql`insert into orgs (id, name) values (${id}, ${name}) on conflict (id) do nothing`;
       if (name) await sql`update orgs set name = ${name} where id = ${id} and name = ''`;
@@ -558,14 +647,6 @@ export function postgresDb(url: string): Db {
       const rows = await sql`select user_id, role, text, at from turns where org_id = ${orgId} order by id desc limit ${n}`;
       return rows.reverse().map((r) => ({ at: iso(r.at)!, user: r.user_id, role: r.role, text: r.text }));
     },
-    async demoState(id) {
-      const row = await one(sql`select state from demo_sessions where id = ${id} and updated_at > now() - interval '1 hour'`);
-      return row?.state ?? null;
-    },
-    async saveDemoState(id, state) {
-      await sql`insert into demo_sessions (id, state) values (${id}, ${JSON.stringify(state)})
-        on conflict (id) do update set state = excluded.state, updated_at = now()`;
-    },
     async pruneDemo() {
       await sql`delete from demo_sessions where updated_at <= now() - interval '1 hour'`;
       await sql`update usage set demo_client = null where org_id = 'demo' and kind = 'demo'
@@ -620,10 +701,17 @@ export function postgresDb(url: string): Db {
       for (let i = 0; i < list.length; i += 50) {
         await sql.transaction(
           list.slice(i, i + 50).map(
-            (v) => sql`insert into venues (id, name_key, lat, lon, score, data, updated_at)
-              values (${v.id}, ${v.nameKey}, ${v.lat ?? null}, ${v.lon ?? null}, ${v.score ?? 0}, ${JSON.stringify(v)}, now())
-              on conflict (id) do update set name_key = excluded.name_key, lat = excluded.lat, lon = excluded.lon,
-                score = excluded.score, data = excluded.data, updated_at = now()`,
+            (v) => {
+              const f = factsSql(v);
+              return sql`insert into venues (id, name_key, lat, lon, score, data, updated_at,
+                  facts_key, facts_at, is_lead, is_ready, roles, signal_kind, signal_at, first_seen, london_km)
+                values (${v.id}, ${v.nameKey}, ${v.lat ?? null}, ${v.lon ?? null}, ${v.score ?? 0}, ${JSON.stringify(v)}, now(),
+                  ${factsKey()}, now(), ${f[0]}, ${f[1]}, ${f[2]}, ${f[3]}, ${f[4]}, ${f[5]}, ${f[6]})
+                on conflict (id) do update set name_key = excluded.name_key, lat = excluded.lat, lon = excluded.lon,
+                  score = excluded.score, data = excluded.data, updated_at = now(), facts_key = excluded.facts_key, facts_at = now(),
+                  is_lead = excluded.is_lead, is_ready = excluded.is_ready, roles = excluded.roles, signal_kind = excluded.signal_kind,
+                  signal_at = excluded.signal_at, first_seen = excluded.first_seen, london_km = excluded.london_km`;
+            },
           ),
         );
       }
@@ -631,37 +719,81 @@ export function postgresDb(url: string): Db {
     async venuesNear(p, radiusKm, limit) {
       const dLat = radiusKm / 111;
       const dLon = radiusKm / (111 * Math.cos((p.lat * Math.PI) / 180));
-      const key = JSON.stringify([p.lat, p.lon, radiusKm, limit]);
-      const cached = venueCache?.key === key ? venueCache : undefined;
-      // xmin changes on every committed row update. Check the ordered candidate set
-      // and read any changed result in one snapshot, including deletes and opt-outs.
-      // A hit returns just the revision and a null data column.
-      const rows = await sql`with candidates as materialized (
-          select id, score, xmin::text as version from venues
-          where lat between ${p.lat - dLat} and ${p.lat + dLat} and lon between ${p.lon - dLon} and ${p.lon + dLon}
-          order by score desc, id limit ${limit * 2}
-        ), snapshot as (
-          select md5(coalesce(json_agg(array[id, version] order by score desc, id)::text, '[]')) as revision
-          from candidates
-        )
-        select revision, v.data from snapshot
-        left join candidates c on revision is distinct from ${cached?.revision ?? null}
-        left join venues v on v.id = c.id`;
-      const revision = rows[0].revision as string;
-      if (cached?.revision === revision) return structuredClone(cached.venues);
-      const venues = near(rows.flatMap((r) => r.data ? [r.data] : []), p, radiusKm, limit);
-      venueCache = { key, revision, venues };
-      return structuredClone(venues);
+      // A box in SQL, then the exact circle: read a few more than asked so the corners don't eat into the limit.
+      const rows = await sql`select data from venues
+        where lat between ${p.lat - dLat} and ${p.lat + dLat} and lon between ${p.lon - dLon} and ${p.lon + dLon}
+        order by score desc, id limit ${limit * 2}`;
+      return near(rows.map((r) => r.data), p, radiusKm, limit);
+    },
+    async venueOverview(now) {
+      await freshFacts();
+      // One row per London day, kind and "found in the last day": a few dozen short rows for any number of venues.
+      const rows = await sql`select signal_kind as kind, (signal_at at time zone 'Europe/London')::date::text as day,
+          count(*)::int as n, (count(*) filter (where is_ready))::int as ready,
+          (count(*) filter (where first_seen > ${new Date(now - 24 * 3600_000).toISOString()}))::int as found
+        from venues where is_lead and london_km <= ${LONDON_KM} group by 1, 2`;
+      const trend = trendOf([], now);
+      const days = new Map(trend.map((d) => [d.day, d]));
+      const out = { leads: 0, ready: 0, found: 0, trend };
+      for (const r of rows) {
+        out.leads += r.n;
+        out.ready += r.ready;
+        out.found += r.found;
+        const d = days.get(r.day);
+        if (d && r.kind) d[r.kind as "hiring" | "new" | "event"] += r.n;
+      }
+      return out;
+    },
+    async readyVenues({ limit, not = [], since }) {
+      await freshFacts();
+      const rows = await sql`select data from venues where is_ready and london_km <= ${LONDON_KM} and id <> all(${not}::text[])
+        and (${since ?? null}::timestamptz is null or first_seen >= ${since ?? null}::timestamptz
+          or (signal_kind = 'hiring' and signal_at >= ${since ?? null}::timestamptz))
+        order by score desc, id limit ${limit}`;
+      return rows.map((r) => r.data);
+    },
+    async searchVenues({ near: p, radiusKm, role, sector, limit }) {
+      await freshFacts();
+      // The same great-circle distance as km() in lib/geo.ts.
+      const rows = await sql`with hits as (
+          select id, score, is_ready, signal_kind from venues
+          where is_lead and lat is not null and lon is not null
+            and 12742 * asin(sqrt(least(1, sin(radians(lat - ${p.lat}) / 2) ^ 2
+              + cos(radians(${p.lat})) * cos(radians(lat)) * sin(radians(lon - ${p.lon}) / 2) ^ 2))) <= ${radiusKm}
+            and (${role} = 'any' or ${role} = any(roles)) and (${sector ?? null}::text is null or data->>'sector' = ${sector ?? null})
+        ), top as (select * from hits order by is_ready desc, score desc, id limit ${limit})
+        select (select count(*) from hits)::int as total, (select count(*) from hits where signal_kind = 'hiring')::int as hiring, v.data
+        from top join venues v using (id) order by top.is_ready desc, top.score desc, top.id`;
+      return { venues: rows.map((r) => r.data), total: rows[0]?.total ?? 0, hiring: rows[0]?.hiring ?? 0 };
+    },
+    async venueNamed(key) {
+      await freshFacts();
+      return (await one(sql`select data from venues where london_km <= ${LONDON_KM} and position(${key} in name_key) > 0 order by score desc, id limit 1`))?.data ?? null;
+    },
+    async dashRevision(orgId, userId) {
+      // xmin changes on every committed update, so edits, deletes and opt-outs always show, whichever
+      // instance made them. Two short strings come back however much there is to check.
+      return (await one(sql`select
+        (select md5(coalesce(string_agg(id || ':' || xmin::text, ',' order by id), '')) from venues) as venues,
+        md5(concat_ws('|',
+          (select string_agg(id || ':' || xmin::text, ',' order by id) from leads where org_id = ${orgId}),
+          (select xmin::text from searches where org_id = ${orgId} and user_id = ${userId}),
+          (select handle_hash is not null from members where org_id = ${orgId} and user_id = ${userId})::text)) as mine`))!;
     },
     async venuePage(afterId, limit) {
       return (await sql`select data from venues where id > ${afterId} order by id limit ${limit}`).map((r) => r.data);
+    },
+    async status() {
+      return { venuesSavedAt: iso((await one(sql`select max(updated_at) as at from venues`))?.at) ?? null };
     },
     async deleteVenues(ids) {
       if (ids.length) await sql`delete from venues where id = any(${ids})`;
     },
     async venuesToEnrich(checkedBefore, limit, version = 0) {
-      const rows = await sql`select data from venues where coalesce(data->'contact'->>'checkedAt', '') < ${checkedBefore}
-        or coalesce((data->'contact'->>'v')::int, 0) < ${version}
+      // Only venues worth researching, so ones that can't be offered never hold up the queue.
+      await freshFacts();
+      const rows = await sql`select data from venues where is_lead and (coalesce(data->'contact'->>'checkedAt', '') < ${checkedBefore}
+        or coalesce((data->'contact'->>'v')::int, 0) < ${version})
         order by score desc, id limit ${limit}`;
       return rows.map((r) => r.data);
     },
@@ -673,7 +805,8 @@ export function postgresDb(url: string): Db {
     },
     async dropEmail(email) {
       // Without checkedAt the venue is first in line for the next nightly research.
-      const rows = await sql`update venues set data = jsonb_set(data, '{contact}', (data->'contact') - 'email' - 'checkedAt'), updated_at = now()
+      const rows = await sql`update venues set data = jsonb_set(data, '{contact}', (data->'contact') - 'email' - 'checkedAt'), updated_at = now(),
+          is_ready = false, facts_at = null -- off every list at once; worked out again with the next check
         where lower(data->'contact'->>'email') = ${normEmail(email)} returning id`;
       return rows.length;
     },

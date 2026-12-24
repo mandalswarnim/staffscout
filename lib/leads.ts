@@ -4,31 +4,33 @@ import { LONDON, placeCentre } from "./geo.ts";
 import { searchJobs } from "./jobs.ts";
 import { toLeads } from "./score.ts";
 import { agencyAd } from "./sources.ts";
-import { fitsVenue, isLead, nameKey, reachable, venueToLead } from "./venues.ts";
+import { nameKey, venueToLead } from "./venues.ts";
 
 // Leads for a search ("hotels hiring chefs in Soho"): the nightly venue store first, which has
 // new venues, events and contacts, topped up from a live job search when it has too few.
 
 const ENOUGH = 5;
+const SHOWN = 30; // a member's list keeps 10
+
+export type FoundLeads = { leads: Lead[]; live: boolean; /** all that matched, and how many have a job ad: `leads` may be fewer */ total: number; hiring: number };
 
 export async function findLeads(
   role: string,
   area: string,
   hotels: boolean,
   { demo = false, timeoutMs = 6000 } = {},
-): Promise<{ leads: Lead[]; live: boolean }> {
+): Promise<FoundLeads> {
   if (demo) return pick(toLeads((await searchJobs(role, area, hotels, timeoutMs, true)).ads), hotels, false);
 
   const now = Date.now();
   const centre = await placeCentre(area);
-  const venues = await db().venuesNear(centre ?? LONDON, centre ? 2 : 25, 400);
-  const stored = venues
-    .filter((v) => isLead(v) && fitsVenue(v, role))
-    .map((v) => ({ l: venueToLead(v, now), ready: reachable(v) }))
-    // Venues with an email, phone and address first; the rest are looked up when pitched.
-    .sort((a, b) => Number(b.ready) - Number(a.ready) || b.l.score - a.l.score)
-    .map(({ l }) => l);
-  if (stored.length >= ENOUGH) return pick(stored, hotels, true);
+  const at = { near: centre ?? LONDON, radiusKm: centre ? 2 : 25, role, limit: SHOWN };
+  let hits = await db().searchVenues(hotels ? { ...at, sector: "hotel" } : at);
+  // Show hotels only when there are enough of them; otherwise everything that fits.
+  if (hotels && hits.total < 3) hits = await db().searchVenues(at);
+  // Venues with an email, phone and address come first; the rest are looked up when pitched.
+  const stored = hits.venues.map((v) => venueToLead(v, now));
+  if (hits.total >= ENOUGH) return { leads: stored, live: true, total: hits.total, hiring: hits.hiring };
 
   // Few venues stored for this search (or the collector hasn't run yet): ask the job board now.
   const { ads, live } = await searchJobs(role, area, hotels, timeoutMs);
@@ -36,13 +38,15 @@ export async function findLeads(
   if (!live && stored.length) return pick(stored, hotels, true);
   const seen = new Set(stored.map((l) => nameKey(l.company)));
   // The same checks as the nightly collector: no ads for an unnamed client, no known rivals.
-  const rivals = await db().optOuts("rival");
-  const fresh = toLeads(ads.filter((a) => !agencyAd(a.description))).filter((l) => !seen.has(nameKey(l.company)) && !rivals.has(nameKey(l.company)));
+  // Venues that objected are never shown, from any source.
+  const [rivals, objected] = await Promise.all([db().optOuts("rival"), db().optOuts("venue")]);
+  const fresh = toLeads(ads.filter((a) => !agencyAd(a.description))).filter((l) => !seen.has(nameKey(l.company)) && !rivals.has(nameKey(l.company)) && !objected.has(nameKey(l.company)));
   return pick([...stored, ...fresh].sort((a, b) => b.score - a.score), hotels, live || stored.length > 0);
 }
 
 // Show hotels only when there are enough of them; otherwise keep the pure score order.
-function pick(leads: Lead[], hotels: boolean, live: boolean) {
+function pick(leads: Lead[], hotels: boolean, live: boolean): FoundLeads {
   const onlyHotels = leads.filter((l) => l.sector === "hotel");
-  return { leads: hotels && onlyHotels.length >= 3 ? onlyHotels : leads, live };
+  const list = hotels && onlyHotels.length >= 3 ? onlyHotels : leads;
+  return { leads: list, live, total: list.length, hiring: list.filter((l) => l.adCount > 0).length };
 }

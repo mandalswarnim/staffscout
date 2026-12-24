@@ -1,5 +1,5 @@
 import type { Lead, Profile } from "./types.ts";
-import { redact } from "./privacy.ts";
+import { maskNames, redact } from "./privacy.ts";
 import { complete } from "./llm.ts";
 import { whoToAsk } from "./people.ts";
 
@@ -66,6 +66,10 @@ export function templatePitch(lead: Lead, p: Who): string {
   );
 }
 
+/** The current draft without anyone's name or address: the greeting is added again in code. */
+const forModel = (lead: Lead) =>
+  maskNames(redact(lead.draft ?? "none").replace(/^Hi [^,]{1,40},/, "Hi there,"), (lead.people ?? []).map((p) => p.name), "the manager");
+
 // Short, personal outreach message. LLM if configured, template otherwise.
 export async function draftPitch(lead: Lead, p: Who, instruction?: string): Promise<string> {
   const started = Date.now();
@@ -80,7 +84,7 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
       `Do not promise availability, dates or timing: never say anyone is ready now or can start today or tomorrow. ` +
       `Do not describe the experience, qualifications or vetting of staff beyond what is stated above.`,
     `Venue: ${clip(lead.company, 120)} (${clip(lead.location, 120)}). Sector: ${lead.sector}. Open roles: ${lead.roles.slice(0, 6).map((r) => clip(r, 60)).join(", ") || "none advertised"}. Signal: ${clip(lead.why, 200)}.` +
-      (instruction ? ` The agency owner asks for this change: ${redact(instruction)}. Current draft: ${redact(lead.draft ?? "none")}` : ""),
+      (instruction ? ` The agency owner asks for this change: ${redact(instruction)}. Current draft: ${forModel(lead)}` : ""),
   );
   const body = raw ? dropClaims(dropLinks(raw)) : "";
   if (body) {

@@ -11,15 +11,16 @@ export async function session(): Promise<Session | null> {
   const { userId, orgId, orgRole } = await auth();
   if (!userId || !orgId) return null;
   const store = db();
-  let org = await store.getOrg(orgId);
+  const role = orgRole ?? "org:member";
+  let org = await store.memberOrg(userId, orgId, role);
   if (!org || !org.name) {
     const name = await clerkClient()
       .then((c) => c.organizations.getOrganization({ organizationId: orgId }))
       .then((o) => o.name)
       .catch(() => "");
     org = await store.ensureOrg(orgId, name);
+    await store.upsertMember(userId, orgId, role);
   }
-  await store.upsertMember(userId, orgId, orgRole ?? "org:member");
   return { userId, org, isAdmin: orgRole === "org:admin" };
 }
 

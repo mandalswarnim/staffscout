@@ -156,7 +156,7 @@ test("source parsers read each API's shape", () => {
   assert.equal(e.contact?.phone, "020 7336 8898");
 });
 
-test("a privacy objection removes a venue or a person and they are never collected again", async () => {
+test("a privacy objection removes a venue or a person and they are never collected again", async (t) => {
   const { optOut } = await import("../lib/optout.ts");
   const director = [{ name: "Sam Hale", role: "Director", source: "Companies House" }];
   await absorb([{ ...fsa("Quiet Corner", "q1"), people: director }, { ...fsa("Open Door", "o1"), people: director }], ["W1F", "W1F"], now);
@@ -169,6 +169,25 @@ test("a privacy objection removes a venue or a person and they are never collect
   assert.deepEqual((await stored("opendoor"))[0].people, []);
   await absorb([{ ...fsa("Open Door", "o2"), people: director }], ["W1F"], now);
   assert.deepEqual((await stored("opendoor"))[0].people, [], "the name is not added back");
+
+  // Their own work address goes too, and tonight's research doesn't bring it back.
+  const { applyResearch } = await import("../lib/enrich.ts");
+  const gm = { name: "Ada Marsh", role: "General Manager", source: "venue website", email: "ada.marsh@ownaddress.co.uk" };
+  const contact = { email: gm.email, emails: [gm.email, "info@ownaddress.co.uk"] };
+  await absorb([{ ...fsa("Own Address", "oa1"), people: [gm], contact }], ["W1F"], now);
+  await optOut("person", "Ada Marsh");
+  const [cleared] = await stored("ownaddress");
+  assert.equal(cleared.contact?.email, "info@ownaddress.co.uk");
+  const again = applyResearch(cleared, { contact: { ...contact }, people: [{ ...gm }] }, null, now, new Set(["ada marsh"]));
+  assert.doesNotMatch(JSON.stringify(again), /marsh/i);
+
+  // Nor does a live job search show a venue that objected.
+  const { findLeads } = await import("../lib/leads.ts");
+  t.mock.method(globalThis, "fetch", async () => Response.json({ results: [{ id: 1, title: "Mixologist", company: { display_name: "Quiet Corner" }, created: now.toISOString(), location: { display_name: "London" } }] }));
+  process.env.ADZUNA_APP_ID = process.env.ADZUNA_APP_KEY = "x";
+  t.after(() => { delete process.env.ADZUNA_APP_ID; delete process.env.ADZUNA_APP_KEY; });
+  const live = await findLeads("bartender", "Hackney, London", false);
+  assert.equal(live.leads.some((l) => l.company === "Quiet Corner"), false);
 });
 
 test("Reed ads: the workplace postcode, the brand a group advertises for, and no agency ads", async () => {

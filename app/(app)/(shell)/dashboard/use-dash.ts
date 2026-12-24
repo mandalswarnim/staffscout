@@ -17,6 +17,7 @@ export function createDashStore(key: string | null, request = fetch) {
   let version = 0;
   let snapshot = { data: null as DashData | null, failed: false };
   let content = "null";
+  let tag = ""; // of the server's copy in `snapshot`; cleared when the page changes it itself
 
   function publish(data: DashData | null, failed: boolean) {
     const next = JSON.stringify(data);
@@ -41,16 +42,21 @@ export function createDashStore(key: string | null, request = fetch) {
     try {
       const response = await request("/api/dashboard", {
         cache: "no-store",
+        headers: tag ? { "If-None-Match": tag } : undefined,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
       });
       if (current !== version) return;
+      if (response.status === 304) return publish(snapshot.data, false);
       if (!response.ok) {
         const denied = response.status === 401 || response.status === 403;
+        if (denied) tag = "";
         publish(denied ? null : snapshot.data, true);
         return;
       }
       const data: DashData = await response.json();
-      if (current === version) publish(data, false);
+      if (current !== version) return;
+      tag = response.headers?.get("etag") ?? "";
+      publish(data, false);
     } catch {
       if (current === version) publish(snapshot.data, true);
     } finally {
@@ -89,6 +95,7 @@ export function createDashStore(key: string | null, request = fetch) {
 
   function setData(value: SetStateAction<DashData | null>) {
     ++version;
+    tag = "";
     publish(typeof value === "function" ? value(snapshot.data) : value, snapshot.failed);
   }
 

@@ -11,6 +11,8 @@ export async function GET(req: Request) {
   try {
     const summary = await nightly();
     console.log("nightly", JSON.stringify(summary));
+    // Tells a dead-man's-switch monitor the night went well; silence raises the alarm.
+    if (process.env.NIGHTLY_HEARTBEAT_URL) await fetch(process.env.NIGHTLY_HEARTBEAT_URL, { signal: AbortSignal.timeout(5000) }).catch(() => {});
     return Response.json(summary);
   } catch (e) {
     console.error("nightly failed", (e as Error).message);

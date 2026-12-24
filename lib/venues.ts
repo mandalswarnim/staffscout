@@ -1,11 +1,12 @@
 import type { Lead, Signal, Venue } from "./types.ts";
 import type { Found } from "./sources.ts";
-import { fitsRole, normaliseRole } from "./jobs.ts";
+import { fitsRole, normaliseRole, ROLE_ALIASES } from "./jobs.ts";
 import { chainOf, notAClient, slug } from "./score.ts";
 import { whoToAsk } from "./people.ts";
 import { ukPhone } from "./contacts.ts";
 import { businessOf } from "./rivals.ts";
-import { AREAS, km, type Point } from "./geo.ts";
+import { AREAS, km, LONDON, type Point } from "./geo.ts";
+import { signalOf, type Kind } from "./overview.ts";
 
 // The venue store: one record per real venue, merged from every source, scored on what it shows.
 
@@ -142,6 +143,34 @@ export function fitsVenue(v: Venue, role: string): boolean {
   if (role === "any") return true;
   if (hiring(v).some((s) => fitsRole(s.title, role))) return true;
   return (opened(v).length > 0 || upcoming(v, Date.now()).length > 0) && SECTOR_ROLES[v.sector].includes(role);
+}
+
+// ---------- What the store keeps beside each venue, so lists and counts never read every record ----------
+
+/** Raise when isLead, reachable, fitsVenue or signalOf change: stored rows are then worked out again. */
+const FACTS_VERSION = 1;
+/** Rows saved under other rules (or before these columns existed) no longer match this key. */
+export const factsKey = () => `${FACTS_VERSION}:${process.env.LEAD_NEEDS ?? ""}`;
+
+export type VenueFacts = {
+  lead: boolean;
+  ready: boolean;
+  roles: string[]; // the roles this venue fits (fitsVenue)
+  kind: Kind | null; // why it needs staff, and since when (signalOf)
+  at: string | null;
+  londonKm: number | null;
+};
+
+export function factsOf(v: Venue): VenueFacts {
+  const s = signalOf(v);
+  return {
+    lead: isLead(v),
+    ready: reachable(v),
+    roles: Object.keys(ROLE_ALIASES).filter((role) => fitsVenue(v, role)),
+    kind: s?.kind ?? null,
+    at: s?.at ?? null,
+    londonKm: has(v) ? km(LONDON, v) : null,
+  };
 }
 
 /** How badly a venue seems to need staff right now, 0-99. */

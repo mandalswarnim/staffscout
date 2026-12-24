@@ -114,6 +114,19 @@ create table if not exists venues (
 );
 create index if not exists venues_name_key on venues (name_key);
 create index if not exists venues_place on venues (lat, lon);
+-- Worked out by the app on every save (factsOf in lib/venues.ts), so the dashboard counts and lists
+-- in the database instead of downloading every venue. A row is out of date, and is worked out again,
+-- when facts_key is not the app's current one or facts_at is older than updated_at.
+alter table venues add column if not exists facts_key text;
+alter table venues add column if not exists facts_at timestamptz;
+alter table venues add column if not exists is_lead boolean not null default false;
+alter table venues add column if not exists is_ready boolean not null default false;
+alter table venues add column if not exists roles text[] not null default '{}';
+alter table venues add column if not exists signal_kind text;
+alter table venues add column if not exists signal_at timestamptz;
+alter table venues add column if not exists first_seen timestamptz;
+alter table venues add column if not exists london_km double precision;
+create index if not exists venues_ready on venues (score desc, id) where is_ready;
 
 -- Venues and people who asked not to be collected (privacy objections). kind: 'venue' (a name_key)
 -- or 'person' (a lower-cased full name). The collector and the nightly research skip them.

@@ -115,3 +115,26 @@ test("hidden tabs defer changes and refresh once on return", async (t) => {
   window.dispatchEvent(new Event("staffscout:changed"));
   assert.equal(replies.length, 3);
 });
+
+test("an unchanged dashboard costs an empty 304, and a local change always asks for the full copy", async (t) => {
+  const asked: (string | undefined)[] = [];
+  Object.defineProperty(globalThis, "window", { value: new EventTarget(), configurable: true });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const store = createDashStore(member, (async (_url: string, init?: RequestInit) => {
+    const tag = (init?.headers as Record<string, string> | undefined)?.["If-None-Match"];
+    asked.push(tag);
+    return tag === '"a"' ? new Response(null, { status: 304 }) : Response.json({ value: 1 }, { headers: { ETag: '"a"' } });
+  }) as typeof fetch);
+  const stop = store.subscribe(() => {});
+  t.after(() => {
+    stop();
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  await settle();
+  const saved = store.read();
+  await store.reload();
+  assert.equal(store.read(), saved, "the same snapshot, not an error or an empty page");
+  store.setData((d) => d && { ...d });
+  await store.reload();
+  assert.deepEqual(asked, [undefined, '"a"', undefined]);
+});

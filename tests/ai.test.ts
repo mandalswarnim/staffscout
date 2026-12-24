@@ -342,3 +342,22 @@ test("send: the dashboard Send button, after the member reviewed the message, se
   assert.equal(r.sent, true, r.reply);
   assert.equal(sent.length, 1);
 });
+
+test("ai: venue staff names never reach the provider, and an outage never replaces a saved draft", async (t) => {
+  const people = [{ name: "Priya Nair", role: "General Manager", source: "venue website" }];
+  const { llm } = mockLlm(t, { action: "answer", say: "Three so far." });
+  const { u } = await withDraft("user_names", "org_names", "Copper Spoon", { people, draft: "Hi Priya, I'm Alex from Test Agency. Ask Priya Nair about cover." });
+  await db().addTurn("org_names", { at: new Date().toISOString(), user: "user_names", role: "agent", text: "Ask for Priya Nair, General Manager." });
+  await chat(u, "so how am I getting on with all of this then?");
+  await chat(u, "edit 1 warmer");
+  assert.ok(llm.length >= 2);
+  assert.doesNotMatch(JSON.stringify(llm.map((c) => c.body)), /Priya|Nair/);
+});
+
+test("ai: when the provider is down, a saved draft is kept and a failed rewrite is not called new", async (t) => {
+  mockLlm(t, "", { status: 503 });
+  const { u, lead } = await withDraft("user_down", "org_down");
+  await chat(u, "pitch 1");
+  assert.equal((await db().getLead("org_down", lead.id))?.draft, lead.draft);
+  assert.match((await chat(u, "edit 1 shorter")).parts[0], /unchanged/);
+});
