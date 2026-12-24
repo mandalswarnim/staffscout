@@ -13,6 +13,7 @@
     "collect": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/collect.ts",
     "optout": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/optout.ts",
     "rivals": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/rivals.ts",
+    "usage": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/usage.ts",
     "report": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/report.ts",
     "eval:chat": "node --experimental-strip-types scripts/eval-chat.ts",
     "test:mobile": "playwright test -c tests/mobile/playwright.config.ts"

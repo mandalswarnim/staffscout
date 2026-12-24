@@ -28,3 +28,14 @@ export function overLimitMessage(kind: UsageKind, org: Pick<Org, "subStatus">): 
   const used = `That's this month's ${cap(kind, org)} ${paying(org) ? "" : "trial "}${LIMITS[kind].what} used up.`;
   return paying(org) ? `${used} They reset on the 1st; reply to your invoice email if you need more.` : `${used} Subscribe in Settings for more.`;
 }
+
+const seen = new Set<string>();
+/** Notes that an agency used StaffScout today: one row a day, for `npm run usage`. Never in the way. */
+export async function visited(orgId: string, now = new Date()): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  const id = `${day}|${orgId}`;
+  if (orgId === "demo" || seen.has(id)) return;
+  if (seen.size > 5000) seen.clear();
+  seen.add(id);
+  await db().reserveUsage(orgId, "visit", new Date(day), 1).catch(() => seen.delete(id));
+}

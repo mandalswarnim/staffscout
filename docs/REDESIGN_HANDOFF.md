@@ -15,9 +15,9 @@ Paths below are relative to `app/(app)/(shell)/dashboard`.
 
 | Screen | Implementation |
 |---|---|
-| Today | `today.tsx` combines the overview, best venues and iMessage prompt. `lib/overview.ts` calculates the figures. |
+| Today | `today.tsx` combines the overview, best venues and follow-ups due. `lib/overview.ts` calculates the figures. |
 | Venues | `venues/` uses TanStack Table on larger screens and cards on phones. `map.tsx` draws SVG over tiles calculated in `lib/tiles.ts`. Keep provider attribution visible. |
-| Venue detail | `lead/[id]/` shows signals and contact information. `message-sheet.tsx` handles review before sending. |
+| Venue detail | `lead/[id]/` shows signals and contact information. `message-sheet.tsx` handles review, opening the message in the member's own email, and marking it sent. |
 | Progress | `progress/` groups the agency pipeline by stage. Keep the stage menu usable without dragging. |
 | Reports | `reports/` shows new venues and team progress. `components/app/venue-trend.tsx` pairs the Recharts trend with a legend and table. Preserve the hiring, opening and event series order and chart tokens. |
 
@@ -25,4 +25,4 @@ Paths below are relative to `app/(app)/(shell)/dashboard`.
 
 ## Checks before shipping
 
-Run the checks in the README. On a preview with test data, check phone and desktop navigation, keyboard focus when closing sheets, loading and empty states, a populated lead, map attribution, the chart table and a lapsed agency. Use test mode for delivery. Check the browser console for CSP violations with `proxy.ts` enabled and verify that a full reload across layouts preserves the selected agency.
+Run the checks in the README. On a preview with test data, check phone and desktop navigation, keyboard focus when closing sheets, loading and empty states, a populated lead, map attribution, the chart table and a lapsed agency. Check the browser console for CSP violations with `proxy.ts` enabled and verify that a full reload across layouts preserves the selected agency.

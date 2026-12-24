@@ -1,4 +1,6 @@
 import { dashboardIfChanged } from "@/lib/dashboard.ts";
+import { after } from "next/server";
+import { visited } from "@/lib/limits.ts";
 import { session, unauthorized } from "@/lib/session.ts";
 export const dynamic = "force-dynamic";
 
@@ -8,6 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const me = await session();
   if (!me) return unauthorized();
+  after(() => visited(me.org.id));
   const { tag, dash } = await dashboardIfChanged(me, req.headers.get("if-none-match"));
   const headers = { ETag: tag, "Cache-Control": "private, no-store" };
   return dash ? Response.json(dash, { headers }) : new Response(null, { status: 304, headers });

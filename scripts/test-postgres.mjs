@@ -65,6 +65,8 @@ try {
   code = await node(["scripts/migrate.mjs", "--required"], { DATABASE_URL: url });
   // Twice: every deploy runs the schema again.
   code ||= await node(["scripts/migrate.mjs", "--required"], { DATABASE_URL: url });
+  // The founder's usage report runs against an empty database.
+  code ||= await node(["--experimental-strip-types", "scripts/usage.ts"], { DATABASE_URL: url });
   code ||= await node(["--experimental-strip-types", "--test", "--test-concurrency=1", "tests/postgres.test.ts", "tests/transfer.test.ts"], { DATABASE_URL: "", TEST_DATABASE_URL: url });
 } finally {
   server.close();

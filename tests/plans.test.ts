@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../lib/db.ts";
 import { PLANS, planOf, seatsOf, TRIAL_DAYS } from "../lib/plans.ts";
-import { cap, overLimitMessage, use } from "../lib/limits.ts";
+import { cap, overLimitMessage, use, visited } from "../lib/limits.ts";
 import { composeLink, fullText, MAX_LINK } from "../lib/compose.ts";
 import { supplies } from "../lib/profile.ts";
 import { PLAN } from "../app/_landing/plan.ts";
@@ -20,6 +20,15 @@ test("the plan on sale is £29 for one person after 14 days; earlier subscribers
   assert.equal(planOf({ subStatus: "active", priceId: "price_t" }), "team");
   assert.equal(seatsOf({ subStatus: "past_due" }), 5, "subscribed before prices were stored");
   assert.equal(seatsOf({ subStatus: "canceled", priceId: "price_t" }), 1);
+});
+
+test("a day of use is counted once per agency, and never for the demo", async () => {
+  await db().ensureOrg("org_visit", "V");
+  await visited("org_visit");
+  await visited("org_visit");
+  await visited("demo");
+  assert.equal(await db().usageSince("org_visit", "visit", new Date(0)), 1);
+  assert.equal(await db().usageSince("demo", "visit", new Date(0)), 0);
 });
 
 test("a new agency gets 14 days; a second agency by the same person doesn't restart the trial", async () => {
