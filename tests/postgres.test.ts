@@ -79,7 +79,20 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.firstTime(evt), true);
     await db.forget(evt);
 
+    const push = { endpoint: `https://fcm.googleapis.com/${run}`, keys: { p256dh: "k", auth: "a" } };
+    const mine = { userId: "user_1", orgId: org };
+    await db.savePush("user_1", org, push);
+    await db.setDailyEmail("user_1", org, true);
+    assert.deepEqual(await db.reachable(mine), [{ ...mine, dailyEmail: true, pushes: [push] }]);
+    assert.ok((await db.reachable()).some((m) => m.orgId === org));
+    for (let i = 0; i < 6; i++) await db.savePush("user_1", org, { ...push, endpoint: `${push.endpoint}/${i}` });
+    assert.equal((await db.reachable(mine))[0].pushes.length, 5);
+    await db.removePush(`${push.endpoint}/5`, "someone_else");
+    assert.equal((await db.reachable(mine))[0].pushes.length, 5, "only its owner can remove a device");
+    await db.removePush(`${push.endpoint}/5`);
+    assert.equal((await db.reachable(mine))[0].pushes.length, 4);
     await db.removeMember("user_1", org);
+    assert.deepEqual(await db.reachable(mine), []);
 
     // Venue store (shared by all agencies).
     const venue = (id: string, lat: number, score: number): Venue => ({

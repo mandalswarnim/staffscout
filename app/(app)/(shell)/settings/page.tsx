@@ -4,6 +4,10 @@ import { Card } from "@/components/ui/card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import Profile from "./profile.tsx";
 import { access } from "@/lib/billing.ts";
+import { db } from "@/lib/db.ts";
+import { email } from "@/lib/notify/email.ts";
+import { push, pushKey } from "@/lib/notify/push.ts";
+import Reminders from "./reminders.tsx";
 import { PLANS, planOf, planOfPrice, seatsOf } from "@/lib/plans.ts";
 import { session } from "@/lib/session.ts";
 
@@ -36,6 +40,9 @@ export default async function Settings({
   const plan = PLANS[subscribed ? planOf(org) : "starter"];
   // Only quote a price we know is theirs.
   const price = !subscribed || (org.priceId && planOfPrice(org.priceId)) ? `£${plan.price} a month for ${plan.seats === 1 ? "one person" : `up to ${plan.seats} people`}. ` : "";
+
+  const key = push.ready() ? pushKey() : "";
+  const [mine] = key || email.ready() ? await db().reachable({ userId: me.userId, orgId: org.id }) : [];
 
   return (
     <div className="max-w-5xl space-y-5">
@@ -73,6 +80,16 @@ export default async function Settings({
             }}
           />
         </Card>
+
+        {(key || email.ready()) && (
+          <Card className="gap-3 px-5 shadow-xs" aria-labelledby="remind-h">
+            <h2 id="remind-h">Reminders</h2>
+            <p className="block text-sm text-muted-foreground">
+              On weekday mornings, how many new venues there are and how many follow-ups are due. Only numbers are shown on your lock screen, never names.
+            </p>
+            <Reminders pushKey={key} emailReady={email.ready()} dailyEmail={!!mine?.dailyEmail} devices={mine?.pushes.map((p) => p.endpoint) ?? []} />
+          </Card>
+        )}
 
         <Card className="gap-3 px-5 shadow-xs" aria-labelledby="team-h">
           <h2 id="team-h">Team</h2>

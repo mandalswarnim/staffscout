@@ -50,7 +50,7 @@ test("the server refuses to send, whatever an old page or script asks for", asyn
   const source = await import("node:fs").then((fs) => fs.readFileSync("app/api/app/act/route.ts", "utf8"));
   assert.match(source, /410/);
   const { execSync } = await import("node:child_process");
-  assert.equal(execSync("grep -rl 'api.resend.com' lib app || true").toString().trim(), "", "nothing calls the email provider");
+  assert.equal(execSync("grep -rl 'api.resend.com' lib app || true").toString().trim(), "lib/notify/email.ts", "only the member's own daily email uses the email provider");
 });
 
 test("compose links carry the whole message safely, or give way to copying when too long", () => {

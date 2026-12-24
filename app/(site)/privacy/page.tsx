@@ -8,7 +8,8 @@ const PROCESSORS: [string, string, string][] = [
   ["Neon", "Database", "UK (London)"],
   ["Clerk", "Sign-in and team accounts", "USA"],
   ["Stripe", "Payments and invoices", "USA / EU"],
-  ["Resend", "Delivery records for emails sent before StaffScout stopped sending them", "USA"],
+  ["Resend", "The daily email, if you turn it on, and delivery records for emails sent to venues before StaffScout stopped sending them", "USA"],
+  ["Apple, Google, Mozilla or Microsoft", "Delivering notifications to your phone or browser, if you turn them on (encrypted, so they can't read them)", "USA"],
   ["Nebius", "AI that reads chat messages to StaffScout and drafts messages to venues", "EU"],
   ["Companies House", "Public company register (we send only venue names)", "UK"],
   ["Food Standards Agency", "Public food hygiene register (we send only map areas)", "UK"],
@@ -32,6 +33,7 @@ export default function Privacy() {
         <li><strong>Account details</strong>: name, email, and sign-in method (password or Google/LinkedIn), held by Clerk.</li>
         <li><strong>Billing details</strong>: business name, address, VAT number and payment card, held by Stripe. We never see full card numbers.</li>
         <li><strong>If you connected iMessage before we retired it</strong>: a one-way code made from your number or Apple ID (never the number itself) and our old messaging provider&rsquo;s reference for the conversation. We no longer use either. They are deleted when you leave the agency, or sooner if you ask.</li>
+        <li><strong>Reminders, if you turn them on</strong>: the address your browser gives us for notifications, or your choice to get a daily email. Both only say how many new venues and follow-ups there are. Turn them off in Settings at any time and we delete the address.</li>
         <li><strong>Messages you mark as sent</strong>: a copy of the message, the address it went to and the date, so your agency can see its history. You send them from your own email account, which we never have access to.</li>
         <li><strong>Conversations with StaffScout</strong>: stored with phone numbers and email addresses masked, so your team can see its history. When a message isn&rsquo;t an exact command, our AI provider (Nebius) reads it so StaffScout can understand and reply. It receives that message and your own last 10 messages with StaffScout, with phone numbers and email addresses masked, plus your agency&rsquo;s list of venues and counts such as how many you contacted this week. It never receives other agencies&rsquo; data. We replace the names we hold for venue staff before it is sent, though a name we can&rsquo;t recognise in what you type may still reach it. Exact commands such as &ldquo;pitch 1&rdquo; are not sent to it.</li>
         <li><strong>Usage counts</strong>: how many searches, drafts, messages marked as sent and AI-read chat messages your agency uses, for fair-use limits, and the AI&rsquo;s token counts and cost (no message content), for our spending cap.</li>

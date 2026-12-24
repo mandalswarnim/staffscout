@@ -172,3 +172,16 @@ begin
   return true;
 end;
 $$;
+
+-- Reminders a member switched on (lib/notify): one row per phone or browser, and the daily email.
+-- Both go with the membership.
+create table if not exists push_subs (
+  id text primary key,                         -- hash of the endpoint
+  user_id text not null,
+  org_id text not null,
+  sub jsonb not null,                          -- the browser's push address and keys
+  created_at timestamptz not null default now(),
+  foreign key (user_id, org_id) references members(user_id, org_id) on delete cascade
+);
+create index if not exists push_subs_member on push_subs (user_id, org_id);
+alter table members add column if not exists daily_email boolean not null default false;

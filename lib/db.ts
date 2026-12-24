@@ -6,11 +6,14 @@ import { km, type Point } from "./geo.ts";
 import { foundSince, londonDay, trendOf, type Day } from "./overview.ts";
 import { factsKey, factsOf, reachable } from "./venues.ts";
 import { TRIAL_DAYS } from "./plans.ts";
+import type { PushSub, Reach } from "./notify/types.ts";
 
 // All state, scoped by org. Postgres (Neon) when DATABASE_URL is set; otherwise an in-memory
 // store for local development and tests. Production refuses to run without a database.
 
-export type Member = { userId: string; orgId: string };
+/** Phones and browsers a member can have reminders on; the oldest goes when there are more. */
+const MAX_PUSHES = 5;
+const pushId = (endpoint: string) => createHash("sha256").update(endpoint).digest("hex");
 /** The member's last change, which "undo" reverses within 10 minutes. */
 export type UndoStep = { kind: "stage" | "draft" | "search"; at: string; label: string; lead?: Lead; leads?: Lead[] };
 /**
@@ -38,6 +41,13 @@ export interface Db {
   upsertMember(userId: string, orgId: string, role: string): Promise<void>;
   removeMember(userId: string, orgId: string): Promise<void>;
   removeUser(userId: string): Promise<void>;
+  /** Reminders (lib/notify). A device belongs to whoever turned it on last. Needs the member's row. */
+  savePush(userId: string, orgId: string, sub: PushSub): Promise<void>;
+  /** With a user id, only if it is theirs. */
+  removePush(endpoint: string, userId?: string): Promise<void>;
+  setDailyEmail(userId: string, orgId: string, on: boolean): Promise<void>;
+  /** Members who asked for reminders, or just one member's settings. */
+  reachable(one?: { userId: string; orgId: string }): Promise<Reach[]>;
   /**
    * Starts a new agency's trial. Each person gets one: a second agency they create ends its trial
    * when the first one's did. `creator` is a hash, kept after the agency is gone.
@@ -131,7 +141,7 @@ const blankOrg = (id: string, name = ""): Org => ({
 // ---------- In memory ----------
 export function memoryDb(): Db {
   const orgs = new Map<string, Org>();
-  const members = new Map<string, { role: string }>(); // key `${userId}|${orgId}`
+  const members = new Map<string, { role: string; dailyEmail?: boolean }>(); // key `${userId}|${orgId}`
   const trials = new Map<string, number>(); // creator -> when their first trial started
   const leads = new Map<string, Map<string, Lead>>();
   const searches = new Map<string, Search>();
@@ -139,6 +149,11 @@ export function memoryDb(): Db {
   const spend: { model: string; tokensIn: number; tokensOut: number; usd: number; at: number }[] = [];
   const usage: { client?: string; orgId: string; kind: string; at: number }[] = [];
   const suppressed = new Set<string>();
+  const pushes = new Map<string, { member: string; sub: PushSub }>();
+  const dropMember = (k: string) => {
+    members.delete(k);
+    for (const [id, p] of pushes) if (p.member === k) pushes.delete(id);
+  };
   const seen = new Set<string>();
   const venues = new Map<string, Venue>();
   const optouts = new Set<string>();
@@ -185,18 +200,43 @@ export function memoryDb(): Db {
       orgs.delete(id);
       leads.delete(id);
       turns.delete(id);
-      for (const k of [...members.keys()]) if (k.endsWith(`|${id}`)) members.delete(k);
+      for (const k of [...members.keys()]) if (k.endsWith(`|${id}`)) dropMember(k);
       for (const k of [...searches.keys()]) if (k.startsWith(`${id}|`)) searches.delete(k);
     },
 
     async upsertMember(userId, orgId, role) {
-      members.set(key(userId, orgId), { role });
+      members.set(key(userId, orgId), { ...members.get(key(userId, orgId)), role });
     },
     async removeMember(userId, orgId) {
-      members.delete(key(userId, orgId));
+      dropMember(key(userId, orgId));
     },
     async removeUser(userId) {
-      for (const k of [...members.keys()]) if (k.startsWith(`${userId}|`)) members.delete(k);
+      for (const k of [...members.keys()]) if (k.startsWith(`${userId}|`)) dropMember(k);
+    },
+    async savePush(userId, orgId, sub) {
+      const member = key(userId, orgId);
+      if (!members.has(member)) return;
+      pushes.delete(pushId(sub.endpoint));
+      pushes.set(pushId(sub.endpoint), { member, sub: clone(sub) });
+      const mine = [...pushes].filter(([, p]) => p.member === member).map(([id]) => id);
+      for (const id of mine.slice(0, -MAX_PUSHES)) pushes.delete(id);
+    },
+    async removePush(endpoint, userId) {
+      const p = pushes.get(pushId(endpoint));
+      if (p && (!userId || p.member.startsWith(`${userId}|`))) pushes.delete(pushId(endpoint));
+    },
+    async setDailyEmail(userId, orgId, on) {
+      const m = members.get(key(userId, orgId));
+      if (m) m.dailyEmail = on;
+    },
+    async reachable(one) {
+      return [...members]
+        .filter(([k]) => !one || k === key(one.userId, one.orgId))
+        .map(([k, m]) => {
+          const [userId, orgId] = k.split("|");
+          return { userId, orgId, dailyEmail: !!m.dailyEmail, pushes: [...pushes.values()].filter((p) => p.member === k).map((p) => clone(p.sub)) };
+        })
+        .filter((m) => one || m.dailyEmail || m.pushes.length);
     },
     async startTrial(orgId, creator) {
       const o = orgs.get(orgId);
@@ -471,6 +511,27 @@ export function postgresDb(url: string): Db {
     },
     async removeUser(userId) {
       await sql`delete from members where user_id = ${userId}`;
+    },
+    async savePush(userId, orgId, sub) {
+      const json = JSON.stringify(sub);
+      await sql`insert into push_subs (id, user_id, org_id, sub)
+        select ${pushId(sub.endpoint)}, user_id, org_id, ${json}::jsonb from members where user_id = ${userId} and org_id = ${orgId}
+        on conflict (id) do update set user_id = excluded.user_id, org_id = excluded.org_id, sub = excluded.sub, created_at = now()`;
+      await sql`delete from push_subs where id in (
+        select id from push_subs where user_id = ${userId} and org_id = ${orgId} order by created_at desc, id offset ${MAX_PUSHES})`;
+    },
+    async removePush(endpoint, userId) {
+      await sql`delete from push_subs where id = ${pushId(endpoint)} and (${userId ?? null}::text is null or user_id = ${userId ?? null})`;
+    },
+    async setDailyEmail(userId, orgId, on) {
+      await sql`update members set daily_email = ${on} where user_id = ${userId} and org_id = ${orgId}`;
+    },
+    async reachable(one) {
+      const rows = await sql`select m.user_id, m.org_id, m.daily_email, coalesce(jsonb_agg(p.sub order by p.created_at) filter (where p.id is not null), '[]') as pushes
+        from members m left join push_subs p on p.user_id = m.user_id and p.org_id = m.org_id
+        where ${one?.userId ?? null}::text is null or (m.user_id = ${one?.userId ?? null} and m.org_id = ${one?.orgId ?? null})
+        group by m.user_id, m.org_id having ${!!one}::boolean or m.daily_email or count(p.id) > 0`;
+      return rows.map((r) => ({ userId: r.user_id, orgId: r.org_id, dailyEmail: r.daily_email, pushes: r.pushes }));
     },
     async startTrial(orgId, creator) {
       const id = `trial:${creator}`;
