@@ -1,6 +1,5 @@
 import { db, type Member } from "./db.ts";
 import { access } from "./billing.ts";
-import { LONDON } from "./geo.ts";
 import { stillMember, type OrgLister } from "./membership.ts";
 import { sendBubbles } from "./linq.ts";
 import { asText, forIMessage } from "./chat/format.ts";
@@ -70,7 +69,8 @@ async function morningFor(m: Member, org: Org, venues: Venue[], now = new Date()
 
 export async function runMorning(now = new Date(), list?: OrgLister): Promise<{ members: number; sent: number; skipped: number }> {
   const members = await db().morningMembers();
-  const venues = await db().venuesNear(LONDON, 25, 400);
+  if (!members.length) return { members: 0, sent: 0, skipped: 0 };
+  const venues = await db().readyVenues({ limit: 200, since: new Date(now.getTime() - NEW_WITHIN_MS).toISOString() });
   const orgs = new Map<string, Org | null>();
   const day = now.toISOString().slice(0, 10);
   let sent = 0;

@@ -1,5 +1,5 @@
 import { authorised } from "@/lib/cron.ts";
-import { nightly } from "@/lib/nightly.ts";
+import { collected, nightly } from "@/lib/nightly.ts";
 
 // The nightly venue collection, contact research and tidy-up, in one run (see lib/nightly.ts).
 // Called daily by Vercel Cron (vercel.json). /api/cron/collect?source=… still runs one step by hand.
@@ -11,6 +11,8 @@ export async function GET(req: Request) {
   try {
     const summary = await nightly();
     console.log("nightly", JSON.stringify(summary));
+    // Tells a dead-man's-switch monitor the night went well; silence raises the alarm.
+    if (process.env.NIGHTLY_HEARTBEAT_URL && collected(summary)) await fetch(process.env.NIGHTLY_HEARTBEAT_URL, { signal: AbortSignal.timeout(5000) }).catch(() => {});
     return Response.json(summary);
   } catch (e) {
     console.error("nightly failed", (e as Error).message);

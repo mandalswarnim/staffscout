@@ -1,4 +1,4 @@
-import type { Person } from "./types.ts";
+import type { Person, Venue } from "./types.ts";
 
 // Who an agency should ask for when offering staff: the people who hire, then whoever runs the
 // venue day to day. Company directors (Companies House) are kept for checks but never offered:
@@ -47,4 +47,27 @@ export function whoToAsk(people: Person[] = []): Person[] {
 export function askForLine(people: Person[] = []): string {
   const p = whoToAsk(people)[0];
   return p ? `${p.name} (${p.role}${p.email ? `, ${p.email}` : ""})` : "the General Manager";
+}
+
+/**
+ * Takes a person who objected off a venue: their name, and any address that is theirs (given on the
+ * page beside their name, or spelling it), wherever the venue keeps it. `name` in lower case.
+ */
+export function dropPerson(v: Pick<Venue, "people" | "contact">, name: string, spells: (email: string, name: string) => boolean): void {
+  // Where their name isn't on the venue, only an address that spells all of it is surely theirs.
+  const named = v.people?.some((p) => p.name.toLowerCase() === name);
+  const [first, ...rest] = name.normalize("NFD").replace(/[^a-z ]/g, "").split(" ").filter(Boolean);
+  const last = rest.at(-1);
+  const spellsAll = (e: string) => !!last && [first + last, last + first].includes(e.split("@")[0].toLowerCase().replace(/[._+-]/g, ""));
+  const own = new Set((v.people ?? []).filter((p) => p.name.toLowerCase() === name && p.email).map((p) => p.email!.toLowerCase()));
+  const theirs = (e: string) => own.has(e.toLowerCase()) || spellsAll(e) || (!!named && spells(e, name));
+  v.people = v.people?.filter((p) => p.name.toLowerCase() !== name);
+  if (!v.contact) return;
+  const emails = v.contact.emails?.filter((e) => !theirs(e));
+  if (v.contact.emails) v.contact.emails = emails?.length ? emails : undefined;
+  if (v.contact.verified && theirs(v.contact.verified.email)) v.contact.verified = undefined;
+  if (v.contact.email && theirs(v.contact.email)) {
+    v.contact.email = emails?.[0];
+    v.contact.via = undefined; // it said where the old address came from
+  }
 }

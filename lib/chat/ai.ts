@@ -6,7 +6,7 @@ import { normaliseRole } from "../jobs.ts";
 import { STAGE_WORD, type Action, type Target } from "../brain.ts";
 import { factsFor } from "./facts.ts";
 import { plain } from "./format.ts";
-import { redact } from "../privacy.ts";
+import { nameMask, redact } from "../privacy.ts";
 
 // The AI layer: one LLM call reads a free-text message and picks ONE action from a fixed list,
 // returning JSON { action, args, say, quick }. The result is checked strictly here before anything
@@ -275,15 +275,18 @@ export async function understand(
     store.pipeline(ctx.org.id),
     factsFor(ctx.org, ctx.userId, store),
   ]);
+  // The AI never gets the names of venue staff, including ones in our own earlier replies ("Ask for ...").
+  const known = [...s.leads, ...pipeline];
+  const mask = nameMask(known.flatMap((l) => l.people ?? []).map((p) => p.name), known.map((l) => l.company));
   const messages: LlmMessage[] = [
     { role: "system", content: system(ctx.org) },
-    ...history.map((t: Turn): LlmMessage => ({ role: t.role === "user" ? "user" : "assistant", content: t.text.slice(0, 600) })),
+    ...history.map((t: Turn): LlmMessage => ({ role: t.role === "user" ? "user" : "assistant", content: mask.hide(t.text).slice(0, 600) })),
     // Phone numbers and email addresses are masked, as in stored turns; validate() reads the original.
-    { role: "user", content: context(redact(text), s, pipeline, facts) },
+    { role: "user", content: context(mask.hide(redact(text)), s, pipeline, facts) },
   ];
-  const r = await llm(messages, { json: true, timeoutMs, maxTokens: 350, temperature: 0.3, ...(onSay ? { onDelta: sayStreamer(onSay) } : {}) });
+  const r = await llm(messages, { json: true, timeoutMs, maxTokens: 350, temperature: 0.3, ...(onSay ? { onDelta: sayStreamer(mask.showStream(onSay)) } : {}) });
   if (!r) return null;
-  const d = validate(parseJson(r.text), text);
+  const d = validate(JSON.parse(JSON.stringify(parseJson(r.text)), (_, v) => (typeof v === "string" ? mask.show(v) : v)), text);
   if (!d) {
     // The action's name only: the text may hold venue or member details.
     console.warn("chat: the model's answer didn't pass the checks", JSON.stringify(String(parseJson(r.text)?.action ?? "no json").slice(0, 20)));

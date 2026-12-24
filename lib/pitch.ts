@@ -1,5 +1,5 @@
 import type { Lead, Profile } from "./types.ts";
-import { redact } from "./privacy.ts";
+import { nameMask, redact } from "./privacy.ts";
 import { complete } from "./llm.ts";
 import { whoToAsk } from "./people.ts";
 
@@ -66,9 +66,14 @@ export function templatePitch(lead: Lead, p: Who): string {
   );
 }
 
+/** The current draft without its greeting (added again in code) or anyone's phone or address. */
+const forModel = (lead: Lead) => redact(lead.draft ?? "none").replace(/^Hi [^,]{1,40},/, "Hi there,");
+
 // Short, personal outreach message. LLM if configured, template otherwise.
 export async function draftPitch(lead: Lead, p: Who, instruction?: string): Promise<string> {
   const started = Date.now();
+  // The AI never gets the names of the venue's staff: they are put back into its answer here.
+  const mask = nameMask((lead.people ?? []).map((p) => p.name), [lead.company]);
   const raw = await complete(
     `You write cold outreach for ${agency(p)}: ${offer(p)}. ` +
       `Write only the body of a message to the General Manager or HR lead: under 45 words, plain text, no links, no emojis, no subject line. ` +
@@ -80,9 +85,10 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
       `Do not promise availability, dates or timing: never say anyone is ready now or can start today or tomorrow. ` +
       `Do not describe the experience, qualifications or vetting of staff beyond what is stated above.`,
     `Venue: ${clip(lead.company, 120)} (${clip(lead.location, 120)}). Sector: ${lead.sector}. Open roles: ${lead.roles.slice(0, 6).map((r) => clip(r, 60)).join(", ") || "none advertised"}. Signal: ${clip(lead.why, 200)}.` +
-      (instruction ? ` The agency owner asks for this change: ${redact(instruction)}. Current draft: ${redact(lead.draft ?? "none")}` : ""),
+      (instruction ? ` The agency owner asks for this change: ${mask.hide(redact(instruction))}. Current draft: ${mask.hide(forModel(lead))}. "[person 1]" stands for a name: copy it exactly if you need it.` : ""),
   );
-  const body = raw ? dropClaims(dropLinks(raw)) : "";
+  const written = raw ? mask.show(dropClaims(dropLinks(raw))) : "";
+  const body = /\[[^\]]*\]/.test(written) ? "" : written; // a placeholder left in is a failed draft, never a message
   if (body) {
     const model = (process.env.LLM_MODEL || "gpt-4o-mini").split("/").pop();
     const host = process.env.LLM_BASE_URL?.includes("nebius") ? " on Nebius Token Factory" : "";

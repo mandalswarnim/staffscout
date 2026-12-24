@@ -1,7 +1,9 @@
 import { db, type OptOut } from "./db.ts";
 import { nameKey } from "./venues.ts";
+import { dropPerson } from "./people.ts";
+import { addressOf } from "./contacts.ts";
 
-// A privacy objection: removes a venue, or a person's name, from the shared venue store and makes
+// A privacy objection: removes a venue, or a person's name and own address, from the shared venue store and makes
 // sure the nightly jobs never collect it again. Run with `npm run optout -- venue "Cafe Joie"`.
 // Agencies' own pipelines are theirs (they are the controller); ask the agency to delete it there.
 export async function optOut(kind: OptOut, value: string): Promise<{ removed: number }> {
@@ -18,8 +20,12 @@ export async function optOut(kind: OptOut, value: string): Promise<{ removed: nu
     const page = await db().venuePage(after, 500);
     if (!page.length) break;
     after = page[page.length - 1].id;
-    const changed = page.filter((v) => v.people?.some((p) => p.name.toLowerCase() === key));
-    for (const v of changed) v.people = v.people!.filter((p) => p.name.toLowerCase() !== key);
+    // Every venue: their address can be kept where their name isn't.
+    const changed = page.filter((v) => {
+      const before = JSON.stringify(v);
+      dropPerson(v, key, addressOf);
+      return JSON.stringify(v) !== before;
+    });
     await db().saveVenues(changed);
     removed += changed.length;
   }

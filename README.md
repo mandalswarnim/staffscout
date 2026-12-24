@@ -47,7 +47,7 @@ Other commands: `email 1`, `call 1`, `edit 1 shorter`, `wrong 1` (the contact is
 - **Trial and plan:** every new agency gets 7 days free, no card. "Subscribe" opens Stripe Checkout for `STRIPE_PRICE_ID`; any trial days left carry over, so nothing is charged until the trial ends. Invoices, card and cancelling live in the Stripe customer portal.
 - **Access rule** (`lib/billing.ts`): active or trialing subscription, or inside the free trial, works. A failed payment keeps working for 7 days from the start of the failed billing period (period end for older records). Otherwise the dashboard shows a banner and iMessage replies with a billing link; the pipeline is kept.
 - **Fair-use limits** (`lib/limits.ts`): searches and drafts per month, emails per day, per agency. Set with `LIMIT_*` env vars.
-- **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), rate-limited per IP and per day in PostgreSQL. Each tab has its own temporary sample pipeline. Run the schema migration before updating the app.
+- **Public demo:** the landing page chat runs a separate `demo` org on sample data only (no Adzuna calls, contact lookups or email), with no AI and no database, so it works when either is down. The visitor's sample pipeline travels in a signed, one-hour `state` token (`lib/demo.ts`); messages are limited per IP in memory.
 
 ## Morning message and follow-ups
 Every morning (`/api/cron/morning`, 07:00 UTC) each linked member gets one iMessage: up to 5 venues that are new since yesterday (first seen, or a fresh job ad) and not already in the pipeline, plus follow-ups due on leads they contacted: one nudge at 3 days and one at 7, stopping once the lead moves on. The list becomes their "pitch 1" list. Members text "morning off" / "morning on". It goes only to agencies with access, at most once a day (a failed send is retried by the next run). The member's Linq chat id (an opaque id, not a phone number) is saved when they link or text.
@@ -79,12 +79,13 @@ Ask StaffScout opens chat in a sheet. Buttons run the same commands as texts, in
 | `POST` or `DELETE /api/app/link` | Member | Request a code or disconnect iMessage |
 | `POST /api/app/profile` | Admin | Update agency profile or signing names |
 | `POST /api/billing/checkout`, `POST /api/billing/portal` | Admin | Start Checkout or manage a subscription |
-| `GET /api/stats` | Public | Aggregate counts above configured thresholds |
-| `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo. Send a random UUID as `session` for follow-ups. The old turns route returns an empty list. |
+| `GET /api/stats` | Public | Aggregate counts above configured thresholds. Empty, with no database call, unless `PUBLIC_STATS=on`; cached for a day |
+| `POST /api/brain`, `GET /api/turns` | Public | Landing-page demo. Send back the `state` from the last reply for follow-ups. The old turns route returns an empty list. |
 | `GET /api/cron/morning` | Vercel Cron (`CRON_SECRET`) | The morning iMessage and follow-ups |
 | `GET /api/cron/nightly` | Vercel Cron (`CRON_SECRET`) | Nightly: every source, contact research, prune |
 | `GET /api/cron/collect?source=…` | `CRON_SECRET` | One nightly step by hand: `adzuna`, `reed`, `fsa`, `companies-house`, `skiddle`, `ticketmaster`, `osm`, `enrich`, `prune` |
-| `GET /api/health` | Public | Health check |
+| `GET /api/health` | Public | Liveness: the app is up. Never touches the database |
+| `GET /api/health/ready` | Public; details with `CRON_SECRET` | Readiness: the database answers. Cached, so monitors don't keep Neon awake |
 
 ## Development
 
@@ -101,7 +102,7 @@ npx tsc --noEmit
 npm run build
 ```
 
-Use `db()` for application data. Keep the in-memory and Postgres implementations aligned and migrations repeatable. Set `TEST_DATABASE_URL` only to a disposable test branch for the optional Postgres test. Development memory is process-local. Sample data belongs to the demo. Force `OUTREACH_TEST_MODE=true` before testing with Resend.
+Use `db()` for application data. Keep the in-memory and Postgres implementations aligned and migrations repeatable. `LOCAL_PG_URL=postgres://user@127.0.0.1:5432/postgres npm run test:pg` runs the Postgres tests in a throwaway database on a local server, through a small stand-in for Neon that counts bytes sent (`tests/transfer.test.ts` fails if a dashboard load grows with the number of venues). `TEST_DATABASE_URL` still points them at a disposable Neon branch. Development memory is process-local. Sample data belongs to the demo. Force `OUTREACH_TEST_MODE=true` before testing with Resend.
 
 ## Configuration
 
@@ -122,4 +123,4 @@ Use `db()` for application data. Keep the in-memory and Postgres implementations
 6. Set `HASH_SECRET` (long random string) and `APP_URL`.
 
 7. Set `CRON_SECRET` for both schedules in `vercel.json`. Configure `LINQ_PHONE_NUMBER` and the provider keys in the example file. Subscribe Resend to `email.bounced` and `email.complained` at `/api/resend/webhook` and set `RESEND_WEBHOOK_SECRET`.
-8. Vercel runs `npm run vercel-build` to migrate before building. Give previews their own database branch and test credentials. Check `/api/health` for liveness, then verify sign-in, organisation selection and a test-mode draft and send before enabling live delivery.
+8. Vercel runs `npm run vercel-build` to migrate before building. Give previews their own database branch and test credentials. Check `/api/health/ready`, then verify sign-in, organisation selection and a test-mode draft and send before enabling live delivery.

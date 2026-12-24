@@ -153,16 +153,19 @@ test("venues researched by an older version are researched again, best first", a
   const now = new Date();
   const at = now.toISOString();
   const mk = (id: string, score: number, contact: Venue["contact"]): Venue => ({
-    id, name: id, nameKey: id, sector: "restaurant", signals: [], firstSeen: at, updatedAt: at, score, contact,
+    id, name: id, nameKey: id, sector: "restaurant", signals: [{ kind: "new", source: id === "ver-office" ? "companies-house" : "fsa", ref: id, title: "New", at }], firstSeen: at, updatedAt: at, score, contact,
   });
   await db().saveVenues([
     mk("ver-old", 98, { checkedAt: at, email: "info@namesake.in" }),
+    mk("ver-office", 99, undefined),
     mk("ver-new", 97, { checkedAt: at, v: RESEARCH_VERSION }),
   ]);
   const month = new Date(now.getTime() - 30 * 864e5).toISOString();
   const ids = (await db().venuesToEnrich(month, 500, RESEARCH_VERSION)).map((v) => v.id);
   assert.ok(ids.includes("ver-old"), "older research is redone");
   assert.ok(!ids.includes("ver-new"), "this version's research is kept for a month");
+
+  assert.ok(!ids.includes("ver-office"), "a registered office that can't be offered doesn't hold up the queue");
 
   const redone = applyResearch(mk("ver-old", 98, { checkedAt: at, email: "info@namesake.in", phone: "+911139555055" }), { contact: {}, people: [] }, null, now);
   assert.equal(redone.contact?.email, undefined, "a namesake's email from older research is dropped");

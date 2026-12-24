@@ -3,7 +3,7 @@ import type { QuickReply, Reply } from "./chat/types.ts";
 import { markStatus } from "./followup.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
-import { callScript, draftPitch, emailFor } from "./pitch.ts";
+import { callScript, draftPitch, emailFor, templatePitch } from "./pitch.ts";
 import { whoToAsk } from "./people.ts";
 import { findContact } from "./contacts.ts";
 import { sendEmail, testMode } from "./email.ts";
@@ -12,8 +12,7 @@ import { verifyBeforeSend } from "./hunter.ts";
 import { db, type Search } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
 import { paying } from "./billing.ts";
-import { nameKey, reachable, venueToLead } from "./venues.ts";
-import { LONDON } from "./geo.ts";
+import { nameKey, venueToLead } from "./venues.ts";
 
 // The agent's commands. Each one is a named action that takes parsed arguments and returns a Reply
 // in StaffScout's voice: a friendly colleague, short, plain British English. The command parser
@@ -216,7 +215,7 @@ async function resolve(ctx: Ctx, s: Search, target: Target, store: ReturnType<ty
     if (listed) return onList(listed);
     const hit =
       (await store.pipeline(orgId)).find((l) => same(l.company)) ??
-      (ctx.demo ? undefined : (await store.venuesNear(LONDON, 25, 2000)).filter((v) => same(v.name)).map((v) => venueToLead(v)).sort((a, b) => b.score - a.score)[0]);
+      (ctx.demo || key.length < 3 ? undefined : await store.venueNamed(key).then((v) => (v ? venueToLead(v) : undefined)));
     if (!hit) return { error: say("missing", [`I couldn't find ${target.name}. Try a search first, like "restaurants hiring chefs", and pick it from the list.`], [Q.chefs, Q.today]) };
     return onList(hit);
   }
@@ -279,9 +278,8 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       // Today's best venues that nobody in the agency has contacted yet.
       status("Checking today's best venues…");
       if (ctx.demo) return say("today", [`In your own account I'll list today's best venues to call. Here, try "hotels hiring chefs".`], [Q.chefs]);
-      const worked = new Set((await store.pipeline(orgId)).filter((l) => !["new", "drafted"].includes(l.status)).map((l) => l.id));
-      const best = (await store.venuesNear(LONDON, 25, 2000))
-        .filter((v) => reachable(v) && !worked.has(v.id))
+      const worked = (await store.pipeline(orgId)).filter((l) => !["new", "drafted"].includes(l.status)).map((l) => l.id);
+      const best = (await store.readyVenues({ limit: 30, not: worked }))
         .map((v) => venueToLead(v))
         .sort((a, b) => b.score - a.score)
         .slice(0, 3);
@@ -403,7 +401,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       const { role, area: place, hotels } = action;
       status(`Looking for venues near ${place === "London" ? "you in London" : place.split(",")[0]}…`);
       if (!ctx.demo && !(await use(orgId, "search"))) return say("limit", [overLimitMessage("search")]);
-      const { leads, live } = await findLeads(role, place, hotels, { demo: ctx.demo });
+      const { leads, live, total, hiring } = await findLeads(role, place, hotels, { demo: ctx.demo });
       if (s.leads.length) s.undo = { kind: "search", at: new Date().toISOString(), label: "the search", leads: s.leads };
       s.leads = leads.slice(0, 10);
       await store.saveSearch(orgId, userId, s);
@@ -412,7 +410,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
         return say("search", [`Nothing fresh for ${ROLE_LABEL[role]} near ${where} right now. Another role might do better, or somewhere like "in Westminster".`], [Q.today]);
       }
       const head =
-        `${leads.length} venue${leads.length > 1 ? "s" : ""} ${leads.every((l) => l.adCount > 0) ? "hiring" : "that may need"} ${ROLE_LABEL[role]} ` +
+        `${total} venue${total > 1 ? "s" : ""} ${hiring === total ? "hiring" : "that may need"} ${ROLE_LABEL[role]} ` +
         `${place === "London" ? "in" : "near"} ${where}${live ? "" : " (sample data)"}. ${leads.length > 3 ? "The best three:" : leads.length > 1 ? "Here they are:" : "Here it is:"}`;
       const top = leads.slice(0, 3);
       return say("search", [`${head}\n\n${listOf(top)}`, "Want me to write to the first one?"], [
@@ -436,8 +434,12 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       if (action.kind === "pitch" || action.kind === "edit") s.undo = { kind: "draft", at: new Date().toISOString(), label: "the draft", lead: structuredClone(lead) };
       const save = () => Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
       const draft = async (instruction?: string) => {
-        if (!ctx.demo && !(await use(orgId, "draft"))) return null;
-        return draftPitch(lead, org, instruction);
+        if (ctx.demo) return templatePitch(lead, org); // sample data: no AI, nothing to pay for
+        if (!(await use(orgId, "draft"))) return null;
+        const had = lead.draft;
+        const text = await draftPitch(lead, org, instruction);
+        // The AI didn't answer: never swap a message the agency already has for the standard one.
+        return !instruction && had && !lead.draftedBy ? had : text;
       };
 
       status(
@@ -448,8 +450,11 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       );
       if (action.kind === "edit") {
         if (!action.instruction.trim()) return say("edit", [`What should I change? For example "edit ${n} shorter".`], [Q.shorter(n), Q.friendlier(n)]);
+        if (ctx.demo) return say("edit", ["In your own account I rewrite the message the way you ask, and you can edit every word yourself. The demo keeps its sample draft."], [Q.call(n)]);
+        const before = lead.draft;
         const d = await draft(action.instruction);
         if (!d) return say("limit", [overLimitMessage("draft")]);
+        if (d === before) return say("edit", [`I couldn't rewrite it just now, so your draft for ${lead.company} is unchanged. Try again in a minute, or edit it yourself on the dashboard.`], [Q.shorter(n), Q.call(n)]);
         lead.draft = d;
         await save();
         return say("edit", [`New draft for ${lead.company}:\n\n"${lead.draft}"`, "Shall I send it?"], [Q.send(n), Q.shorter(n), Q.call(n)]);

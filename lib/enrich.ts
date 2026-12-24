@@ -1,8 +1,8 @@
 import type { Venue } from "./types.ts";
 import { db } from "./db.ts";
 import { geocode, outcodeOf } from "./geo.ts";
-import { research, ukPhone } from "./contacts.ts";
-import { isDirector, whoToAsk } from "./people.ts";
+import { addressOf, research, ukPhone } from "./contacts.ts";
+import { dropPerson, isDirector, whoToAsk } from "./people.ts";
 import { companyByName, companyByNumber, pool, startBudget, type Company } from "./sources.ts";
 import { businessOf, EVENT_STAFFING } from "./rivals.ts";
 import { isLead, scoreVenue } from "./venues.ts";
@@ -24,6 +24,11 @@ export function applyResearch(
   now: Date,
   noPeople = new Set<string>(),
 ): Venue {
+  // Someone who objected: neither their name nor their own address is taken from the page again.
+  for (const name of noPeople) {
+    dropPerson(r, name, addressOf);
+    dropPerson(v, name, addressOf);
+  }
   // Research replaces what earlier research found (it may have been a namesake's site); a phone a
   // source gave is kept when research finds none, if it is a real UK number.
   const phone = r.contact.phone ?? ukPhone(v.contact?.phone);
