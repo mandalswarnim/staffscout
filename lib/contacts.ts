@@ -397,7 +397,7 @@ function visibleEvents(html: string, url: string, now: number): Signal[] {
         const around = lines.slice(Math.max(0, i - 3), i + 5).join(" ");
         const act = own.replace(/[^a-z]/gi, "").length >= 6 && !HOURS.test(own) && !/[?]/.test(own); // "NYE: Silent Disco"
         if (!act && !FESTIVE.test(own) && (HOURS.test(own) || !FESTIVE.test(around) || NOT_AN_EVENT.test(lines[i + 1] ?? "") || /opening (?:hours|times)|festive hours/i.test(lines.slice(Math.max(0, i - 8), i).join(" ")))) continue;
-        if (/^[a-z]/.test(title) && !/\bnye\b|new year/i.test(title) || /[,;:]$/.test(title) || /^\W*(?:(?:xmas|christmas)?\s*part(?:y|ies)|ball|festivals?|galas?|private hire)\W*$/i.test(title)) continue; // a menu word, not an event
+        if (/christmas (?:eve|day)\b.*\bnew year|christmas eve.*christmas day|^(?:on|from|until|and|or|for|at) /i.test(title) || /^[a-z]/.test(title) && !/\bnye\b|new year/i.test(title) || /[,;:]$/.test(title) || /^\W*(?:(?:xmas|christmas)?\s*part(?:y|ies)|ball|festivals?|galas?|private hire)\W*$/i.test(title)) continue; // a menu word, not an event
         const clean = title.replace(/\s+/g, " ").trim().slice(0, 100);
         out.push({ source: "website", kind: "event", title: clean === clean.toUpperCase() ? clean[0] + clean.slice(1).toLowerCase() : clean, ref: at.toISOString() + (eve ? "new year's eve" : clean.toLowerCase()), at: at.toISOString(), url });
       }
