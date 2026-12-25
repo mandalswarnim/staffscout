@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label.tsx";
 import { Sheet, SheetHeader, SheetTitle, SheetContent, SheetFooter } from "@/components/ui/sheet.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { CircleAlert as IconAlert, Check as IconCheck, Copy, Mail } from "lucide-react";
+import ProofList from "@/components/app/proof.tsx";
 import { changed } from "./use-dash.ts";
 import type { DashData } from "./types.ts";
 import type { ActResult, MessageView } from "@/lib/act.ts";
@@ -274,6 +275,13 @@ export default function MessageSheet({
                 </dd>
               </dl>
               {msg.email && msg.warning && <p className="rounded-lg border p-3 text-muted-foreground">{msg.warning}</p>}
+              {msg.proof?.length > 0 && (
+                <section aria-labelledby="sheet-why" className="space-y-2 rounded-lg border p-3">
+                  <h3 id="sheet-why" className="font-semibold">Why now</h3>
+                  <ProofList proof={msg.proof} />
+                  <p className="text-muted-foreground">Check it&rsquo;s still true before you send.</p>
+                </section>
+              )}
               <div className="grid gap-2">
                 <Label htmlFor="sheet-subject">Subject</Label>
                 <Input
@@ -351,6 +359,11 @@ export default function MessageSheet({
                     </Button>
                   </div>
                   <span className="sr-only" role="status">{copied && `Copied the ${copied}`}</span>
+                  {msg.followUp > 0 && (
+                    <p className="text-muted-foreground">
+                      This is a follow-up. If you can, copy it into a reply to your last email, so they see both.
+                    </p>
+                  )}
                   <p className="text-muted-foreground">
                     Then tap &ldquo;I&rsquo;ve sent it&rdquo; so we can track it and remind you to follow up.
                   </p>
@@ -363,7 +376,7 @@ export default function MessageSheet({
             <div className="grid justify-items-center gap-3" role="status">
               <IconCheck className="text-primary" />
               <h3>Logged.</h3>
-              <p>We&rsquo;ll remind you when it&rsquo;s time to follow up with {company}.</p>
+              <p>{(msg?.followUp ?? 0) < 2 ? <>We&rsquo;ll remind you when it&rsquo;s time to follow up with {company}.</> : <>That&rsquo;s the last one we suggest. If {company} replies, tap &ldquo;They replied&rdquo;.</>}</p>
             </div>
           )}
         </div>

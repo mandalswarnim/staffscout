@@ -20,10 +20,11 @@ type Props = {
   surface: "today" | "venues-cards";
   n?: number;
   onMessage: () => void;
+  onReply?: () => void;
   className?: string;
 };
 
-export default function VenueCard({ lead, surface, n, onMessage, className }: Props) {
+export default function VenueCard({ lead, surface, n, onMessage, onReply, className }: Props) {
   const openVenue = useOpenVenue();
   const c = lead.contact ?? {};
   const who = whoToAsk(lead.people)[0];
@@ -41,7 +42,7 @@ export default function VenueCard({ lead, surface, n, onMessage, className }: Pr
         </CardTitle>
         <CardDescription>{placeLine(lead)}</CardDescription>
         <CardAction>
-          <LeadActions lead={lead} onMessage={onMessage} />
+          <LeadActions lead={lead} onMessage={onMessage} onReply={onReply} />
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 text-sm">
