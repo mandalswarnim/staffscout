@@ -4,7 +4,7 @@ import type { Lead, Org, Profile, Turn, Venue } from "./types.ts";
 import type { QuickReply } from "./chat/types.ts";
 import { km, type Point } from "./geo.ts";
 import { foundSince, londonDay, trendOf, type Day } from "./overview.ts";
-import { factsKey, factsOf, reachable } from "./venues.ts";
+import { factsKey, factsOf, reachable, researchSource, readyUntil, pruneAt } from "./venues.ts";
 import { TRIAL_DAYS } from "./plans.ts";
 import { shown } from "./licensed.ts";
 import type { PushSub, Reach } from "./notify/types.ts";
@@ -90,6 +90,8 @@ export interface Db {
 
   // The venue store: public business data collected nightly and shared by every agency (not
   // tenant data, so not scoped by org). An agency's own copy lives in `leads` once they pitch it.
+  osmSchedule(): Promise<{ tile: number; due: number; failures: number }[]>;
+  scheduleOsm(tile: number, due: number, failures: number): Promise<void>;
   venuesByKeys(nameKeys: string[]): Promise<Venue[]>;
   getVenue(id: string): Promise<Venue | null>;
   saveVenues(venues: Venue[]): Promise<void>;
@@ -106,12 +108,12 @@ export interface Db {
   /** Short strings that change when what a member's dashboard shows changes. */
   dashRevision(orgId: string, userId: string): Promise<{ venues: string; mine: string }>;
   /** Every venue, `limit` at a time, in id order after `afterId`. */
-  venuePage(afterId: string, limit: number): Promise<Venue[]>;
+  venuePage(afterId: string, limit: number, due?: string): Promise<Venue[]>;
   deleteVenues(ids: string[]): Promise<void>;
   /** Whether the store answers, and when a venue was last saved (the nightly run saves hundreds). */
   status(): Promise<{ venuesSavedAt: string | null }>;
   /** Best-scored leads whose contact was never researched, not since `checkedBefore` (ISO), or by an older research `version`. */
-  venuesToEnrich(checkedBefore: string, limit: number, version?: number): Promise<Venue[]>;
+  venuesToEnrich(checkedBefore: string, limit: number, version?: number, now?: string): Promise<Venue[]>;
   /** Privacy objections: a venue (by name key) or a person (by name) is never collected again.
    *  Kind "email": an address that hard-bounced, never collected or emailed again. */
   optOut(kind: OptOut, value: string): Promise<void>;
@@ -165,6 +167,7 @@ export function memoryDb(): Db {
     for (const [id, p] of pushes) if (p.member === k) pushes.delete(id);
   };
   const seen = new Set<string>();
+  const tiles = new Map<number, { tile: number; due: number; failures: number }>();
   const venues = new Map<string, Venue>();
   const optouts = new Set<string>();
   const key = (a: string, b: string) => `${a}|${b}`;
@@ -328,6 +331,12 @@ export function memoryDb(): Db {
       seen.delete(eventId);
     },
 
+    async osmSchedule() {
+      return clone([...tiles.values()].sort((a, b) => a.tile - b.tile));
+    },
+    async scheduleOsm(tile, due, failures) {
+      tiles.set(tile, { tile, due, failures });
+    },
     async venuesByKeys(nameKeys) {
       const want = new Set(nameKeys);
       return clone([...venues.values()].filter((v) => want.has(v.nameKey)));
@@ -371,8 +380,8 @@ export function memoryDb(): Db {
         mine: digest([[...(leads.get(orgId)?.values() ?? [])], searches.get(key(orgId, userId)), [...suppressed].filter((k) => k.startsWith(`${orgId}|`)), optouts.size]),
       };
     },
-    async venuePage(afterId, limit) {
-      return clone([...venues.values()].filter((v) => v.id > afterId).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit));
+    async venuePage(afterId, limit, due) {
+      return clone([...venues.values()].filter((v) => v.id > afterId && (!due || pruneAt(v) < due)).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit));
     },
     async status() {
       return { venuesSavedAt: [...venues.values()].map((v) => v.updatedAt).sort().at(-1) ?? null };
@@ -380,13 +389,20 @@ export function memoryDb(): Db {
     async deleteVenues(ids) {
       for (const id of ids) venues.delete(id);
     },
-    async venuesToEnrich(checkedBefore, limit, version = 0) {
-      return clone(
-        [...venues.values()]
-          .filter((v) => factsOf(v).lead && ((v.contact?.checkedAt ?? "") < checkedBefore || (v.contact?.v ?? 0) < version))
-          .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id))
-          .slice(0, limit),
-      );
+    async venuesToEnrich(checkedBefore, limit, version = 0, now = new Date().toISOString()) {
+      const rank = new Map<string, number>();
+      const due = [...venues.values()].filter(v => {
+        const c = v.contact;
+        return researchSource(v) && (!c?.checkedAt || (c.v ?? 0) < version ||
+          (c.retryAt ? c.retryAt <= now : c.checkedAt < checkedBefore));
+      }).sort((a,b) => Number(!!b.contact?.website) - Number(!!a.contact?.website) ||
+        (b.score ?? 0) - (a.score ?? 0) || (a.id < b.id ? -1 : 1));
+      return clone(due.map(v => {
+        const source = researchSource(v)!;
+        const n = (rank.get(source) ?? 0) + 1;
+        rank.set(source, n);
+        return { v, n, source };
+      }).sort((a,b) => a.n - b.n || (a.source < b.source ? -1 : 1)).slice(0, limit).map(x => x.v));
     },
     async optOut(kind, value) {
       optouts.add(key(kind, optKey(value)));
@@ -397,6 +413,7 @@ export function memoryDb(): Db {
     async dropEmail(email) {
       let n = 0;
       for (const v of venues.values()) {
+        if (v.mapEmail && normEmail(v.mapEmail) === normEmail(email)) delete v.mapEmail;
         if (!v.contact?.email || normEmail(v.contact.email) !== normEmail(email)) continue;
         delete v.contact.email;
         delete v.contact.checkedAt;
@@ -440,7 +457,7 @@ export function postgresDb(url: string): Db {
   const one = async (q: Promise<any[]>) => (await q)[0] ?? null;
   const factsSql = (v: Venue) => {
     const f = factsOf(v);
-    return [f.lead, f.ready, f.roles, f.kind, f.at, Number.isFinite(Date.parse(v.firstSeen)) ? iso(v.firstSeen)! : null, f.londonKm] as const;
+    return [f.lead, f.ready, f.roles, f.kind, f.at, Number.isFinite(Date.parse(v.firstSeen)) ? iso(v.firstSeen)! : null, f.londonKm, readyUntil(v), researchSource(v) ?? null, pruneAt(v)] as const;
   };
 
   // Works out the facts of rows that lack them: once after this version is first deployed, and after
@@ -461,10 +478,10 @@ export function postgresDb(url: string): Db {
       // Only if the row is still the one just read, so a venue saved meanwhile keeps its own facts.
       await sql`update venues v set facts_key = ${factsKey()}, facts_at = v.updated_at, is_lead = x.is_lead, is_ready = x.is_ready,
           roles = array(select jsonb_array_elements_text(x.roles)), signal_kind = x.signal_kind, signal_at = x.signal_at,
-          first_seen = x.first_seen, london_km = x.london_km
+          first_seen = x.first_seen, london_km = x.london_km, ready_until = x.ready_until, research_source = x.research_source, prune_at = x.prune_at
         from jsonb_to_recordset(${JSON.stringify(list.map(({ id, version, f }) => ({
-          id, version, is_lead: f[0], is_ready: f[1], roles: f[2], signal_kind: f[3], signal_at: f[4], first_seen: f[5], london_km: f[6],
-        })))}::jsonb) as x(id text, version text, is_lead boolean, is_ready boolean, roles jsonb, signal_kind text, signal_at timestamptz, first_seen timestamptz, london_km double precision)
+          id, version, is_lead: f[0], is_ready: f[1], roles: f[2], signal_kind: f[3], signal_at: f[4], first_seen: f[5], london_km: f[6], ready_until: f[7], research_source: f[8], prune_at: f[9],
+        })))}::jsonb) as x(id text, version text, is_lead boolean, is_ready boolean, roles jsonb, signal_kind text, signal_at timestamptz, first_seen timestamptz, london_km double precision, ready_until timestamptz, research_source text, prune_at timestamptz)
         where v.id = x.id and v.updated_at::text = x.version`;
       if (rows.length < 500) break;
     }
@@ -627,6 +644,14 @@ export function postgresDb(url: string): Db {
       await sql`delete from processed_events where id = ${eventId}`;
     },
 
+    async osmSchedule() {
+      return (await sql`select tile, due, failures from osm_schedule order by tile`)
+        .map(r => ({ tile: r.tile, due: r.due, failures: r.failures }));
+    },
+    async scheduleOsm(tile, due, failures) {
+      await sql`insert into osm_schedule (tile, due, failures) values (${tile}, ${due}, ${failures})
+        on conflict (tile) do update set due = excluded.due, failures = excluded.failures`;
+    },
     async venuesByKeys(nameKeys) {
       if (!nameKeys.length) return [];
       return (await sql`select data from venues where name_key = any(${nameKeys})`).map((r) => r.data);
@@ -642,13 +667,14 @@ export function postgresDb(url: string): Db {
             (v) => {
               const f = factsSql(v);
               return sql`insert into venues (id, name_key, lat, lon, score, data, updated_at,
-                  facts_key, facts_at, is_lead, is_ready, roles, signal_kind, signal_at, first_seen, london_km)
+                  facts_key, facts_at, is_lead, is_ready, roles, signal_kind, signal_at, first_seen, london_km, ready_until, research_source, prune_at)
                 values (${v.id}, ${v.nameKey}, ${v.lat ?? null}, ${v.lon ?? null}, ${v.score ?? 0}, ${JSON.stringify(v)}, now(),
-                  ${factsKey()}, now(), ${f[0]}, ${f[1]}, ${f[2]}, ${f[3]}, ${f[4]}, ${f[5]}, ${f[6]})
+                  ${factsKey()}, now(), ${f[0]}, ${f[1]}, ${f[2]}, ${f[3]}, ${f[4]}, ${f[5]}, ${f[6]}, ${f[7]}, ${f[8]}, ${f[9]})
                 on conflict (id) do update set name_key = excluded.name_key, lat = excluded.lat, lon = excluded.lon,
                   score = excluded.score, data = excluded.data, updated_at = now(), facts_key = excluded.facts_key, facts_at = now(),
                   is_lead = excluded.is_lead, is_ready = excluded.is_ready, roles = excluded.roles, signal_kind = excluded.signal_kind,
-                  signal_at = excluded.signal_at, first_seen = excluded.first_seen, london_km = excluded.london_km`;
+                  signal_at = excluded.signal_at, first_seen = excluded.first_seen, london_km = excluded.london_km,
+                  ready_until = excluded.ready_until, research_source = excluded.research_source, prune_at = excluded.prune_at`;
             },
           ),
         );
@@ -667,7 +693,7 @@ export function postgresDb(url: string): Db {
       await freshFacts();
       // One row per London day, kind and "found in the last day": a few dozen short rows for any number of venues.
       const rows = await sql`select signal_kind as kind, (signal_at at time zone 'Europe/London')::date::text as day,
-          count(*)::int as n, (count(*) filter (where is_ready))::int as ready,
+          count(*)::int as n, (count(*) filter (where is_ready and ready_until > now()))::int as ready,
           (count(*) filter (where first_seen > ${new Date(now - 24 * 3600_000).toISOString()}))::int as found
         from venues where is_lead and london_km <= ${LONDON_KM} group by 1, 2`;
       const trend = trendOf([], now);
@@ -684,7 +710,7 @@ export function postgresDb(url: string): Db {
     },
     async readyVenues({ limit, not = [], since }) {
       await freshFacts();
-      const rows = await sql`select data from venues where is_ready and london_km <= ${LONDON_KM} and id <> all(${not}::text[])
+      const rows = await sql`select data from venues where is_ready and ready_until > now() and london_km <= ${LONDON_KM} and id <> all(${not}::text[])
         and (${since ?? null}::timestamptz is null or first_seen >= ${since ?? null}::timestamptz
           or (signal_kind = 'hiring' and signal_at >= ${since ?? null}::timestamptz))
         order by score desc, id limit ${limit}`;
@@ -694,7 +720,7 @@ export function postgresDb(url: string): Db {
       await freshFacts();
       // The same great-circle distance as km() in lib/geo.ts.
       const rows = await sql`with hits as (
-          select id, score, is_ready, signal_kind from venues
+          select id, score, (is_ready and ready_until > now()) as is_ready, signal_kind from venues
           where is_lead and lat is not null and lon is not null
             and 12742 * asin(sqrt(least(1, sin(radians(lat - ${p.lat}) / 2) ^ 2
               + cos(radians(${p.lat})) * cos(radians(lat)) * sin(radians(lon - ${p.lon}) / 2) ^ 2))) <= ${radiusKm}
@@ -727,8 +753,8 @@ export function postgresDb(url: string): Db {
       }
       return { venues: r.venues, mine: r.mine };
     },
-    async venuePage(afterId, limit) {
-      return (await sql`select data from venues where id > ${afterId} order by id limit ${limit}`).map((r) => r.data);
+    async venuePage(afterId, limit, due) {
+      return (await sql`select data from venues where id > ${afterId} and (${due ?? null}::timestamptz is null or prune_at is null or prune_at < ${due ?? null}::timestamptz) order by id limit ${limit}`).map((r) => r.data);
     },
     async status() {
       return { venuesSavedAt: iso((await one(sql`select max(updated_at) as at from venues`))?.at) ?? null };
@@ -736,13 +762,17 @@ export function postgresDb(url: string): Db {
     async deleteVenues(ids) {
       if (ids.length) await sql`delete from venues where id = any(${ids})`;
     },
-    async venuesToEnrich(checkedBefore, limit, version = 0) {
-      // Only venues worth researching, so ones that can't be offered never hold up the queue.
+    async venuesToEnrich(checkedBefore, limit, version = 0, now = new Date().toISOString()) {
       await freshFacts();
-      const rows = await sql`select data from venues where is_lead and (coalesce(data->'contact'->>'checkedAt', '') < ${checkedBefore}
-        or coalesce((data->'contact'->>'v')::int, 0) < ${version})
-        order by score desc, id limit ${limit}`;
-      return rows.map((r) => r.data);
+      const rows = await sql`with due as (
+        select id, research_source, row_number() over (partition by research_source
+          order by (coalesce(data->'contact'->>'website','') <> '') desc, score desc, id collate "C") as turn
+        from venues where research_source is not null and (
+          data->'contact'->>'checkedAt' is null or coalesce((data->'contact'->>'v')::int, 0) < ${version}
+          or case when data->'contact'->>'retryAt' is not null then data->'contact'->>'retryAt' <= ${now}
+                  else data->'contact'->>'checkedAt' < ${checkedBefore} end)
+      ) select v.data from due join venues v using(id) order by due.turn, due.research_source collate "C" limit ${limit}`;
+      return rows.map(r => r.data);
     },
     async optOut(kind, value) {
       await sql`insert into optouts (kind, value) values (${kind}, ${optKey(value)}) on conflict do nothing`;
@@ -751,6 +781,7 @@ export function postgresDb(url: string): Db {
       return new Set((await sql`select value from optouts where kind = ${kind}`).map((r) => r.value as string));
     },
     async dropEmail(email) {
+      await sql`update venues set data = data - 'mapEmail' where lower(data->>'mapEmail') = ${normEmail(email)}`;
       // Without checkedAt the venue is first in line for the next nightly research.
       const rows = await sql`update venues set data = jsonb_set(data, '{contact}', (data->'contact') - 'email' - 'checkedAt'), updated_at = now(),
           is_ready = false, facts_at = null -- off every list at once; worked out again with the next check

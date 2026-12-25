@@ -19,7 +19,7 @@ export const HUNTER_MIN_SCORE = () => Number(process.env.HUNTER_MIN_SCORE ?? 60)
 
 export type Allowance = { searches: number; verifications: number };
 
-const key = () => process.env.HUNTER_API_KEY;
+const key = () => process.env.HUNTER_REDISTRIBUTION_RIGHTS === "yes" ? process.env.HUNTER_API_KEY : undefined;
 
 async function call(path: string, params: Record<string, string>, timeoutMs = 8000): Promise<{ status: number; json: any }> {
   try {

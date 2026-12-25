@@ -18,9 +18,9 @@ const now = new Date();
 
 async function venue(name: string, ref: string) {
   const found: Found[] = [{
-    name, sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises",
-    contact: { email: `jobs@${ref}.co.uk`, phone: "020 7946 0001" },
-    signal: { kind: "new", source: "fsa", ref, title: "New premises", at: now.toISOString() },
+    name, sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", address: "1 Example Road",
+    contact: { mailDomain: `${ref}.co.uk`, checkedAt: new Date().toISOString(), website: `https://${ref}.co.uk`, email: `jobs@${ref}.co.uk`, phone: "020 7946 0001" },
+    signal: { kind: "new", url: "https://ratings.food.gov.uk/business/1", source: "fsa", ref, title: "New premises", at: now.toISOString() },
   }];
   await absorb(found, ["W1F"], now);
   return (await db().venuesByKeys([name.toLowerCase().replace(/[^a-z]/g, "")]))[0];

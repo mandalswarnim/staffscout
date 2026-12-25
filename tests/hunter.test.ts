@@ -28,8 +28,9 @@ function mockHunter(t: any, answers: { account?: any; search?: any; verify?: Rec
   return asked;
 }
 function withKey(t: any) {
+  process.env.HUNTER_REDISTRIBUTION_RIGHTS = "yes";
   process.env.HUNTER_API_KEY = "hk_test";
-  t.after(() => delete process.env.HUNTER_API_KEY);
+  t.after(() => { delete process.env.HUNTER_REDISTRIBUTION_RIGHTS; delete process.env.HUNTER_API_KEY; });
 }
 
 test("each night spends only its share of what is left of the free allowance", () => {

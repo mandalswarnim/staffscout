@@ -53,7 +53,7 @@ export function askForLine(people: Person[] = []): string {
  * Takes a person who objected off a venue: their name, and any address that is theirs (given on the
  * page beside their name, or spelling it), wherever the venue keeps it. `name` in lower case.
  */
-export function dropPerson(v: Pick<Venue, "people" | "contact">, name: string, spells: (email: string, name: string) => boolean): void {
+export function dropPerson(v: Pick<Venue, "people" | "contact" | "mapEmail">, name: string, spells: (email: string, name: string) => boolean): void {
   // Where their name isn't on the venue, only an address that spells all of it is surely theirs.
   const named = v.people?.some((p) => p.name.toLowerCase() === name);
   const [first, ...rest] = name.normalize("NFD").replace(/[^a-z ]/g, "").split(" ").filter(Boolean);
@@ -62,6 +62,7 @@ export function dropPerson(v: Pick<Venue, "people" | "contact">, name: string, s
   const own = new Set((v.people ?? []).filter((p) => p.name.toLowerCase() === name && p.email).map((p) => p.email!.toLowerCase()));
   const theirs = (e: string) => own.has(e.toLowerCase()) || spellsAll(e) || (!!named && spells(e, name));
   v.people = v.people?.filter((p) => p.name.toLowerCase() !== name);
+  if (v.mapEmail && theirs(v.mapEmail)) v.mapEmail = undefined;
   if (!v.contact) return;
   const emails = v.contact.emails?.filter((e) => !theirs(e));
   if (v.contact.emails) v.contact.emails = emails?.length ? emails : undefined;

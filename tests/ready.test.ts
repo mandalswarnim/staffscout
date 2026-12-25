@@ -12,20 +12,20 @@ process.env.CONTACT_LOOKUP = "off";
 const now = new Date();
 const venue = (extra: Partial<Venue> = {}): Venue => ({
   id: "ready-1", name: "Lumen Rooms", nameKey: "lumenrooms", sector: "hotel", firstSeen: now.toISOString(), updatedAt: now.toISOString(),
-  signals: [{ kind: "hiring", source: "reed", ref: "rr1", title: "Room Attendant", at: now.toISOString() }],
+  signals: [{ kind: "hiring", source: "reed", ref: "rr1", url: "https://jobs.example/rr1", title: "Room Attendant", at: now.toISOString() }],
   placeFrom: "premises", address: "4 Richmond Mews", postcode: "W1D 3DH", lat: 51.513, lon: -0.133,
-  contact: { email: "jobs@lumenrooms.co.uk", phone: "020 7946 0101" }, ...extra,
+  contact: { mailDomain: "lumenrooms.co.uk", checkedAt: now.toISOString(), website: "https://lumenrooms.co.uk", email: "jobs@lumenrooms.co.uk", phone: "020 7946 0101" }, ...extra,
 });
 
-test("a lead is shown only with an email, a UK phone and the venue's own address", () => {
+test("a checked email, evidence and premises are required even when LEAD_NEEDS is set", () => {
   assert.equal(reachable(venue()), true);
-  assert.equal(reachable(venue({ contact: { email: "jobs@lumenrooms.co.uk" } })), false, "no phone");
+  assert.equal(reachable(venue({ contact: { ...venue().contact, phone: undefined } })), true, "phone optional");
   assert.equal(reachable(venue({ contact: { email: "jobs@lumenrooms.co.uk", phone: "+1 404 555 0100" } })), false, "not a UK phone");
   assert.equal(reachable(venue({ contact: { phone: "020 7946 0101" } })), false, "no email");
   assert.equal(reachable(venue({ placeFrom: "area" })), false, "a job board's area is not an address");
   assert.equal(reachable(venue({ placeFrom: "office" })), false, "a registered office is not the venue");
   process.env.LEAD_NEEDS = "email";
-  assert.equal(reachable(venue({ contact: { email: "jobs@lumenrooms.co.uk" }, placeFrom: "area" })), true, "LEAD_NEEDS lowers the bar");
+  assert.equal(reachable(venue({ contact: { email: "jobs@lumenrooms.co.uk" }, placeFrom: "area" })), false, "cannot bypass the premises check");
   delete process.env.LEAD_NEEDS;
 });
 
@@ -39,7 +39,7 @@ test("the venue's address is read from its own pages and placed when it had only
   assert.deepEqual(addressIn("<p>E: info@x.co.uk 15 Beeston Place, London SW1W 0JW</p>"), { postcode: "SW1W 0JW", street: "15 Beeston Place" });
 
   const v = venue({ placeFrom: "area", address: undefined, postcode: undefined, lat: 51.51, lon: -0.13 });
-  applyResearch(v, { contact: { email: "jobs@lumenrooms.co.uk", phone: "020 7946 0101" }, people: [],
+  applyResearch(v, { contact: { ...venue().contact, email: "jobs@lumenrooms.co.uk", phone: "020 7946 0101" }, people: [],
     site: { agency: false, eventStaffing: false, address: { postcode: "W1D 3DH", street: "4 Richmond Mews", point: { lat: 51.5129, lon: -0.1331, outcode: "W1D" } } } }, null, now);
   assert.deepEqual([v.placeFrom, v.address, v.postcode, v.outcode], ["premises", "4 Richmond Mews", "W1D 3DH", "W1D"]);
   assert.equal(reachable(v), true);
