@@ -59,7 +59,7 @@ test("pitches greet the GM by name only when the email goes to their own address
   const base: Lead = { id: "l", company: "The Soho Hotel", location: "Soho, London", roles: [], adCount: 0, newestAd: "", sector: "hotel", score: 70, why: "", status: "new",
     people: [{ name: "Alex Morgan", role: "General Manager", source: "venue website", email: "alexmorgan@firmdale.com" }] };
   assert.equal(greetingName({ ...base, known: { email: "alexmorgan@firmdale.com" } }), "Alex");
-  assert.match(templatePitch({ ...base, known: { email: "alexmorgan@firmdale.com" } }, p), /^Hi Alex, I'm Sam/);
+  assert.match(templatePitch({ ...base, known: { email: "alexmorgan@firmdale.com" } }, p), /^Hi Alex,\n\n/);
   assert.match(templatePitch({ ...base, known: { email: "soho@firmdale.com" } }, p), /^Hi there,/, "a shared inbox gets no name");
   assert.match(callScript(base, p), /Could I speak to Alex Morgan, the General Manager\?/);
   assert.match(callScript({ ...base, people: [] }, p), /Is the General Manager in\?/);

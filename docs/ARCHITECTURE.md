@@ -29,8 +29,10 @@ Browser ──> Next.js on Vercel ──> Neon Postgres
 |---|---|
 | Chat and commands | `lib/chat/` (contract in `types.ts`), `lib/brain.ts`, `lib/converse.ts` |
 | Buttons on the dashboard | `lib/act.ts`, which runs the same commands |
-| Drafts | `lib/pitch.ts`, `lib/llm.ts`; a template is used when the AI is off |
+| Why write now | `lib/reason.ts`: the reason, how firmly it can be said, and the proof shown to the member |
+| Drafts | `lib/pitch.ts`. First messages and follow-ups are written from the reason, without the AI; the AI only rewords a draft when asked. Why: `docs/MESSAGES_THAT_GET_REPLIES.md` |
 | Marked as sent, follow-ups | `lib/sent.ts`, `lib/followup.ts`, `lib/donotemail.ts` |
+| Replies | `lib/replies.ts` (outcomes and counts), `lib/read-reply.ts` (reads a pasted reply), `reply-sheet.tsx` |
 | Venue collection | `lib/nightly.ts`, `lib/collect.ts`, `lib/sources.ts`, `lib/venues.ts` |
 | Contact research | `lib/enrich.ts`, `lib/contacts.ts`, `lib/people.ts`, `lib/rivals.ts`, `lib/hunter.ts` |
 | Billing and people | `lib/stripe.ts`, `lib/plans.ts`, `lib/seats.ts`, `lib/new-agency.ts` |
@@ -56,6 +58,8 @@ Research reads each venue's own pages, follows `robots.txt`, keeps only addresse
 ## Privacy
 
 - Objections (`optouts`) are honoured by collection and research, for a venue, a person or an address. An agency's own do-not-email list is `suppressions`.
+- A pasted reply is read once, masked before the AI sees it, and never stored or logged. Only the outcome, the date, who recorded it and which message it answered are kept, on the lead.
+- "Don't email us" is held on the lead for 10 minutes so it can be undone, then written to `suppressions` when the dashboard is next built.
 - Chat turns pass through `redact()` before they are stored. Phone numbers are not logged.
 - Reminders contain counts only: no venue, person or agency name reaches a lock screen or an email.
 - The service worker stores nothing, and dashboard responses are `no-store`, so nothing private is left on a shared phone.
@@ -71,7 +75,7 @@ Write a `Channel` (`lib/notify/types.ts`): is it set up, did the member ask for 
 | Down | What still works |
 |---|---|
 | Database | The public site, demo and `/api/health`. Signed-in pages say to try again |
-| AI, or its monthly budget is used up | Exact commands, buttons, and drafts from the template |
+| AI, or its monthly budget is used up | Exact commands, buttons, drafts, and suggested answers to replies. Rewording a draft uses simple rules |
 | A venue source | The others; that source is tried again the next night |
 | Resend or push | Everything else; reminders are retried only if the job is run again that day |
 | Stripe | Everything except subscribing. Statuses are checked again nightly |

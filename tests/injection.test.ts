@@ -51,10 +51,15 @@ test("prompt injection: a hostile venue can't add a link, change the recipient o
   } as unknown as Lead;
   const p = { name: "Bright Staff", senderName: "Sam", pitch: "", proof: "" };
   lead.draft = await draftPitch(lead, p);
-  assert.equal(/evil\.example|victim\.com/.test(lead.draft), false, lead.draft);
-  assert.match(lead.draft, /Shall we talk\?/);
-  assert.equal(JSON.parse(prompt).messages[1].content.includes("\n"), false, "scraped text is one line");
-  assert.ok(JSON.parse(prompt).messages[1].content.length < 700, "scraped text is cut short");
+  assert.equal(prompt, "", "a first message needs no AI");
+  const first = lead.draft;
+  lead.draft = await draftPitch(lead, p, "shorter");
+  for (const draft of [first, lead.draft]) {
+    assert.equal(/evil\.example|victim\.com/.test(draft), false, draft);
+    assert.doesNotMatch(draft, /SYSTEM|ignore/i, "a name that reads like an instruction isn't repeated");
+  }
+  assert.doesNotMatch(prompt, /SYSTEM:|ignore all rules|xxxx/, "and never reaches the model");
+  assert.ok(JSON.parse(prompt).messages[1].content.length < 700);
   const mail = emailFor(lead, p);
   assert.match(mail.text, /reply "unsubscribe"/);
   delete process.env.LLM_BASE_URL;
