@@ -186,6 +186,7 @@ export function parseFsa(json: any, typeId: number): Found[] {
     const lon = Number(e.geocode?.longitude);
     const address = [e.AddressLine1, e.AddressLine2, e.AddressLine3, e.AddressLine4].filter(Boolean).map(titleCase).join(", ");
     if (!e.BusinessName) return [];
+    if (e.NewRatingPending === true) return []; // inspected already: the rating is on its way
     return [
       {
         name: titleCase(String(e.BusinessName).trim()),
@@ -208,6 +209,16 @@ export function parseFsa(json: any, typeId: number): Found[] {
       },
     ];
   });
+}
+
+/**
+ * Some places wait years for a first inspection, so waiting does not mean new. Register numbers are
+ * given out in order: on 25 December 2026, numbers 100,000 below the newest had been in use since
+ * about mid-2025. Anything older than that is dropped.
+ */
+export function recentEntries(found: Found[], span = 100_000): Found[] {
+  const newest = found.reduce((max, f) => Math.max(max, Number(f.signal.ref) || 0), 0);
+  return found.filter((f) => Number(f.signal.ref) >= newest - span);
 }
 
 export async function collectFsa(centre: Point = LONDON, miles = 15): Promise<Found[] | null> {
@@ -233,7 +244,7 @@ export async function collectFsa(centre: Point = LONDON, miles = 15): Promise<Fo
       if (page >= (json.meta?.totalPages ?? 1)) break;
     }
   }
-  return ok ? found : null;
+  return ok ? recentEntries(found) : null;
 }
 
 // ---------- New companies: Companies House ----------
@@ -471,6 +482,13 @@ export function parseOsmVenues(json: any, now = new Date()): Found[] {
   });
 }
 
+/**
+ * Map venues worth storing: a place with its own website, big enough to use temporary staff. Without a
+ * website there is no email to find, and cafés and takeaways took a quarter of the research time for
+ * very few usable venues. One on the food register still arrives from there.
+ */
+export const likelyClient = (f: Found) => !!f.contact?.website && !/^(caf[eé]|takeaway)$/i.test(f.signal.title);
+
 export async function collectOsmVenues(now = new Date(), tile?: number): Promise<Found[] | null> {
   if (process.env.OSM_VENUES === "off") return null;
   const groups = new Map<string, string[]>();
@@ -489,7 +507,8 @@ export async function collectOsmVenues(now = new Date(), tile?: number): Promise
     console.warn("Overpass returned incomplete results", String(json.remark).slice(0, 160));
     return null;
   }
-  return json ? parseOsmVenues(json, now) : null;
+  // An area with nothing at all in it is a failed answer; one with nothing worth keeping is not.
+  return json?.elements?.length ? parseOsmVenues(json, now).filter(likelyClient) : null;
 }
 
 // ---------- Events: Ticketmaster ----------

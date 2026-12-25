@@ -299,6 +299,15 @@ function linesOf(html: string): string[] {
     .filter(Boolean);
 }
 
+/** Has the page gone untouched for a year, by its own account? An undated notice on it is then old news. */
+function stalePage(html: string, now: number): boolean {
+  const dates = [...html.matchAll(/(?:modified_time|updated_time|dateModified|datePublished|published_time)["'\s:]{1,6}(?:content=["'])?(20\d\d-\d\d-\d\d)/g)]
+    .map((m) => Date.parse(m[1])).filter((t) => t <= now + 864e5);
+  return dates.length > 0 && Math.max(...dates) < now - 365 * 864e5;
+}
+// Hourly pay no adult job can offer now marks an advert left up for years.
+const OLD_PAY = /£ ?[4-9](?:\.\d\d)? ?(?:per|an|\/|p\.?) ?h/i;
+
 function visibleVacancies(html: string, url: string, now: number, data: any[]): Job[] {
   const path = new URL(url).pathname;
   if (/\/(?:blog|news|menu|team|our-team|stories|archive|press)(?:\/|$)/i.test(path) ||
@@ -307,7 +316,7 @@ function visibleVacancies(html: string, url: string, now: number, data: any[]): 
   const plain = lines.join(" ");
   const careers = /\/(?:[a-z-]*careers?[a-z-]*|[a-z-]*jobs?|[a-z-]*vacancies|recruitment|join-?us|work-?with-?us|work-?for-?us|join-(?:our|the)-team)(?:\.\w+)?(?:\/|$)/i.test(path);
   if (!careers && !HIRING_NOW.test(plain)) return [];
-  if (NO_JOBS.test(plain)) return [];
+  if (NO_JOBS.test(plain) || stalePage(html, now)) return [];
   const published = data.find(x => x["@type"] === "Article")?.datePublished;
   const time = published ? Date.parse(published) : now;
   if (!(time >= now - 30 * 864e5 && time <= now)) return [];
@@ -329,6 +338,7 @@ function visibleVacancies(html: string, url: string, now: number, data: any[]): 
     const before = lines.slice(Math.max(0, i - 4), i).join(" ").slice(-240);
     if (CLOSED_JOB.test(before.slice(-45) + " " + after.slice(0, 300)) || /(?:closed|filled)\b/i.test(after.slice(0, 25))) continue;
     if (STORY.test(before) || /^[\s“"‘]*I (?:love|have|started|joined|work)/i.test(after)) continue;
+    if (OLD_PAY.test(after)) continue;
     if (OTHER_CITY.test(line + " " + after.slice(0, 120)) && !/london/i.test(line + " " + after.slice(0, 120))) continue;
     // A role on its own is not a vacancy: it needs an advert under it, or sits in a list headed as one.
     const listed = HIRING_NOW.test(lines.slice(Math.max(0, i - 25), i).join(" "));
@@ -358,14 +368,18 @@ const VISIBLE_DATE = [
 // Events big enough to need extra staff. Everyday listings (quizzes, live sport, a set menu) are not.
 const BIG_EVENT = /\b(?:new year(?:['’]?s)? (?:eve|day)|nye|hogmanay|burns night|valentine['’]?s|lunar new year|chinese new year|festival|gala|ball|party|parties|private (?:hire|function)|wedding (?:fair|show|open)|supper club|wine dinner|tasting dinner|beer festival)\b/i;
 const NOT_AN_EVENT = /\b(?:closed|closing|closes|open(?:s|ing)? (?:hours|times?|from|until|till|as|at)|we(?:['’]re| are) open|last orders|kitchen (?:open|clos)|terms|deadline|book by|offer|gift card|voucher|delivery|collection|cookie|copyright|posted|published|blog|recipe|ideas|party (?:menu|pack|size|of|venue)|starts at|join us on|(?:be|are|is) open|pleased to|bar tab|prize|guests|approval|awarded|the odd|(?:festive|christmas) opening|sold out)\b/i;
-const HOURS = /\b\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|noon)?\s*(?:-|–|—|to|until|till)\s*(?:\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm)|late|close|midnight)\b/i;
+const HOURS = /\b\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|noon)?\s*(?:-|–|—|to|until|till)\s*(?:\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm)|\d{1,2}[:.]\d\d|late|close|midnight)\b/i;
 const FESTIVE = /\b(?:part(?:y|ies)|dinner|tasting|set menu|tickets?|djs?|live (?:music|band)|band|music|cabaret|celebrat\w+|champagne|fizz|countdown|midnight|fireworks|entertainment|£ ?\d+|courses?|lunch|roasts?)\b/i;
 
 /**
  * Upcoming events written in a page's own words. A date counts only with a year, or with a weekday that
  * fits this year, so last year's party still on the site is never read as this year's.
  */
-function visibleEvents(html: string, url: string, now: number): Signal[] {
+function visibleEvents(html: string, url: string, now: number, venue?: string, sharedSite = false): Signal[] {
+  const own = venue ? squash(venue.replace(/^the /i, "")) : "";
+  // "New Year's Eve at The Other Pub": a sister venue's night on this venue's page.
+  const elsewhere = (text: string) => own.length >= 3 && !squash(text).includes(own) &&
+    [...text.matchAll(/(?:\bat|@) (?:[Tt]he |THE )?((?:[A-Z][\w'’]+)(?: (?:& |and |of )?[A-Z][\w'’]+){1,4})/g)].some((m) => !own.includes(squash(m[1])));
   if (/\/(?:blog|news|press|archive|stories|recipes?)(?:s|\/|$|-)/i.test(new URL(url).pathname)) return [];
   const lines = linesOf(html);
   const out: Signal[] = [];
@@ -393,12 +407,20 @@ function visibleEvents(html: string, url: string, now: number): Signal[] {
         if (!eve && /new year(?:['’]?s)? day/i.test(title) && !(at.getUTCMonth() === 0 && at.getUTCDate() === 1)) continue;
         // "31 December (New Year's Eve): 9am to 6pm" is opening hours. A bare "New Year's Eve" needs
         // something festive around it, and a festive title must not be a line of hours.
-        const own = title.replace(/new year(?:['’]?s)?\s*(?:eve|day)?|\bnye\b|20\d\d/gi, "").replace(VISIBLE_DATE[0], "").replace(VISIBLE_DATE[1], "");
-        const around = lines.slice(Math.max(0, i - 3), i + 5).join(" ");
-        const act = own.replace(/[^a-z]/gi, "").length >= 6 && !HOURS.test(own) && !/[?]/.test(own); // "NYE: Silent Disco"
-        if (!act && !FESTIVE.test(own) && (HOURS.test(own) || !FESTIVE.test(around) || NOT_AN_EVENT.test(lines[i + 1] ?? "") || /opening (?:hours|times)|festive hours/i.test(lines.slice(Math.max(0, i - 8), i).join(" ")))) continue;
+        const rest = title.replace(/new year(?:['’]?s)?\s*(?:eve|day)?|\bnye\b|20\d\d/gi, "").replace(VISIBLE_DATE[0], "").replace(VISIBLE_DATE[1], "");
+        // New Year's Day is mostly listed for its hours, so its proof must be right beside it.
+        const reach = eve ? 4 : 1;
+        const around = lines.slice(Math.max(0, i - reach), i + reach + 1).join(" ");
+        const next = lines[i + 1] ?? "";
+        const act = rest.replace(/[^a-z]/gi, "").length >= 6 && !HOURS.test(rest) && !/[?]/.test(rest); // "NYE: Silent Disco"
+        if (!act && !FESTIVE.test(rest) && (HOURS.test(rest) || !FESTIVE.test(around) || NOT_AN_EVENT.test(next) || HOURS.test(next) && !FESTIVE.test(next) || /opening (?:hours|times)|festive hours/i.test(lines.slice(Math.max(0, i - 8), i).join(" ")))) continue;
         if (/christmas (?:eve|day)\b.*\bnew year|christmas eve.*christmas day|^(?:on|from|until|and|or|for|at) /i.test(title) || /^[a-z]/.test(title) && !/\bnye\b|new year/i.test(title) || /[,;:]$/.test(title) || /^\W*(?:(?:xmas|christmas)?\s*part(?:y|ies)|ball|festivals?|galas?|private hire)\W*$/i.test(title)) continue; // a menu word, not an event
-        const clean = title.replace(/\s+/g, " ").trim().slice(0, 100);
+        if (elsewhere(title) || [lines[i], lines[i - 1], next, lines[i + 2]].some((x) => x && x.length <= 160 && elsewhere(x))) continue;
+        // A bar's page on its hotel's site also lists the hotel's other events: this one must name the bar.
+        if (sharedSite && !squash(lines.slice(Math.max(0, i - 6), i + 7).join(" ")).includes(own)) continue;
+        // The date is kept on its own, so the title loses it, along with arrows and stray joins.
+        const undated = title.replace(VISIBLE_DATE[0], " ").replace(VISIBLE_DATE[1], " ").replace(/[→»›>]+/g, " ").replace(/\s+/g, " ").replace(/^[\s|·•,:–—-]+|[\s|·•,:–—(-]+$/g, "").trim();
+        const clean = (undated.length >= 3 ? undated : title.trim()).slice(0, 100);
         out.push({ source: "website", kind: "event", title: clean === clean.toUpperCase() ? clean[0] + clean.slice(1).toLowerCase() : clean, ref: at.toISOString() + (eve ? "new year's eve" : clean.toLowerCase()), at: at.toISOString(), url });
       }
     }
@@ -407,7 +429,7 @@ function visibleEvents(html: string, url: string, now: number): Signal[] {
 }
 
 /** Dated local events and explicit opening announcements. */
-export function announcementsIn(html: string, url: string, now = Date.now(), postcode?: string, venue?: string): Signal[] {
+export function announcementsIn(html: string, url: string, now = Date.now(), postcode?: string, venue?: string, sharedSite = false): Signal[] {
   const out = new Map<string, Signal>();
   const data = jsonLd(html);
   for (const item of data) {
@@ -437,7 +459,7 @@ export function announcementsIn(html: string, url: string, now = Date.now(), pos
     const ref = at + title.toLowerCase();
     out.set(ref, { source: "website", kind: "event", title, ref, at, url });
   }
-  for (const s of visibleEvents(html, url, now)) {
+  for (const s of visibleEvents(html, url, now, venue, sharedSite)) {
     // The same day may already be listed in the page's own event data.
     if (![...out.values()].some(o => o.at.slice(0, 10) === s.at.slice(0, 10))) out.set(s.ref, s);
   }
@@ -448,7 +470,7 @@ export function announcementsIn(html: string, url: string, now = Date.now(), pos
     const ref = "opening:" + title.toLowerCase();
     const date = data.find(x => /Article|BlogPosting/.test(x["@type"]))?.datePublished;
     const time = date ? Date.parse(date) : now;
-    if (time <= now && time >= now - 120 * 864e5)
+    if (time <= now && time >= now - 120 * 864e5 && (date || !stalePage(html, now)))
       out.set(ref, { source: "website", kind: "new", title, ref, ...(!date ? { observed: true as const } : {}), at: new Date(time).toISOString(), url });
   }
   const all = [...out.values()];
@@ -1321,6 +1343,9 @@ export async function research(
       return domain === host || host.endsWith("." + domain) || domain.endsWith("." + host);
     };
     const central = new Set<string>();
+    // A page for this venue on its owner's site: a hotel's bar, a group's branch.
+    const sharedSite = here.pathname.length > 1 && !domainNamed(here.hostname, company);
+    const venueInbox = (e: string) => squash(e.split("@")[0]).length >= 4 && forms.includes(squash(e.split("@")[0]));
     const localInbox = (e: string) => {
       if (!onDomain(e) || host === "sites.google.com") return false;
       const local = e.split("@")[0];
@@ -1337,7 +1362,7 @@ export async function research(
       if (!expected) return false;
       // An inbox named after this branch (mayfair@ for Bocconcino Mayfair).
       const named = squash(local.replace(/^(?:info|hello|reservations?|bookings?|events?|contact)[._-]?/i, ""));
-      if (named.length >= 4 && squash(company).endsWith(named) && squash(company) !== named) return true;
+      if (named.length >= 4 && squash(company).endsWith(named)) return true;
       // A small business with every site in London runs them from one general inbox: right for this
       // venue too, and marked as shared.
       const allCodes = [...codes].filter((c): c is string => !!c);
@@ -1363,7 +1388,10 @@ export async function research(
       const near = squash(j.context ?? "");
       return !!near && (forms.some(f => near.includes(f)) && !multiSite(company) || !!expected && near.includes(squash(expected)) || !!street && squash(street).length >= 7 && near.includes(squash(street)));
     };
-    let candidates = usable(emails).filter(localInbox).sort((a,b) => Number(central.has(a)) - Number(central.has(b)));
+    let candidates = usable(emails).filter(localInbox)
+      .sort((a, b) => Number(sharedSite && venueInbox(b)) - Number(sharedSite && venueInbox(a)) || Number(central.has(a)) - Number(central.has(b)));
+    // The owner's general inbox reaches the right people, but it is not the venue's own.
+    if (sharedSite) for (const e of candidates) if (!venueInbox(e)) central.add(e);
     // Only a published same-domain map address can supplement the site.
     if (!candidates.length && deep && !website) candidates = fits([(await askOsm())?.email ?? ""].filter(Boolean)).filter(localInbox);
 
@@ -1379,7 +1407,7 @@ export async function research(
         Object.entries({ website: site, email, central: email && central.has(email), mailDomain: email?.split("@")[1], emailUrl: email && [home, ...read].find(p => emailsIn(p.html).includes(email))?.url, emails: working.length > 1 ? working : undefined, phone: found.phone ?? place?.phone ?? osm?.phone, instagram, linkedin }).filter(([, v]) => v),
       ) as Contact,
       people: people.map(p => p.email && !working.includes(p.email) ? { ...p, email: undefined } : p),
-      reasons: [home, ...read].flatMap(p => announcementsIn(p.html, p.url, Date.now(), expected || undefined, company)),
+      reasons: [home, ...read].flatMap(p => announcementsIn(p.html, p.url, Date.now(), expected || undefined, company, sharedSite)),
       jobs: [...new Map([home, ...read, ...jobPages.filter(p => forms.some(f => squash(textOf(p.html)).includes(f)))].flatMap((p) => jobsIn(p.html, p.url)).filter(atThisBranch).map((j) => [j.title.toLowerCase(), j])).values()],
       place,
       site: siteFacts,

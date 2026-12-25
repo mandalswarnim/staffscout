@@ -49,7 +49,7 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
         console.error("source failed", n, (e as Error).message);
         return null;
       });
-      if (n === "osm" && !found?.length) {
+      if (n === "osm" && !found) {
         await area?.finish(false);
         if (weekly) await db().forget(week);
       }
@@ -65,7 +65,7 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
     }
     const t = Date.now();
     const r = await absorb(found, await place(found), now);
-    if (n === "osm" && found.length) await area?.finish(true);
+    if (n === "osm") await area?.finish(true);
     out.push({ source: n, found: found.length, ...r, ms: ms + Date.now() - t });
   }
 

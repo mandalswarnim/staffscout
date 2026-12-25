@@ -4,7 +4,7 @@ import { announcementsIn, jobsIn, ownSite, research } from "../lib/contacts.ts";
 import { applyResearch } from "../lib/enrich.ts";
 import { db } from "../lib/db.ts";
 import { nextTile } from "../lib/nightly.ts";
-import { fromAds } from "../lib/sources.ts";
+import { fromAds, likelyClient, parseFsa, parseOsmVenues, recentEntries } from "../lib/sources.ts";
 import { venueTransport } from "../lib/venue-fetch.ts";
 import type { Venue } from "../lib/types.ts";
 
@@ -54,6 +54,8 @@ test("an event in a page's own words counts only when its date fits this year", 
 test("opening hours and everyday listings are not events", () => {
   assert.deepEqual(events("<h3>Opening hours</h3><p>Thursday 31 December (New Year's Eve): 9am to 6pm</p><p>Friday 1 January (New Year's Day): 10am to 6pm</p>"), []);
   assert.deepEqual(events("<p>New Year's Eve</p><p>Thursday 31 December</p><p>Closed</p>"), []);
+  assert.deepEqual(events("<h3>Dinner menu</h3><p>Book now</p><p>New Year's Day</p><p>Friday 1 January</p><p>12:00 to 00:00</p>"), []);
+  assert.deepEqual(events("<p>New Year's Eve Dinner · Thu 31 December 2026 →</p>"), [["New Year's Eve Dinner", "2026-12-31"]]);
   assert.deepEqual(events("<h3>Quiz party</h3><p>Tuesday 5 January</p>"), []);
   const ld = (name: string) => `<script type="application/ld+json">${JSON.stringify({ "@type": "Event", name, startDate: "2027-01-08T19:00:00Z" })}</script>`;
   assert.deepEqual(events(ld("Arsenal v Spurs screening")), []);
@@ -120,4 +122,38 @@ test("the venue's own site is kept when the map's postcode is next door, but not
   const site = { "/": "Lumen Rooms, 4 James Street, London W1U 1DS. info@lumenrooms.co.uk" };
   assert.equal((await read(t, site, "Lumen Rooms", "W1U 1DU")).contact.email, "info@lumenrooms.co.uk");
   assert.equal((await read(t, site, "Lumen Rooms", "SE1 9PF")).contact.email, undefined);
+});
+
+test("the map import keeps places that could use temporary staff and can be researched", () => {
+  const at = { type: "node", lat: 51.51, lon: -0.12 }, website = "https://www.lumenrooms.co.uk";
+  const kept = parseOsmVenues({ elements: [
+    { ...at, id: 1, tags: { name: "Lumen Rooms", amenity: "restaurant", website } },
+    { ...at, id: 2, tags: { name: "Lumen Tavern", amenity: "pub" } },
+    { ...at, id: 3, tags: { name: "Lumen Coffee", amenity: "cafe", website } },
+    { ...at, id: 4, tags: { name: "Lumen Fried", amenity: "fast_food", website } },
+    { ...at, id: 5, tags: { name: "Lumen Hotel", tourism: "hotel", website } },
+  ] }).filter(likelyClient).map((f) => f.name);
+  assert.deepEqual(kept, ["Lumen Rooms", "Lumen Hotel"]);
+});
+
+test("a sister venue's event, or a hotel's, is not credited to this one", () => {
+  const at = (html: string, venue: string, shared = false) => announcementsIn(html, "https://www.lumenhotel.co.uk/whats-on", now, undefined, venue, shared).map((s) => s.title);
+  const sister = "<h3>New Year's Eve party at The Copper Lantern</h3><p>Thursday 31 December</p>";
+  assert.deepEqual(at(sister, "The Pewter Finch"), []);
+  assert.equal(at(sister, "The Copper Lantern").length, 1);
+  assert.deepEqual(at("<h3>Hotel New Year's Eve Gala</h3><p>31 December 2026</p>", "Lumen Bar", true), []);
+  assert.equal(at("<h3>Lumen Bar New Year's Eve party</h3><p>31 December 2026</p>", "Lumen Bar", true).length, 1);
+});
+
+test("a vacancy page nobody has touched for a year, or with pay from years ago, is not a vacancy", () => {
+  const page = (edited: string, pay = "£14 per hour") => titles(`<meta property="article:modified_time" content="${edited}T10:00:00Z"><h2>Kitchen Porter</h2><p>${pay}. Apply now.</p>`);
+  assert.deepEqual(page("2023-06-13"), []);
+  assert.deepEqual(page("2026-11-02"), ["Kitchen Porter"]);
+  assert.deepEqual(page("2026-11-02", "Up to £8.00 per hour"), []);
+});
+
+test("register entries already inspected, or waiting for years, are left out", () => {
+  const row = (FHRSID: number, more = {}) => ({ FHRSID, BusinessName: `Lumen Rooms ${FHRSID}`, PostCode: "W1D 4DH", AddressLine1: "12 Greek St", ...more });
+  const found = parseFsa({ establishments: [row(2028585), row(2001722), row(1522904), row(1977066, { NewRatingPending: true })] }, 1);
+  assert.deepEqual(recentEntries(found).map((f) => f.signal.ref), ["2028585", "2001722"]);
 });

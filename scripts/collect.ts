@@ -15,7 +15,7 @@ async function importMap(path: string) {
   const { createReadStream, existsSync, readFileSync, statSync, writeFileSync, mkdirSync } = await import("node:fs");
   const { createInterface } = await import("node:readline");
   const { createHash } = await import("node:crypto");
-  const { parseOsmVenues } = await import("../lib/sources.ts");
+  const { likelyClient, parseOsmVenues } = await import("../lib/sources.ts");
   const { outcodeOf } = await import("../lib/geo.ts");
   const { absorb } = await import("../lib/collect.ts");
   const stamp = statSync(path);
@@ -26,7 +26,7 @@ async function importMap(path: string) {
   const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
   const rows = [];
   for await (const raw of lines) {
-    if (raw.trim()) rows.push(...parseOsmVenues({ elements: [JSON.parse(raw)] }));
+    if (raw.trim()) rows.push(...parseOsmVenues({ elements: [JSON.parse(raw)] }).filter(likelyClient));
   }
   let batch = 0;
   for (const found of mapBatches(rows)) {
