@@ -6,8 +6,8 @@ Use the free Greater London extract for the first load, small Overpass queries f
 
 * [Geofabrik Greater London](https://download.geofabrik.de/europe/united-kingdom/england/greater-london/) served a 131,313,748 byte PBF successfully. It can be downloaded once and processed locally. The trial extracted 28,382 named nodes and ways. Ways use their first mapped point as an approximation. Relations are covered by nightly Overpass. A static listing is research material only.
 * © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Keep visible [attribution and a licence link](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) when displaying or exporting these results. The existing privacy page credits the data. Before public use, review the merged database against ODbL share-alike and offer the applicable derivative database or reconstruction materials under ODbL where required. Keep private agency information separate.
-* [Overpass fair use](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) favours extracts for bulk users. A small hotel count GET gave HTTP 406 at overpass-api.de and 504 at overpass.kumi.systems. The old event POST succeeded locally with 708 places. For one daily tile, separate name-first filters took 34.681 seconds for 50 venues. Three grouped, geographically bounded filters returned 50 in 0.591 seconds. These are single observations at different loads. A 35-second client timeout, server refusal or a partial response with a remark could explain a missed load. The original code treated a remark like an empty success. No production logs were accessed, so the historical cause is unconfirmed. The default is one of 36 tiles per UTC day. Failed tiles next come round in 36 days. Refresh the extract monthly if public queries are unreliable. Avoid weekly mode without regular imports.
-* [FSA data](https://ratings.food.gov.uk/open-data) is available under the [Open Government Licence](https://ratings.food.gov.uk/terms-and-conditions). Contains public sector information licensed under the Open Government Licence v3.0. The business types endpoint confirmed 1, 7842 and 7843. A five-result unrestricted hotel request returned premises addresses. Routine inspections say little about staffing. Keep existing businesses as research candidates via the map. The awaiting-inspection query returned 593 records. The date means first observed awaiting inspection. A change of operator is possible. Never infer an opening date or an inspection outcome.
+* [Overpass fair use](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) favours extracts for bulk users. A small hotel count GET gave HTTP 406 at overpass-api.de and 504 at overpass.kumi.systems. The old event POST succeeded locally with 708 places. For one daily tile, separate name-first filters took 34.681 seconds for 50 venues. Three grouped, geographically bounded filters returned 50 in 0.591 seconds. These are single observations at different loads. A 35-second client timeout, server refusal or a partial response with a remark could explain a missed load. The original code treated a remark like an empty success. No production logs were accessed, so the historical cause is unconfirmed. The default is one of 36 tiles per UTC day. A failed tile is tried again the next day, then after 2, 4 and at most 7 days. A venue is never deleted because a refresh failed. Only places with their own website are stored, without cafés and takeaways (see below). Refresh the extract monthly if public queries are unreliable. Avoid weekly mode without regular imports.
+* [FSA data](https://ratings.food.gov.uk/open-data) is available under the [Open Government Licence](https://ratings.food.gov.uk/terms-and-conditions). Contains public sector information licensed under the Open Government Licence v3.0. The business types endpoint confirmed 1, 7842 and 7843. A five-result unrestricted hotel request returned premises addresses. Routine inspections say little about staffing. Keep existing businesses as research candidates via the map. The awaiting-inspection query returned 593 records. The date means first observed awaiting inspection. Entries already inspected (`NewRatingPending`) are skipped, and so are those whose register number is more than 100,000 below the newest: they have been waiting since about mid-2025 or earlier. A change of operator is possible. Never infer an opening date or an inspection outcome.
 * [Companies House](https://developer.company-information.service.gov.uk/) needs a key. Registered offices are research candidates only. A matched workplace must supply a street address. [Planning applications](https://www.planning.data.gov.uk/docs) may precede trading by years. A planning decision alone does not identify a hiring operator. No new reusable London-wide council licensing feed established. The [London premises service](https://data.london.gov.uk/high-street-data-service/hsds-partnership-data/hsds-business-premises/) restricts access to participating public bodies and BIDs.
 * Keep commercial feeds disabled pending written approval, including [Ticketmaster](https://developer.ticketmaster.com/support/faq/). Use [Event markup](https://schema.org/Event) and [JobPosting](https://developers.google.com/search/docs/appearance/structured-data/job-posting) on venue pages. Generic private hire, job alerts and speculative CV invitations are insufficient. Opening headings and undated jobs use their first observation. Set CAREERS_HOSTS only to comma-separated exact hostnames reviewed for commercial reuse. None approved in this trial. No blanket permission inferred from a link, a public API or [robots.txt](https://www.rfc-editor.org/rfc/rfc9309.html). Respect refusals, redirects and Retry-After. No login, form submission or social network harvesting.
 
@@ -60,21 +60,60 @@ npm run report
 
 The report scans pages on demand. Only aggregates go to the console. Review output/sample.json privately. The sample is uniform without replacement. Sources and reason kinds can overlap. Exclusions are mutually exclusive, assigned at the first failed check. The app's London boundary is 25 km from the centre.
 
-## Measurement on 25 December 2026
+## External careers sites
 
-**50 ready, 100 short of target.** No paid keys, job boards, commercial listings or production data. The local pilot completed the map and FSA collection and checked 7,584 candidates, not every name in the store. There was no Companies House key. The founder's live baseline of 101 ready among 1,657 used different sources and rules and is not a controlled comparison.
+Terms read on 25 December 2026. This is a reading, not legal advice. **None is enabled.** Permission is never assumed from a public link, an API or robots.txt.
 
-| Local stage | Venues | Ready |
-|---|---:|---:|
-| Base commit 1ddf635, old event parser and same register records, before website research | 1,237 | 34 |
-| Expanded import before research | 28,601 | 0 |
-| After research | 28,601 | 50 |
+| Host | Venues linking to it are common | Terms |
+|---|---|---|
+| Harri | Yes, the most common | Not allowed without written permission |
+| Greene King, PPHE, Dalata careers | Some | Not allowed, or only with consent |
+| BambooHR, Workable, Teamtailor, Accor, Laine | Some | Unclear or not addressed |
+| Leisurejobs | Some | Could not be read (refused) |
 
-All 34 old passes relied on static map listings alone. The benchmark used the same PBF, with the 593 register signals reconstructed from the collected rows for the old parser replay. It is a comparison of initial supply and qualification, not a matched old-versus-new crawl. The wider run used 12 workers for the first 1,200 candidates and 24 across distinct hosts for the remaining 6,384. The repeat script uses 12 throughout. During development I tightened location checks after discovering a foreign namesake and a dog-care business, rechecked seven cases and excluded past event dates. This was a development run, not an independent holdout. Live content, timeouts and parser changes will change repeat counts.
+Worth asking in writing first: Harri, then Greene King and PPHE. When a venue's own page names the role, that page is the evidence and no outside host is needed.
 
-* 1,634 checked domain emails. Of the 50 ready venues, 30 had FSA records, 30 map records and 20 website reasons. There were 30 awaiting inspection, one refurbishment and 19 event venues with upcoming dates. No open roles qualified. The sector field grouped 41 under restaurants including pubs, seven under events and two under security including nightclubs. No hotel passed.
-* First exclusions were 169 outside the radius or unlocated, 4,916 without premises addresses, 16,296 awaiting research, 5,628 without a current checked email, and 1,542 with contacts and premises but no current linked reason. The last group is the best place to improve event and vacancy coverage. A paid contact lookup alone would not make them ready.
-* Reopened the source pages and reviewed a uniform 30 from the final report. All 30 addresses were present on the publisher's page. I counted **26/30 clearly attributable to the specific venue**, short of 27. Four had branch ambiguity, including two chain inboxes, a multi-location food operator and a theatre group. DNS and publication do not establish deliverability.
-* I counted **21/30 sensible to approach** based on venue scale, activity and plausible use of temporary staff. I excluded four small cafés or counter-service sites, two centralised chains, two theatre ticket or customer-service contacts and one multi-location food business. This is a judgement about fit, not a response rate. No contact was made. All sampled register pages returned HTTP 200 and displayed awaiting-inspection evidence. Website event and refurbishment evidence was checked against the linked pages.
+## Measurement on 25 December 2026, second round
 
-The next experiment should focus on consented careers hosts, venue-specific event calendars and branch-specific contact routing. Keep the threshold unchanged. Preserve first-observation dates, and avoid describing an observation as a confirmed opening or a proven vacancy.
+**118 ready, up from 50. The target was 150.** The ready rule did not change: a checked email, the venue's own address and a dated reason. No paid keys, job boards or production data.
+
+The home page and up to three linked pages were saved for 7,550 sites, then for 874 more branches of small groups. Every rule was replayed on the same saved pages, so the steps compare like with like.
+
+| Step | Ready |
+|---|---:|
+| Whole-domain directory check, role titles, first-seen dates | 51 |
+| Vacancies and dated events read from ordinary page text | 140 |
+| Shared London inboxes, postcodes one door out, more contact pages | 159 |
+| Opening hours, everyday gigs and unrelated firms removed | 128 |
+| Other branches of small groups added | 144 |
+| Other venues' events, stale vacancy pages, old register entries removed | 125 |
+| Mistakes from the second check removed | 118 |
+
+* Reasons: 83 events, 23 hiring, 17 awaiting inspection or refurbishing, some overlapping. Sectors: 100 restaurants, pubs and bars, 7 event venues, 6 nightclubs, 5 hotels. 117 different inboxes; 17 are shared by a small group and marked `central`.
+* **62 of the 118 rest only on New Year events and expire by 1 January.** The lasting figure is nearer 56 until new events and jobs are published. Expect the count to rise and fall with the calendar.
+* 1,705 more venues had a checked email and an address but no current reason. That is still the main limit. A paid contact lookup would not help them.
+* Of 8,424 sites tried, 5,998 could be read. The rest were down or broken (1,273), refused us (362), timed out after a retry (208), disallowed us in robots.txt (71), or had no site we could find (512).
+
+### Independent checks
+
+Two samples of 30 were opened on the live web by separate reviewers. The rules were tuned on the first, so only the second is a fair test. It was drawn before the last fixes.
+
+| | First 30 | Second 30 | Target |
+|---|---:|---:|---:|
+| Email right for this venue | 27 | **29** | 27 |
+| Reason true and dated right | 21 | **24** | |
+| Good fit for temporary staff | 16 | **23** | 20 |
+| All three | 14 | **19** | |
+
+Known weak spots: small cafés and takeaways listed as restaurants, undated vacancy pages that carry no edit date, and specialist inboxes (events, reservations, applicants) where a general one also exists. The counts are judgements about fit, not reply rates. Nobody was contacted.
+
+### Loading it
+
+| Import | Venues | Database size | Sent to the database |
+|---|---:|---:|---:|
+| Whole map | 28,087 | about 28 MB | about 52 MB |
+| Likely clients only (measured on 6,375) | about 7,400 | about 8 MB | about 14 MB |
+
+Import only likely clients, which is now the default. Cafés and takeaways were 23% of the sites read and 6% of the ready venues.
+
+The nightly job can research roughly 100 to 120 venues, so a full pass inside it would take over two months, longer than events last. After a release, load the map and run the backfill from a computer, and repeat the backfill about every two weeks. Moving that to a scheduled job outside the 300-second limit is the next step for freshness.

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { announcementsIn, jobsIn, ownSite, research } from "../lib/contacts.ts";
+import { announcementsIn, jobsIn, ownSite, rankEmail, research } from "../lib/contacts.ts";
 import { applyResearch } from "../lib/enrich.ts";
 import { db } from "../lib/db.ts";
 import { nextTile } from "../lib/nightly.ts";
@@ -156,4 +156,19 @@ test("register entries already inspected, or waiting for years, are left out", (
   const row = (FHRSID: number, more = {}) => ({ FHRSID, BusinessName: `Lumen Rooms ${FHRSID}`, PostCode: "W1D 4DH", AddressLine1: "12 Greek St", ...more });
   const found = parseFsa({ establishments: [row(2028585), row(2001722), row(1522904), row(1977066, { NewRatingPending: true })] }, 1);
   assert.deepEqual(recentEntries(found).map((f) => f.signal.ref), ["2028585", "2001722"]);
+});
+
+test("each date in a listing goes with its own event", () => {
+  const list = "<p>Thursday 31 December</p><h3>New Year's Eve Party</h3><p>Friday 1 January</p><h3>Lantern Birthday Party</h3><p>Saturday 2 January</p><h3>Drag Brunch</h3><p>Saturday 2 January</p><h3>Pop Party</h3><p>Sunday 3 January</p><h3>Roast</h3>";
+  assert.deepEqual(events(list), [["New Year's Eve Party", "2026-12-31"], ["Lantern Birthday Party", "2027-01-01"], ["Pop Party", "2027-01-02"]]);
+  const twice = "<b>31</b><b>Dec</b><h3>New Year's Eve Party</h3><p>Thursday 31 December</p><b>1</b><b>Jan</b><h3>Quiz</h3><p>Friday 1 January</p>";
+  assert.deepEqual(events(twice), [["New Year's Eve Party", "2026-12-31"]]);
+});
+
+test("an event beside another branch's address, or a stranger's own mailbox, is not used", () => {
+  const party = "<h3>New Year's Eve: The Party</h3><p>Thursday 31 December</p><p>Copper Yard, London EC2A 3PT</p>";
+  assert.equal(announcementsIn(party, "https://www.lumenrooms.co.uk/whats-on", now, "SE1 1TL", "Lumen Rooms").length, 0);
+  assert.equal(announcementsIn(party, "https://www.lumenrooms.co.uk/whats-on", now, "EC2A 3PT", "Lumen Rooms").length, 1);
+  assert.equal(rankEmail("robin.example@lumenrooms.co.uk", "Lumen Rooms"), 9);
+  assert.ok(rankEmail("events.team@lumenrooms.co.uk", "Lumen Rooms") < 9);
 });

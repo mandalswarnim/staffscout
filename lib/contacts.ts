@@ -198,6 +198,8 @@ export function rankEmail(email: string, venue = "", people: Person[] = []): num
   if (named && /chief|director|founder|president|owner|ceo/i.test(named.role ?? "")) return 9;
   if (named) return 1;
   if (is(MAILBOX_RANKS[1])) return 2;
+  // first.last@ of somebody the site doesn't introduce: a person's own mailbox, not the venue's.
+  if (tokens.length === 2 && tokens.every((t) => /^[a-z]{3,}$/.test(t)) && !MAILBOX_RANKS.some(is) && !clean(venue.toLowerCase()).split(" ").some((w) => tokens.includes(w))) return 9;
   const words = clean(venue.toLowerCase()).split(" ").filter((w) => w.length >= 4 && !GENERIC_WORDS.test(w));
   if (words.some((w) => flat.includes(w))) return 3; // soho@firmdale.com for The Soho Hotel
   for (let i = 2; i < MAILBOX_RANKS.length; i++) if (is(MAILBOX_RANKS[i])) return i + 2;
@@ -344,7 +346,7 @@ function visibleVacancies(html: string, url: string, now: number, data: any[]): 
     const listed = HIRING_NOW.test(lines.slice(Math.max(0, i - 25), i).join(" "));
     if (!announced && !listed && !(careers && ADVERT.test(after))) continue;
     const label = title === title.toUpperCase() ? title.toLowerCase() : title;
-    jobs.push({ title: label[0].toUpperCase() + label.slice(1), url, at: new Date(time).toISOString(), context: `${before} ${line} ${after}`, ...(!published ? { observed: true } : {}) });
+    jobs.push({ title: label[0].toUpperCase() + label.slice(1), url, at: new Date(time).toISOString(), context: `${lines.slice(Math.max(0, i - 2), i).join(" ").slice(-120)} ${line} ${after.slice(0, 300)}`, ...(!published ? { observed: true } : {}) });
   }
   return jobs;
 }
@@ -371,11 +373,14 @@ const NOT_AN_EVENT = /\b(?:closed|closing|closes|open(?:s|ing)? (?:hours|times?|
 const HOURS = /\b\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|noon)?\s*(?:-|–|—|to|until|till)\s*(?:\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm)|\d{1,2}[:.]\d\d|late|close|midnight)\b/i;
 const FESTIVE = /\b(?:part(?:y|ies)|dinner|tasting|set menu|tickets?|djs?|live (?:music|band)|band|music|cabaret|celebrat\w+|champagne|fizz|countdown|midnight|fireworks|entertainment|£ ?\d+|courses?|lunch|roasts?)\b/i;
 
+const isDate = (line?: string) => !!line && line.length <= 40 &&
+  (/^\W*\d{1,2}\W*$/.test(line) || /^\W*(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W*$/i.test(line) || VISIBLE_DATE.some((re) => line.search(re) >= 0));
+
 /**
  * Upcoming events written in a page's own words. A date counts only with a year, or with a weekday that
  * fits this year, so last year's party still on the site is never read as this year's.
  */
-function visibleEvents(html: string, url: string, now: number, venue?: string, sharedSite = false): Signal[] {
+function visibleEvents(html: string, url: string, now: number, venue?: string, sharedSite = false, postcode?: string): Signal[] {
   const own = venue ? squash(venue.replace(/^the /i, "")) : "";
   // "New Year's Eve at The Other Pub": a sister venue's night on this venue's page.
   const elsewhere = (text: string) => own.length >= 3 && !squash(text).includes(own) &&
@@ -397,7 +402,11 @@ function visibleEvents(html: string, url: string, now: number, venue?: string, s
         if (!(time > today && time <= today + 31 * 864e5) || new Date(time).getUTCDate() !== Number(day)) continue;
         if (weekday && DAYS[new Date(time).getUTCDay()] !== weekday.slice(0, 3).toLowerCase()) continue;
         // The title is the date's own line, or the nearest short line above it, or just below.
-        const near = [lines[i], lines[i - 1], lines[i + 1], lines[i - 2], lines[i + 2]].filter((x): x is string => !!x && x.length <= 110);
+        // In a list that runs date, title, date, title, the line above belongs to the date before it.
+        // A page that prints the same date above and below a title is still about that title.
+        const same = new RegExp(`\\b0?${Number(day)}(?:st|nd|rd|th)?\\b`, "i").test(lines.slice(Math.max(0, i - 5), i - 1).filter((x) => x.length <= 40).join(" "));
+        const above = isDate(lines[i - 1]) || (isDate(lines[i - 2]) && !same) ? [] : [lines[i - 1]];
+        const near = [lines[i], ...above, lines[i + 1], ...(above.length && (same || !isDate(lines[i - 3])) ? [lines[i - 2]] : []), ...(isDate(lines[i + 1]) && !/^\W*[a-z]+\W*$/i.test(lines[i + 1]) ? [] : [lines[i + 2]])].filter((x): x is string => !!x && x.length <= 110);
         const title = near.find((x) => BIG_EVENT.test(x) && !NOT_AN_EVENT.test(x) && !routineEvent(x));
         if (!title || NOT_AN_EVENT.test(lines[i])) continue;
         // New Year's Eve and Day have one date each: a mismatch means the heading belongs to something else.
@@ -415,6 +424,9 @@ function visibleEvents(html: string, url: string, now: number, venue?: string, s
         const act = rest.replace(/[^a-z]/gi, "").length >= 6 && !HOURS.test(rest) && !/[?]/.test(rest); // "NYE: Silent Disco"
         if (!act && !FESTIVE.test(rest) && (HOURS.test(rest) || !FESTIVE.test(around) || NOT_AN_EVENT.test(next) || HOURS.test(next) && !FESTIVE.test(next) || /opening (?:hours|times)|festive hours/i.test(lines.slice(Math.max(0, i - 8), i).join(" ")))) continue;
         if (/christmas (?:eve|day)\b.*\bnew year|christmas eve.*christmas day|^(?:on|from|until|and|or|for|at) /i.test(title) || /^[a-z]/.test(title) && !/\bnye\b|new year/i.test(title) || /[,;:]$/.test(title) || /^\W*(?:(?:xmas|christmas)?\s*part(?:y|ies)|ball|festivals?|galas?|private hire)\W*$/i.test(title)) continue; // a menu word, not an event
+        // Another branch's address beside the event means it is on there.
+        const places = new Set((lines.slice(Math.max(0, i - 3), i + 6).join(" ").toUpperCase().match(UK_POSTCODE) ?? []).map(cleanPostcode));
+        if (postcode && places.size && !places.has(postcode)) continue;
         if (elsewhere(title) || [lines[i], lines[i - 1], next, lines[i + 2]].some((x) => x && x.length <= 160 && elsewhere(x))) continue;
         // A bar's page on its hotel's site also lists the hotel's other events: this one must name the bar.
         if (sharedSite && !squash(lines.slice(Math.max(0, i - 6), i + 7).join(" ")).includes(own)) continue;
@@ -459,7 +471,7 @@ export function announcementsIn(html: string, url: string, now = Date.now(), pos
     const ref = at + title.toLowerCase();
     out.set(ref, { source: "website", kind: "event", title, ref, at, url });
   }
-  for (const s of visibleEvents(html, url, now, venue, sharedSite)) {
+  for (const s of visibleEvents(html, url, now, venue, sharedSite, postcode)) {
     // The same day may already be listed in the page's own event data.
     if (![...out.values()].some(o => o.at.slice(0, 10) === s.at.slice(0, 10))) out.set(s.ref, s);
   }
@@ -1310,6 +1322,7 @@ export async function research(
       : londonOk && (!group || !!exactStreet);
     // A guessed domain can belong to a firm whose staff canteen is on the hygiene register.
     if (!fromMap && home !== known && !place && !osm && textOf(home.html).length > 400 && !/\b(menu|restaurant|food|coffee|caf[eé]|bar|pub|kitchen|drinks?|cocktails?|catering|hotel|rooms|club|venue|pizza|bakery|takeaway)\b/i.test(textOf(home.html))) continue;
+    if (!fromMap && /\b(martial arts|fitness (?:studio|classes)|gym membership|personal training|soft play)\b/i.test(textOf(home.html))) continue;
     if (/\b(healthcare (?:software|platform|teams)|\bNHS (?:staff|teams|trusts))\b/i.test(textOf(home.html))) continue;
     if (/\b(dog grooming|dog sitting|veterinary practice|dog day ?care|childcare services)\b/i.test(plainAll) &&
         !/\b(pub|restaurant|hotel|banqueting|wedding venue)\b/i.test(plainAll)) continue;
