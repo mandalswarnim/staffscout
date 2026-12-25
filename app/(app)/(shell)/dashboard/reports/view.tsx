@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import VenueTrend from "@/components/app/venue-trend.tsx";
 import StatCard from "@/components/app/stat-card.tsx";
 import { Card } from "@/components/ui/card.tsx";
+import { ENOUGH_FOR_RATE, type ReplyStats, type Row } from "@/lib/replies.ts";
 import { useDash } from "../use-dash.ts";
 import { whoToAsk } from "@/lib/people.ts";
 import {
@@ -44,6 +45,67 @@ function WeekChart({ rows }: { rows: { label: string; count: number }[] }) {
     </ChartContainer>
   );
 }
+/** Counts first. A percentage appears only once there are enough messages for it to mean something. */
+function Counts({ caption, head, rows }: { caption: string; head: string; rows: Row[] }) {
+  return (
+    <Table>
+      <caption className="caption-top pb-2 text-left font-medium">{caption}</caption>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{head}</TableHead>
+          <TableHead className="text-right">Sent</TableHead>
+          <TableHead className="text-right">Replies</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((r) => (
+          <TableRow key={r.key}>
+            <TableCell className="whitespace-normal">{r.label}</TableCell>
+            <TableCell className="text-right tabular-nums">{r.sent}</TableCell>
+            <TableCell className="text-right tabular-nums">
+              {r.replied}
+              {r.sent >= ENOUGH_FOR_RATE && ` (${Math.round((100 * r.replied) / r.sent)}%)`}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function Replies({ stats: r }: { stats: ReplyStats }) {
+  return (
+    <Card className="gap-5 px-5 shadow-xs">
+      <div className="space-y-1">
+        <h2 className="font-semibold">Replies to your messages</h2>
+        <p className="text-sm text-muted-foreground">
+          {r.sent
+            ? `${r.replied} of ${r.sent} ${r.sent === 1 ? "message" : "messages"} got a reply.${r.sent < ENOUGH_FOR_RATE ? " That’s too few to say what works best yet." : ""}`
+            : "Mark messages as sent, then tap “They replied” when a venue answers, and you’ll see here which ones work."}
+        </p>
+      </div>
+      {r.sent > 0 && (
+        <div className="grid gap-6 md:grid-cols-2">
+          <Counts caption="Why you wrote" head="Reason" rows={r.byReason} />
+          <Counts caption="Which message" head="Message" rows={r.byStep} />
+        </div>
+      )}
+      {r.outcomes.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">What they said</h3>
+          <ul className="flex flex-wrap gap-2 text-sm">
+            {r.outcomes.map((o) => (
+              <li key={o.key} className="rounded-md border px-2.5 py-1">
+                {o.label}: <b className="tabular-nums">{o.count}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function Reports() {
   const { data, failed, reload } = useDash();
   if (!data) return failed ? <ErrorState what="reports" onRetry={reload} /> : <Skeleton className="h-64" />;
@@ -66,6 +128,7 @@ export default function Reports() {
         <StatCard label="Venues in progress" value={data.pipeline.length} note={p.drafted + " written, not sent"} />
         <StatCard label="Won" value={p.won} note={p.replied + " replied so far"} />
       </div>
+      {data.pipeline.length > 0 && data.replies && <Replies stats={data.replies} />}
       <VenueTrend days={data.trend} />
       {!data.pipeline.length ? (
         <EmptyState title="No progress yet">Contact a venue to start tracking replies and wins.</EmptyState>

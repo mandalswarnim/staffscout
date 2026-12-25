@@ -1,9 +1,10 @@
 import { db, type VenueOverview } from "./db.ts";
 import { access, type Access } from "./billing.ts";
-import { blockedEmails, usable, usablePeople } from "./donotemail.ts";
+import { blockedEmails, usableFor, usablePeopleFor, withStops } from "./donotemail.ts";
 import { followUpDue, nextFollowUp } from "./followup.ts";
 import { licensedKey } from "./licensed.ts";
 import { venueToLead } from "./venues.ts";
+import { replyStats, type ReplyStats } from "./replies.ts";
 import { needsProfile } from "./profile.ts";
 import { londonDay, progressOf, type Day, type Progress } from "./overview.ts";
 import type { Contact, Lead, Org, Venue } from "./types.ts";
@@ -13,7 +14,7 @@ import { createHash } from "node:crypto";
 // search and the agency's pipeline. Contacts and people are included only while the agency has
 // access (trial or paid), and only for signed-in members of that agency.
 
-export type LeadView = Omit<Lead, "known" | "contact" | "sends"> & {
+export type LeadView = Omit<Lead, "known" | "contact" | "sends" | "doNotEmail"> & {
   contact?: Contact;
   /** Days since it was contacted, when a follow-up is due; and when the next one is. */
   due?: number;
@@ -33,6 +34,8 @@ export type Dash = {
   /** Venues that need staff but still lack an email, phone or address: shown once research finds them. */
   researching: number;
   progress: Progress;
+  /** Messages sent and answered, by reason and by first message or follow-up. */
+  replies: ReplyStats;
 };
 
 type Me = { org: Org; userId: string; isAdmin?: boolean };
@@ -68,21 +71,22 @@ export async function dashboard(me: Me, now = Date.now()): Promise<Dash> {
 
 async function build(me: Me, revision: string, now: number): Promise<Dash> {
   const a = access(me.org, now);
-  const [s, pipeline, { overview, ready }, blocked] = await Promise.all([
+  const [s, pipeline, { overview, ready }, listed] = await Promise.all([
     db().getSearch(me.org.id, me.userId),
     db().pipeline(me.org.id),
     publicVenues(revision, now),
     blockedEmails(me.org.id),
   ]);
+  const blocked = await withStops(me.org.id, pipeline, listed, now);
   const byId = new Map(pipeline.map((l) => [l.id, l]));
-  const view = ({ known, contact, sends: _s, ...raw }: Lead): LeadView => {
+  const view = ({ known, contact, sends: _s, doNotEmail: _d, ...raw }: Lead): LeadView => {
     const own = byId.get(raw.id);
-    const { checkedAt: _c, v: _v, ...details } = usable({ ...known, ...contact }, blocked);
-    const l = { ...raw, status: own?.status ?? raw.status };
+    const { checkedAt: _c, v: _v, ...details } = usableFor(own ?? {}, { ...known, ...contact }, blocked);
+    const l = { ...raw, status: own?.status ?? raw.status, replies: own?.replies };
     if (!a.ok) return { ...l, people: undefined };
     return {
       ...l,
-      people: usablePeople(l.people, blocked),
+      people: usablePeopleFor(own ?? {}, l.people, blocked),
       contact: Object.keys(details).length ? details : undefined,
       due: (own && followUpDue(own, now)) ?? undefined,
       next: (own && nextFollowUp(own)) ?? undefined,
@@ -103,6 +107,8 @@ async function build(me: Me, revision: string, now: number): Promise<Dash> {
     trend: overview.trend,
     found: overview.found,
     researching: overview.leads - overview.ready,
-    progress: progressOf(pipeline, now),
+    // A venue that wrote back to say no replied too, though it is under Not now.
+    progress: { ...progressOf(pipeline, now), replied: pipeline.filter((l) => l.replies?.length || ["replied", "meeting", "won"].includes(l.status)).length },
+    replies: replyStats(pipeline),
   };
 }

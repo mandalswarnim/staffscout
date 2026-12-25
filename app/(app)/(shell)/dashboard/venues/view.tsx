@@ -19,6 +19,7 @@ import ErrorState from "@/components/app/error-state.tsx";
 import EmptyState from "@/components/app/empty-state.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import ReplySheet from "../reply-sheet.tsx";
 import LeadActions from "@/components/app/lead-actions.tsx";
 import StageBadge from "@/components/app/stage-badge.tsx";
 import {
@@ -70,6 +71,7 @@ export default function VenuesView() {
   const openVenue = useOpenVenue();
   const still = useStill();
   const [open, setOpen] = useState<Target | null>(null);
+  const [replied, setReplied] = useState<Target | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [me, setMe] = useState<Pt | null>(null);
   const [locating, setLocating] = useState("");
@@ -167,7 +169,7 @@ export default function VenuesView() {
     {
       id: "Actions",
       enableHiding: false,
-      cell: ({ row }) => <LeadActions lead={row.original} onMessage={() => setOpen(row.original)} />,
+      cell: ({ row }) => <LeadActions lead={row.original} onMessage={() => setOpen(row.original)} onReply={() => setReplied(row.original)} />,
     },
   ];
   if (me)
@@ -331,7 +333,7 @@ export default function VenuesView() {
                     {rows.map((l, i) => (
                       <motion.div key={l.id} {...settle(cardOrder, !still && rows.length <= LONG)}>
                         {distance(l) != null && <p className="text-sm">{kms(distance(l)!)}</p>}
-                        <VenueCard surface="venues-cards" n={i + 1} lead={l} onMessage={() => setOpen(l)} />
+                        <VenueCard surface="venues-cards" n={i + 1} lead={l} onMessage={() => setOpen(l)} onReply={() => setReplied(l)} />
                       </motion.div>
                     ))}
                   </AnimatePresence>
@@ -423,6 +425,7 @@ export default function VenuesView() {
         </div>
       )}
       <MessageSheet target={open} profile={data?.profile} onClose={() => setOpen(null)} />
+      <ReplySheet target={replied} onClose={() => setReplied(null)} onMessage={(t) => (setReplied(null), setOpen(t))} />
     </>
   );
 }

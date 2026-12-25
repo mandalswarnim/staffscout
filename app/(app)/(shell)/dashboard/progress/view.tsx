@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { MessageSquareReply } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import MessageSheet, { type Target } from "../message-sheet.tsx";
+import ReplySheet from "../reply-sheet.tsx";
 import { useDash } from "../use-dash.ts";
 import { moveTo } from "../act.tsx";
 import { placeLine } from "../format.ts";
@@ -51,7 +53,7 @@ const MOVES: [Status, string][] = [
 ];
 const columnOf = (l: VenueRow) => COLUMNS.find((c) => (c.has as readonly string[]).includes(l.status))?.key;
 
-function Card({ l, onMove, onMessage }: { l: VenueRow; onMove: (s: Status) => void; onMessage: () => void }) {
+function Card({ l, onMove, onMessage, onReply }: { l: VenueRow; onMove: (s: Status) => void; onMessage: () => void; onReply: () => void }) {
   const openVenue = useOpenVenue();
   return (
       <Panel className="gap-3 p-4 shadow-xs">
@@ -67,10 +69,15 @@ function Card({ l, onMove, onMessage }: { l: VenueRow; onMove: (s: Status) => vo
               {l.company}
             </VenueName>
           </Link>
-          <LeadActions lead={l} onMessage={onMessage} />
+          <LeadActions lead={l} onMessage={onMessage} onReply={onReply} />
         </div>
         <p className="text-sm text-muted-foreground">{placeLine(l)}</p>
-        {followUpDue(l) != null && <strong className="text-sm">Follow-up due</strong>}
+        {followUpDue(l) != null && <strong className="text-sm">{l.status === "contacted" ? "Follow-up due" : "Time to check in"}</strong>}
+        {l.status === "contacted" && (
+          <Button type="button" size="sm" variant="secondary" className="self-start max-md:h-11" onClick={onReply}>
+            <MessageSquareReply /> They replied
+          </Button>
+        )}
         <div className="flex items-center justify-between">
           <StageBadge status={l.status} />
           <DropdownMenu>
@@ -123,6 +130,7 @@ export default function ProgressView() {
   const spot = useRef<{ id: string; control: number; row: number } | null>(null);
   const byKey = useRef(false);
   const [open, setOpen] = useState<Target | null>(null);
+  const [replied, setReplied] = useState<Target | null>(null);
   const params = useSearchParams();
   const router = useRouter();
   const path = usePathname();
@@ -218,7 +226,7 @@ export default function ProgressView() {
                 exit={still ? undefined : fadeOut}
                 transition={glide}
               >
-                <Card l={l} onMove={(s) => move(l, s)} onMessage={() => setOpen(l)} />
+                <Card l={l} onMove={(s) => move(l, s)} onMessage={() => setOpen(l)} onReply={() => setReplied(l)} />
               </motion.li>
             ));
             return (
@@ -247,6 +255,7 @@ export default function ProgressView() {
         </motion.div>
       </LayoutGroup>
       <MessageSheet target={open} profile={data.profile} onClose={() => setOpen(null)} />
+      <ReplySheet target={replied} onClose={() => setReplied(null)} onMessage={(t) => (setReplied(null), setOpen(t))} />
     </>
   );
 }

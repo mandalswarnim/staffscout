@@ -14,7 +14,7 @@ import { CSS_BEZIER, DRAW, useDrawOnce } from "./draw-once.ts";
 
 const config = {
   hiring: { label: "Hiring", color: "var(--chart-1)" },
-  new: { label: "Newly registered", color: "var(--chart-2)" },
+  new: { label: "Opening or change", color: "var(--chart-2)" },
   event: { label: "Events", color: "var(--chart-3)" },
 } satisfies ChartConfig;
 const KEYS = ["hiring", "new", "event"] as const;
