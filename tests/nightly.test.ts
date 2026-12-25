@@ -50,6 +50,8 @@ test("one nightly run fetches every source at once, merges them into one venue e
 
 test("event places are fetched once a week, and tried again the next night after a failure", async (t) => {
   const { SOURCES } = await import("../lib/sources.ts");
+  process.env.OSM_VENUES = "weekly";
+  t.after(() => delete process.env.OSM_VENUES);
   let asked = 0;
   let up = false;
   for (const n of Object.keys(SOURCES) as (keyof typeof SOURCES)[]) t.mock.method(SOURCES, n, async () => null);

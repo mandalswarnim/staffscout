@@ -126,6 +126,10 @@ alter table venues add column if not exists is_lead boolean not null default fal
 alter table venues add column if not exists is_ready boolean not null default false;
 alter table venues add column if not exists roles text[] not null default '{}';
 alter table venues add column if not exists signal_kind text;
+alter table venues add column if not exists ready_until timestamptz;
+alter table venues add column if not exists research_source text;
+alter table venues add column if not exists prune_at timestamptz;
+create index if not exists venues_prune_at on venues(prune_at);
 alter table venues add column if not exists signal_at timestamptz;
 alter table venues add column if not exists first_seen timestamptz;
 alter table venues add column if not exists london_km double precision;

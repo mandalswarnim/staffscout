@@ -17,9 +17,9 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
   const left = () => totalMs - (Date.now() - start);
   startBudget(fetchMs);
   const names = (Object.keys(SOURCES) as SourceName[]).filter(licensed);
-  // Event places change slowly: once a week is enough, and a failed night is tried again the next.
+  // Default to daily tiles. Weekly mode assumes regular extract imports.
   const week = `osm:${Math.floor(now.getTime() / (7 * 864e5))}`;
-  const weekly = !process.env.OSM_VENUES || process.env.OSM_VENUES === "weekly";
+  const weekly = process.env.OSM_VENUES === "weekly";
   const fetched = await Promise.all(
     names.map(async (n) => {
       const t = Date.now();
@@ -64,7 +64,7 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
       ? await hunterRound(forHunter, now, Math.min(30_000, left() - 60_000))
       : { source: "hunter", found: 0, created: 0, updated: 0, skipped: "no time left", ms: 0 },
   );
-  out.push(await pruneAll(now));
+  out.push(await pruneAll(now, start + totalMs));
   return out;
 }
 

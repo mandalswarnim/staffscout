@@ -13,7 +13,7 @@ test("OpenStreetMap: event places with their own address, website, phone and ema
     { type: "node", id: 3, lat: 51.5, lon: -0.1, tags: { name: "Bella Cucina", amenity: "restaurant" } },
     { type: "node", id: 4, lat: 51.5, lon: -0.1, tags: { amenity: "events_venue" } },
   ] }, now);
-  assert.deepEqual(found.map((f) => [f.name, f.sector, f.signal.title]), [["ExCeL London", "events", "Exhibition centre"], ["Fabric", "security", "Nightclub"]]);
+  assert.deepEqual(found.map((f) => [f.name, f.sector, f.signal.title]), [["ExCeL London", "events", "Exhibition centre"], ["Fabric", "security", "Nightclub"], ["Bella Cucina", "restaurant", "Restaurant"]]);
   assert.equal(found[0].postcode, "E16 1XL");
   assert.equal(found[0].address, "1 Royal Victoria Dock");
   assert.equal(found[0].placeFrom, "premises");
@@ -38,11 +38,11 @@ test("Ticketmaster: each event becomes a signal on its venue", () => {
   assert.deepEqual([found[0].name, found[0].postcode, found[0].signal.kind, found[0].signal.at], ["O2 Academy Brixton", "SW9 9SL", "event", "2026-12-20T19:30:00.000Z"]);
 });
 
-test("a standing event venue is a lead, refreshed each week and dropped once gone from the map", () => {
+test("a standing event venue is research only, refreshed each week and dropped once gone from the map", () => {
   const f = parseOsmVenues({ elements: [{ type: "node", id: 9, lat: 51.51, lon: -0.12, tags: { name: "Lumen Hall", amenity: "events_venue" } }] }, now)[0];
   const v: Venue = { id: "lumen-hall", name: "Lumen Hall", nameKey: "lumenhall", sector: "events", signals: [], firstSeen: now.toISOString(), updatedAt: now.toISOString() };
   merge(v, f, "WC2", now);
-  assert.equal(isLead(v), true);
+  assert.equal(isLead(v), false);
   assert.match(whyOf(v, now.getTime()), /event and private-hire venue/);
   assert.ok(scoreVenue(v, now.getTime()) > 0);
   const later = new Date(now.getTime() + 7 * 864e5);

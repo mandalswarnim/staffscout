@@ -1,3 +1,4 @@
+import { venueEmail, ownSite } from "./contacts.ts";
 import type { Contact, JobAd, Lead, Person, Signal, Venue } from "./types.ts";
 import { adzuna, fitsRole, normaliseRole, queryFor, ROLE_ALIASES } from "./jobs.ts";
 import { notAClient, sectorOf } from "./score.ts";
@@ -9,6 +10,7 @@ import { businessOf, EVENT_STAFFING } from "./rivals.ts";
 // is missing (the source is then skipped). Parsers are separate pure functions so tests need no network.
 
 export type Found = {
+  capacity?: number;
   name: string;
   sector?: Lead["sector"];
   address?: string;
@@ -62,14 +64,14 @@ async function getJson(url: string, init: RequestInit = {}, timeoutMs = 15000): 
 }
 
 /** Runs tasks a few at a time, so free APIs are not hammered. */
-export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: T[], n: number, fn: (t: T, index: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
       while (next < items.length) {
         const i = next++;
-        out[i] = await fn(items[i]);
+        out[i] = await fn(items[i], i);
       }
     }),
   );
@@ -398,13 +400,22 @@ export async function collectSkiddle(now = new Date()): Promise<Found[] | null> 
   return ok ? found : null;
 }
 
-// ---------- Event places: OpenStreetMap ----------
-// Conference and exhibition centres, event and wedding venues, theatres, music venues, nightclubs
-// and stadiums across London, from one Overpass query (free, no key). Mappers often record the
-// address, website, phone and email. The nightly run asks once a week, on the
-// first night the server answers, to stay well inside fair use. OSM_VENUES=daily: every night; off: never.
-const LONDON_BBOX = "51.28,-0.51,51.70,0.33";
+// ---------- London hospitality premises, © OpenStreetMap contributors (ODbL) ----------
+// https://www.openstreetmap.org/copyright
+// One of 36 small areas each night. Bulk loads use the Greater London extract.
+export function osmBox(now: Date) {
+  const tile = Math.floor(now.getTime() / 864e5) % 36;
+  const south = 51.28 + Math.floor(tile / 6) * 0.07;
+  const west = -0.51 + (tile % 6) * 0.14;
+  return [south, west, south + 0.07, west + 0.14].map(n => n.toFixed(4)).join(",");
+}
 const OSM_PLACES: Record<string, { title: string; sector: Lead["sector"] }> = {
+  "tourism=hotel": { title: "Hotel", sector: "hotel" },
+  "amenity=pub": { title: "Pub", sector: "restaurant" },
+  "amenity=bar": { title: "Bar", sector: "restaurant" },
+  "amenity=restaurant": { title: "Restaurant", sector: "restaurant" },
+  "amenity=cafe": { title: "Café", sector: "restaurant" },
+  "amenity=fast_food": { title: "Takeaway", sector: "restaurant" },
   "amenity=conference_centre": { title: "Conference centre", sector: "events" },
   "amenity=exhibition_centre": { title: "Exhibition centre", sector: "events" },
   "amenity=events_venue": { title: "Event and private-hire venue", sector: "events" },
@@ -417,28 +428,33 @@ const OSM_PLACES: Record<string, { title: string; sector: Lead["sector"] }> = {
 export function parseOsmVenues(json: any, now = new Date()): Found[] {
   return (json?.elements ?? []).flatMap((e: any): Found[] => {
     const t = e.tags ?? {};
+    if (["closed", "disused", "abandoned", "demolished", "construction", "vacant"].some(k => t[k] && t[k] !== "no") ||
+        /^(closed|off|no)$/i.test(t.opening_hours) || /\b(permanently closed|closed down)\b/i.test(t.name) ||
+        Date.parse(t.end_date) <= now.getTime()) return [];
     const kind = Object.keys(OSM_PLACES).find((k) => {
       const [key, value] = k.split("=");
       return t[key] === value;
     });
     const lat = e.lat ?? e.center?.lat;
     const lon = e.lon ?? e.center?.lon;
-    if (!kind || !t.name || lat == null || lon == null || notAClient(t.name)) return [];
+    if (!kind || !t.name?.trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || notAClient(t.name)) return [];
     const { title, sector } = OSM_PLACES[kind];
-    const site = t.website ?? t["contact:website"];
+    const raw = t.website ?? t["contact:website"] ?? t.url;
+    const site = raw && !/^https?:/i.test(raw) ? "https://" + raw : raw;
     const phone = t.phone ?? t["contact:phone"];
     const email = (t.email ?? t["contact:email"])?.split(/[;,\s]+/)[0]?.toLowerCase();
     const contact: Contact = {
-      ...(site && /^https?:\/\//.test(site) ? { website: site } : {}),
+      ...(site && ownSite(site) ? { website: site } : {}),
       ...(phone ? { phone } : {}),
-      ...(email && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}),
+      ...(email && venueEmail(email, email.split("@")[1] ?? "") && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}),
     };
     const street = [t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" ");
     return [
       {
         name: String(t.name).trim(),
         sector,
-        address: street || undefined,
+        capacity: Number(t.capacity ?? t.rooms) > 0 ? Number(t.capacity ?? t.rooms) : undefined,
+        address: t["addr:full"] || (t["addr:street"] ? street : undefined),
         postcode: cleanPostcode(t["addr:postcode"]),
         lat,
         lon,
@@ -452,15 +468,22 @@ export function parseOsmVenues(json: any, now = new Date()): Found[] {
 
 export async function collectOsmVenues(now = new Date()): Promise<Found[] | null> {
   if (process.env.OSM_VENUES === "off") return null;
-  const filters = Object.keys(OSM_PLACES).map((k) => {
-    const [key, value] = k.split("=");
-    return `nwr["name"]["${key}"="${value}"](${LONDON_BBOX});`;
-  });
+  const groups = new Map<string, string[]>();
+  for (const tag of Object.keys(OSM_PLACES)) {
+    const [key, value] = tag.split("=");
+    groups.set(key, [...(groups.get(key) ?? []), value]);
+  }
+  const filters = [...groups].map(([key, values]) =>
+    `nwr(${osmBox(now)})["${key}"~"^(${values.join("|")})$"]["name"];`);
   const json = await getJson(process.env.OVERPASS_URL || "https://overpass-api.de/api/interpreter", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "venue-research/1.0" },
-    body: new URLSearchParams({ data: `[out:json][timeout:30];(${filters.join("")});out center tags 3000;` }),
+    body: new URLSearchParams({ data: `[out:json][timeout:30];(${filters.join("")});out center tags;` }),
   }, 35_000);
+  if (json?.remark) {
+    console.warn("Overpass returned incomplete results", String(json.remark).slice(0, 160));
+    return null;
+  }
   return json ? parseOsmVenues(json, now) : null;
 }
 

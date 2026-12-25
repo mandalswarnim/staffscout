@@ -5,7 +5,7 @@ import { addressOf, research, ukPhone } from "./contacts.ts";
 import { dropPerson, isDirector, whoToAsk } from "./people.ts";
 import { companyByName, companyByNumber, pool, startBudget, type Company } from "./sources.ts";
 import { businessOf, EVENT_STAFFING } from "./rivals.ts";
-import { isLead, scoreVenue } from "./venues.ts";
+import { researchSource, scoreVenue } from "./venues.ts";
 import type { Summary } from "./collect.ts";
 import { allowance, hunt, wantsHunter } from "./hunter.ts";
 
@@ -14,7 +14,7 @@ import { allowance, hunt, wantsHunter } from "./hunter.ts";
 
 const RECHECK_DAYS = 14; // often enough to notice a new job on a venue's own site
 // Raise when research gets better: venues researched by an older version are redone first.
-export const RESEARCH_VERSION = 4; // 4: open jobs on the venue's own site
+export const RESEARCH_VERSION = 5;
 
 /** Adds what research found to a venue. Website managers come before Companies House directors. */
 export function applyResearch(
@@ -31,6 +31,9 @@ export function applyResearch(
   }
   // Research replaces what earlier research found (it may have been a namesake's site); a phone a
   // source gave is kept when research finds none, if it is a real UK number.
+  // Retain a mapped homepage as a retry hint, never retain a failed website email.
+  if (!r.contact.website && v.signals.some(s => s.source === "osm") && v.contact?.website)
+    r.contact.website = v.contact.website;
   const phone = r.contact.phone ?? ukPhone(v.contact?.phone);
   // An address Hunter found or verified is kept while the venue's own pages still show none
   // (a bounce takes it off the venue, so a dead one never comes back this way).
@@ -39,7 +42,8 @@ export function applyResearch(
   // Hunter's send-time check stays with the address it was made for.
   const verified = v.contact?.verified && email && v.contact.verified.email === email.toLowerCase() ? { verified: v.contact.verified } : {};
   v.contact = { ...r.contact, ...kept, ...verified, ...(phone ? { phone } : {}), checkedAt: now.toISOString(), v: RESEARCH_VERSION };
-  const people = [...r.people, ...(v.people ?? []), ...(company?.people ?? [])].filter((p) => !noPeople.has(p.name.toLowerCase()));
+  v.contact.retryAt = new Date(now.getTime() + (email || r.site ? RECHECK_DAYS : 45) * 864e5).toISOString();
+  const people = [...r.people, ...(v.people ?? []).filter(isDirector), ...(company?.people ?? [])].filter((p) => !noPeople.has(p.name.toLowerCase()));
   // Managers first (best role first), Companies House directors last: they are kept for checks only.
   const unique = people.filter((p, i) => people.findIndex((q) => q.name === p.name) === i);
   v.people = [...whoToAsk(unique), ...unique.filter(isDirector)].slice(0, 5);
@@ -50,13 +54,30 @@ export function applyResearch(
   }
   // Else the address on the venue's own website, once its postcode is placed on the map.
   const own = r.site?.address;
-  if (own?.point && v.placeFrom !== "premises") {
-    Object.assign(v, { address: own.street ?? v.address, postcode: own.postcode, lat: own.point.lat, lon: own.point.lon, outcode: own.point.outcode, placeFrom: "premises" });
+  if (own?.street && v.placeFrom === "premises" && (!v.postcode || own.postcode === v.postcode)) {
+    v.address ??= own.street;
+    v.postcode ??= own.postcode;
+  }
+  if (own?.point && (v.placeFrom !== "premises" || v.lat == null || v.lon == null)) {
+    Object.assign(v, { address: own.street ?? (v.placeFrom === "premises" ? v.address : undefined), postcode: own.postcode, lat: own.point.lat, lon: own.point.lon, outcode: own.point.outcode, placeFrom: "premises" });
   }
   // The jobs on its site now replace the ones seen last time.
   if (r.site) {
     v.signals = v.signals.filter((s) => s.source !== "website");
-    for (const j of r.jobs ?? []) v.signals.push({ kind: "hiring", source: "website", ref: j.title.toLowerCase(), title: j.title, at: j.at, url: j.url });
+    // Remember undated observations even after a reason expires or disappears.
+    const seen = v.firstObserved ??= {};
+    const reasons = new Map<string, Venue["signals"][number]>();
+    for (const s of r.reasons ?? []) {
+      const at = s.kind === "new" ? (seen[s.ref] ??= s.at) : s.at;
+      if (Date.parse(at) >= now.getTime() - 120 * 864e5) reasons.set(s.ref, { ...s, at });
+    }
+    for (const j of r.jobs ?? []) {
+      const ref = "job:" + j.title.toLowerCase();
+      const at = j.observed ? (seen[ref] ??= now.toISOString()) : j.at;
+      if (Date.parse(at) >= now.getTime() - 30 * 864e5)
+        reasons.set(ref, { kind: "hiring", source: "website", ref, title: j.title, at, url: j.url });
+    }
+    v.signals.push(...[...reasons.values()].slice(0, 12));
   }
   if (company) {
     v.companyNumber ??= company.number;
@@ -83,12 +104,12 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
   startBudget(budgetMs + 8000);
   const before = new Date(now.getTime() - RECHECK_DAYS * 864e5).toISOString();
   const [candidates, noVenues, noPeople, bounced] = await Promise.all([
-    db().venuesToEnrich(before, limit * 2, RESEARCH_VERSION),
+    db().venuesToEnrich(before, limit, RESEARCH_VERSION, now.toISOString()),
     db().optOuts("venue"),
     db().optOuts("person"),
     db().optOuts("email"),
   ]);
-  const venues = candidates.filter((v) => isLead(v) && !noVenues.has(v.nameKey)).slice(0, limit);
+  const venues = candidates.filter((v) => researchSource(v) && !noVenues.has(v.nameKey)).slice(0, limit);
   const done: Venue[] = [];
   await pool(venues, 6, async (v) => {
     if (Date.now() - start > budgetMs) return; // leave the rest for the next run
@@ -96,7 +117,7 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
         timeoutMs: 12_000,
         website: v.contact?.website,
         deep: true,
-        near: v.postcode ?? "London",
+        near: v.placeFrom === "premises" ? v.postcode ?? "London" : "London",
         // Only the venue's own address is worth asking OpenStreetMap about, not a registered office.
         at: v.placeFrom === "premises" && v.lat != null && v.lon != null ? { lat: v.lat, lon: v.lon } : undefined,
         skip: bounced,
@@ -104,7 +125,7 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
     // The company number on the venue's own site is the surest match; else the one a source gave,
     // else an exact name match. Each is asked again only when its SIC codes are still unknown.
     // The postcode on the venue's own site, placed on the map (postcodes.io, free).
-    if (r.site?.address && v.placeFrom !== "premises") {
+    if (r.site?.address && (v.placeFrom !== "premises" || v.lat == null || v.lon == null)) {
       const point = (await geocode([r.site.address.postcode])).get(r.site.address.postcode);
       if (point) r.site.address.point = point;
     }
