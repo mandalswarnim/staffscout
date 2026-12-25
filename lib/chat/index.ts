@@ -9,6 +9,7 @@ import { helpReply, parse, run, say, SENT, START, unknownReply } from "../brain.
 import { overBudget } from "./budget.ts";
 import { understand, type Decision } from "./ai.ts";
 import { asText } from "./format.ts";
+import { pastedReply } from "../replies.ts";
 
 // The conversational entry point for the app chat and the evaluation script.
 // One text in, one Reply out:
@@ -62,6 +63,9 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
   if (command === SENT.send && !NUMBER.test(text) && YES.test(text)) {
     return say("confirm", [`Has it gone? Say "sent" once you've sent it from your own email and I'll mark it as contacted.`], [SENT, { label: "Not yet", send: "no" }]);
   }
+  // "yes" doesn't say which venue replied.
+  const [a, b] = s.quick ?? [];
+  if (a && b && YES.test(text) && !NUMBER.test(text) && a.send.includes(": ") && a.send.split(": ")[0] === b.send.split(": ")[0]) return { ...say("reply", ["Which one? Tap it, or tell me its name."]), quick: s.quick };
   if (NO.test(command)) return say("no", ["No problem. Just say when you want something else."], START);
   // "yeah", "go on" or "2" with nothing offered: say what's on offer rather than guess.
   if (command === text && (YES.test(text) || NUMBER.test(text)) && !s.quick?.length) return helpReply();
@@ -86,6 +90,9 @@ async function respond(ctx: ChatCtx, text: string, store: Db, opts: ChatOpts): P
   return off ? say("limit", [off, `Try "hotels hiring chefs", "pitch 1" or "pipeline".`], START) : unknownReply();
 }
 
+/** What is stored of a member's message: a venue's reply they pasted in is never kept. */
+const kept = (input: string) => (pastedReply(input) ? "They replied: [their message, not kept]" : redact(input));
+
 export async function chat(ctx: ChatCtx, text: string, opts: ChatOpts = {}): Promise<Reply> {
   const t0 = Date.now();
   // The demo never touches the shared store unless its caller hands it one (see lib/demo.ts).
@@ -107,7 +114,7 @@ export async function chat(ctx: ChatCtx, text: string, opts: ChatOpts = {}): Pro
     s.quick = reply.quick;
     await store.saveSearch(ctx.org.id, ctx.userId, s);
     const at = new Date().toISOString();
-    await store.addTurn(ctx.org.id, { at, user: ctx.userId, role: "user", text: redact(input) });
+    await store.addTurn(ctx.org.id, { at, user: ctx.userId, role: "user", text: kept(input) });
     await store.addTurn(ctx.org.id, { at, user: ctx.userId, role: "agent", text: redact(asText(reply)) });
   }
   opts.onEvent?.({ type: "done", reply });

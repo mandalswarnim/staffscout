@@ -1,3 +1,6 @@
+import type { ReasonKind } from "./reason.ts";
+import type { Outcome } from "./replies.ts";
+
 export type JobAd = {
   id: string;
   title: string;
@@ -44,8 +47,24 @@ export type Lead = {
   contactedAt?: string; // ISO: when it was last contacted, for follow-ups (lib/followup.ts)
   followUps?: number; // follow-ups sent since the first message
   followUpAt?: string | null; // the member's own choice of when to follow up; null for never
-  /** Messages the member says they sent from their own email, newest last (at most 10). */
-  sends?: { at: string; by: string; to?: string; subject: string; text: string }[];
+  /**
+   * Messages the member says they sent from their own email, newest last (at most 10). `reason` is why
+   * it said it was writing; `followUp` is 0 for a first message, 1 for the first follow-up...
+   */
+  sends?: { at: string; by: string; to?: string; subject: string; text: string; reason?: ReasonKind; followUp?: number }[];
+  /**
+   * What the venue said, newest last (at most 10): the outcome only, never its words. `sentAt` is the
+   * message it answered; `reason` and `followUp` are copied from that message.
+   */
+  replies?: { at: string; by: string; outcome: Outcome; sentAt?: string; reason?: ReasonKind; followUp?: number }[];
+  /** When to look at this venue again after a reply ("not now": in a month). Any stage move clears it. */
+  checkInAt?: string;
+  /** They asked this agency not to email them: no address is shown for this venue. */
+  doNotEmail?: { at: string; emails: string[] };
+  /** The venue pointed the member to this address, so the next message says so. */
+  referred?: boolean;
+  /** Why the current draft says it is writing. */
+  draftReason?: ReasonKind;
 };
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
