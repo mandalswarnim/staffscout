@@ -1,4 +1,8 @@
-import type { Contact, Person } from "./types.ts";
+import type { Venue, Contact, Person } from "./types.ts";
+import { checkedEmail, evidence, researchSource, reachable } from "./venues.ts";
+import { km, LONDON } from "./geo.ts";
+import { signalsOf } from "./licensed.ts";
+
 import { ukPhone } from "./contacts.ts";
 import { whoToAsk } from "./people.ts";
 
@@ -75,4 +79,36 @@ export function compare(before: Summary, after: Summary): string {
     lines.push(`| Real venues wrongly flagged as rivals | ${before.clientsWronglyFlagged} | ${after.clientsWronglyFlagged} |`);
   }
   return lines.join("\n");
+}
+
+/** Reservoir sampling keeps memory bounded and gives every ready venue the same chance. */
+export function supplyReport(random = Math.random) {
+  const bySource: Record<string, number> = {};
+  const byReason: Record<string, number> = {};
+  const bySector: Record<string, number> = {};
+  const excluded: Record<string, number> = {};
+  const count = (map: Record<string, number>, k: string) => map[k] = (map[k] ?? 0) + 1;
+  const sample: Venue[] = [];
+  const totals = { venues: 0, researched: 0, checkedEmail: 0, ready: 0, bySource, byReason, bySector, excluded };
+  function add(v: Venue) {
+    totals.venues++;
+    if (v.contact?.checkedAt) totals.researched++;
+    if (checkedEmail(v)) totals.checkedEmail++;
+    if (v.lat == null || v.lon == null || km(LONDON, { lat: v.lat, lon: v.lon }) > 25) return count(excluded, "outside or unlocated");
+    if (!researchSource(v)) return count(excluded, "not a prospect");
+    if (v.placeFrom !== "premises" || !v.address?.trim()) return count(excluded, "no premises address");
+    if (!v.contact?.checkedAt) return count(excluded, "awaiting research");
+    if (!checkedEmail(v)) return count(excluded, "no current checked email");
+    if (!reachable(v)) return count(excluded, "no current linked reason");
+    for (const source of new Set(signalsOf(v).map(s => s.source))) count(bySource, source);
+    for (const kind of new Set(evidence(v).map(s => s.kind))) count(byReason, kind);
+    count(bySector, v.sector);
+    const n = ++totals.ready;
+    const index = n <= 30 ? n - 1 : Math.floor(random() * n);
+    if (index < 30) sample[index] = v;
+  }
+  return { add, totals, sample: () => sample.map(v => ({
+    id: v.id, name: v.name, address: v.address, postcode: v.postcode, website: v.contact?.website,
+    email: v.contact?.email, emailUrl: v.contact?.emailUrl, reasons: evidence(v),
+  })) };
 }

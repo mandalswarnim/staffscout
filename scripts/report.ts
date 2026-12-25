@@ -9,9 +9,9 @@
 //
 // Nothing is saved to the store. Network: each venue's own website (and the free postcode, DNS and
 // map lookups the research uses).
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { compare, summarise, type Outcome } from "../lib/report.ts";
+import { supplyReport, compare, summarise, type Outcome } from "../lib/report.ts";
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -42,7 +42,25 @@ async function run(inputs: Input[], lib: string): Promise<Outcome[]> {
 
 const save = (path: string | undefined, data: unknown) => path && writeFileSync(path, JSON.stringify(data, null, 1));
 
-if (args.includes("--compare")) {
+if (args.includes("--supply") || !args.length) {
+  const { db } = await import("../lib/db.ts");
+  const report = supplyReport();
+  if (opt("snapshot")) {
+    for (const v of JSON.parse(readFileSync(opt("snapshot")!, "utf8"))) report.add(v);
+  } else {
+    let after = "";
+    for (;;) {
+      const page = await db().venuePage(after, 500);
+      if (!page.length) break;
+      page.forEach(report.add);
+      after = page[page.length - 1].id;
+    }
+  }
+  mkdirSync("output", { recursive: true });
+  save("output/sample.json", report.sample());
+  console.log(report.totals);
+  console.log("Random sample in output/sample.json. © OpenStreetMap contributors, https://www.openstreetmap.org/copyright");
+} else if (args.includes("--compare")) {
   const [a, b] = args.slice(args.indexOf("--compare") + 1);
   const load = (p: string) => JSON.parse(readFileSync(p, "utf8")) as Outcome[];
   console.log(compare(summarise(load(a)), summarise(load(b))));
