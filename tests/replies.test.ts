@@ -291,6 +291,8 @@ test("what members say about a reply is understood without AI", () => {
   const says: [string, ReturnType<typeof replyTalk>][] = [
     ["they replied", { outcome: null }],
     ["they want rates", { outcome: "rates" }],
+    ["they said maybe in the new year", { outcome: "not_now" }],
+    ["Oak Grill said try again in a few months", { outcome: "not_now", name: "Oak Grill" }],
     ["Not interested", { outcome: "not_interested" }],
     ["they’re interested", { outcome: "interested" }],
     ["Oak Grill want rates", { outcome: "rates", name: "Oak Grill" }],

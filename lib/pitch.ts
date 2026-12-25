@@ -233,7 +233,7 @@ export async function draftPitch(lead: Lead, p: Who, instruction?: string): Prom
   return templatePitch(lead, p);
 }
 
-const OFFER = /\b(we|i)( can| could|'d)? (supply|provide|offer|cover)\b|\bcould (cover|step in)\b/i;
+const OFFER = /\b(we|i)( can| could|'d)? (supply|provide|offer|cover|help)\b|\bcould (cover|step in)\b/i;
 /**
  * A rewrite sometimes loses the reason or the offer (its new wording claimed too much, and was dropped)
  * or ends with no question. Those lines are put back as they were, unless the change was about them.

@@ -276,10 +276,9 @@ export default function MessageSheet({
               </dl>
               {msg.email && msg.warning && <p className="rounded-lg border p-3 text-muted-foreground">{msg.warning}</p>}
               {msg.proof?.length > 0 && (
-                <section aria-labelledby="sheet-why" className="space-y-2 rounded-lg border p-3">
+                <section aria-labelledby="sheet-why" className="space-y-1 rounded-lg border p-3">
                   <h3 id="sheet-why" className="font-semibold">Why now</h3>
                   <ProofList proof={msg.proof} />
-                  <p className="text-muted-foreground">Check it&rsquo;s still true before you send.</p>
                 </section>
               )}
               <div className="grid gap-2">

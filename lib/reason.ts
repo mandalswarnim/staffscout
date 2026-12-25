@@ -126,7 +126,7 @@ export function openingLine(lead: Pick<Lead, "company" | "newestAd">, r: Reason)
     case "hiring": {
       const jobs = r.jobs.length ? list(r.jobs.map(article)) : "staff";
       const advert = `I saw your advert for ${jobs}${name === "your venue" ? "" : ` at ${name}`}`;
-      if (r.old) return good(at) ? `${advert} from ${MONTH.format(new Date(at))}.` : `${advert}.`;
+      if (r.old) return good(at) ? `${advert} from ${DATE.format(new Date(at))}.` : `${advert}.`;
       return `${advert}, posted on ${DATE.format(new Date(at))}.`;
     }
     case "event": {
@@ -158,7 +158,7 @@ const SOURCE: Record<string, string> = {
   skiddle: "Skiddle",
   osm: "OpenStreetMap",
   ticketmaster: "Ticketmaster",
-  website: "The venue’s own website",
+  website: "the venue’s own website",
 };
 /** New sources can arrive before this list knows them: "london-gazette" reads "London gazette". */
 export const sourceName = (source: string) => SOURCE[source] ?? (source.replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase()).slice(0, 40) || "Public listing");

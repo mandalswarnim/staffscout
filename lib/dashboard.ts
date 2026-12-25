@@ -82,7 +82,7 @@ async function build(me: Me, revision: string, now: number): Promise<Dash> {
   const view = ({ known, contact, sends: _s, doNotEmail: _d, ...raw }: Lead): LeadView => {
     const own = byId.get(raw.id);
     const { checkedAt: _c, v: _v, ...details } = usableFor(own ?? {}, { ...known, ...contact }, blocked);
-    const l = { ...raw, status: own?.status ?? raw.status };
+    const l = { ...raw, status: own?.status ?? raw.status, replies: own?.replies };
     if (!a.ok) return { ...l, people: undefined };
     return {
       ...l,
@@ -107,7 +107,8 @@ async function build(me: Me, revision: string, now: number): Promise<Dash> {
     trend: overview.trend,
     found: overview.found,
     researching: overview.leads - overview.ready,
-    progress: progressOf(pipeline, now),
+    // A venue that wrote back to say no replied too, though it is under Not now.
+    progress: { ...progressOf(pipeline, now), replied: pipeline.filter((l) => l.replies?.length || ["replied", "meeting", "won"].includes(l.status)).length },
     replies: replyStats(pipeline),
   };
 }

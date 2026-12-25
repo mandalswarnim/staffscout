@@ -14,19 +14,18 @@ export default function ProofList({ proof }: { proof: Proof[] }) {
               {p.kind}: {p.title}
             </span>
             <span className="block text-sm text-muted-foreground">
-              {[p.when, p.source].filter(Boolean).join(" · ")}
-              {p.old && ". It may be filled by now"}
+              {[p.when, href ? "" : p.source].filter(Boolean).join(" · ")}
+              {href && (
+                <>
+                  {p.when && " · "}
+                  <a className="inline-flex items-center text-primary underline underline-offset-4 max-md:min-h-11" href={href} target="_blank" rel="noreferrer">
+                    See it on {p.source}
+                    <span className="sr-only">: {p.title} (opens in a new tab)</span>
+                  </a>
+                </>
+              )}
+              {p.old && <span className="block">It may be filled by now.</span>}
             </span>
-            {href && (
-              <a
-                className="inline-flex items-center text-sm text-primary underline underline-offset-4 max-md:min-h-11"
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-              >
-                See where we found it<span className="sr-only">: {p.title} (opens in a new tab)</span>
-              </a>
-            )}
           </li>
         );
       })}

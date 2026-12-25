@@ -123,6 +123,7 @@ export default function ReplySheet({ target, onClose, onMessage }: { target: Tar
         </SheetHeader>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-5 text-sm">
+          {note && <p role="alert" className="rounded-lg border p-3">{note}</p>}
           {!done && (
             <>
               <div role="group" aria-label="What did they say?" className="grid grid-cols-2 gap-2">
@@ -231,7 +232,6 @@ export default function ReplySheet({ target, onClose, onMessage }: { target: Tar
               )}
             </>
           )}
-          {note && <p role="alert" className="text-muted-foreground">{note}</p>}
         </div>
 
         <SheetFooter className="border-t">

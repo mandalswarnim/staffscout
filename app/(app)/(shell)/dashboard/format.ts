@@ -1,4 +1,5 @@
 import type { Lead } from "@/lib/types.ts";
+import { FRESH_AD_DAYS } from "../../../../lib/reason.ts";
 import type { Pt } from "@/lib/tiles.ts";
 
 // Plain helpers shared by server and client components.
@@ -40,6 +41,8 @@ export function whyNow(l: Pick<Lead, "signals" | "subcontract" | "why" | "roles"
     const roles = [...new Set(titles.map(plainRole).filter(Boolean))].slice(0, 2);
     const n = Math.max(ads.length, 1);
     const newest = ads.length ? Math.max(...ads.map((s) => Date.parse(s.at))) : NaN;
+    if (Number.isFinite(newest) && now - newest > FRESH_AD_DAYS * DAY)
+      return `Was advertising for ${and(roles)} on ${new Date(newest).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Europe/London" })}. It may be filled by now.`;
     return `Advertising ${n === 1 ? "a job" : `${n} jobs`} right now: ${and(roles)}.${Number.isFinite(newest) && posted(newest, now) ? ` ${posted(newest, now)}` : ""}`;
   }
   if (sig.some((s) => s.kind === "new" && s.source === "fsa")) return "Waiting for its first food hygiene inspection, so it may be opening or have a new owner.";

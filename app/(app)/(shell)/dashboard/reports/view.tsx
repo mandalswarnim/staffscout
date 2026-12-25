@@ -49,7 +49,7 @@ function WeekChart({ rows }: { rows: { label: string; count: number }[] }) {
 function Counts({ caption, head, rows }: { caption: string; head: string; rows: Row[] }) {
   return (
     <Table>
-      <caption className="pb-2 text-left font-medium">{caption}</caption>
+      <caption className="caption-top pb-2 text-left font-medium">{caption}</caption>
       <TableHeader>
         <TableRow>
           <TableHead>{head}</TableHead>

@@ -1,0 +1,9 @@
+[
+  {"id":"reply-1","tags":["reply","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search"}},{"user":"pitch 1","expect":{"action":"draft"}},{"user":"they replied","expect":{"action":"stage"}},{"user":"they want rates","expect":{"action":"stage"}}]},
+  {"id":"reply-2","tags":["reply","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search"}},{"user":"pitch 1","expect":{"action":"draft"}},{"user":"they want rates","expect":{"action":"stage"}},{"user":"undo","expect":{"action":"undo"}}]},
+  {"id":"reply-3","tags":["reply","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search"}},{"user":"pitch 1","expect":{"action":"draft"}},{"user":"they asked what we charge","expect":{"action":"stage"}}]},
+  {"id":"reply-4","tags":["reply","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search"}},{"user":"pitch 1","expect":{"action":"draft"}},{"user":"wrong person, someone else does the hiring","expect":{"action":"stage"}}]},
+  {"id":"reply-5","tags":["reply","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search"}},{"user":"pitch 1","expect":{"action":"draft"}},{"user":"they said maybe in the new year","expect":{"action":"stage"}}]},
+  {"id":"reply-6","tags":["reply","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search"}},{"user":"pitch 1","expect":{"action":"draft"}},{"user":"they asked us to stop emailing them","expect":{"action":"stage"}}]},
+  {"id":"reply-7","tags":["reply","multi-turn"],"turns":[{"user":"hotels hiring chefs","expect":{"action":"search"}},{"user":"pitch 1","expect":{"action":"draft"}},{"user":"not interested","expect":{"action":"stage"}}]}
+]
