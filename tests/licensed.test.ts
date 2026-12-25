@@ -76,7 +76,7 @@ test("jobs on a venue's own site: open, dated, fillable London roles only", () =
   assert.deepEqual(jobsIn(html(job({})), "https://ivy.co.uk/jobs", now), [{ title: "Chef de Partie", at: "2026-12-20T00:00:00.000Z", url: "https://ivy.co.uk/jobs" }]);
   assert.deepEqual(titles(job({ title: "Head of Marketing" })), []);
   assert.deepEqual(titles(job({ validThrough: "2026-12-21" })), [], "closed");
-  assert.deepEqual(titles(job({ datePosted: undefined })), [], "no date, so we can't say it's current");
+  assert.deepEqual(titles(job({ datePosted: undefined })), ["Chef de Partie"], "first seen today");
   assert.deepEqual(titles(job({ datePosted: "2026-10-01" })), [], "too old");
   const place = (address: object) => ({ jobLocation: { "@type": "Place", address: { "@type": "PostalAddress", ...address } } });
   assert.deepEqual(titles(job(place({ addressLocality: "Leeds", postalCode: "LS1 4AP" }))), []);

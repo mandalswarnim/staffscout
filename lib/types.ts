@@ -64,6 +64,9 @@ export type Person = { name: string; role: string; source: string; email?: strin
 // One real venue, merged from every source that mentions it. Public business data shared by
 // all agencies (not tenant data): it only becomes an agency's lead when they pitch it.
 export type Venue = {
+  capacity?: number;
+  firstObserved?: Record<string, string>;
+  mapEmail?: string; // unverified, never copied into a lead
   id: string;
   name: string;
   nameKey: string; // normalised name used to match the same venue across sources
@@ -95,6 +98,9 @@ export type Venue = {
 };
 
 export type Contact = {
+  mailDomain?: string; // only the domain, so suppression cannot leak an address
+  emailUrl?: string;
+  retryAt?: string;
   website?: string;
   email?: string; // the best address for offering staff
   /** Every usable address found, best first (hiring inbox, named managers, the venue's own inbox), at most 5. */

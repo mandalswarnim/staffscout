@@ -1,6 +1,6 @@
 import { safeUrl, venueFetch } from "./venue-fetch.ts";
 export { safeUrl };
-import type { Contact, Person } from "./types.ts";
+import type { Contact, Person, Signal } from "./types.ts";
 import { cleanPostcode } from "./geo.ts";
 import { ROLES, roleOrder } from "./people.ts";
 import { normaliseRole } from "./jobs.ts";
@@ -25,7 +25,7 @@ const LAST =
 const ELSEWHERE =
   /^(rome|roma|paris|milan|amsterdam|berlin|munich|vienna|madrid|barcelona|lisbon|dublin|brussels|zurich|geneva|dubai|doha|riyadh|newyork|nyc|ny|usa|us|la|chicago|miami|toronto|sydney|melbourne|singapore|hongkong|hk|tokyo|delhi|mumbai|manchester|edinburgh|glasgow|birmingham|liverpool|bristol|leeds|oxford|cambridge|brighton|bath|cardiff|belfast|newcastle|nottingham|sheffield|york)$/;
 const NEVER = /^(no-?reply|do-?not-?reply|postmaster|abuse|webmaster|mailer-daemon|example|test|you|your|name|email|user|someone)$/;
-const FREEMAIL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|aol|btinternet|sky|virginmedia|protonmail)\./;
+const FREEMAIL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|aol|btinternet|sky|virginmedia|proton|pm|gmx|mail|msn|fastmail|protonmail)\./;
 
 // Roles worth asking for when offering staff, in order of preference: lib/people.ts.
 const ROLE_RE = ROLES.map((r) => r.replace(/[&]/g, "(?:&|&amp;|and)").replace(/-/g, "[- ]?").replace(/ /g, "\\s+")).join("|");
@@ -237,7 +237,7 @@ function jsonLd(html: string): any[] {
   return out;
 }
 
-export type Job = { title: string; at: string; url: string };
+export type Job = { observed?: boolean; title: string; at: string; url: string };
 /**
  * Open jobs a venue lists on its own page, from the schema.org JobPosting data it publishes there for
  * search engines. Only roles an agency can fill, in London when the page says where, and still open.
@@ -249,15 +249,59 @@ export function jobsIn(html: string, pageUrl: string, now = Date.now()): Job[] {
     const title = textOf(x.title).trim().slice(0, 80);
     const role = normaliseRole(title);
     if (!role || role === "any") continue;
-    if (x.validThrough && Date.parse(x.validThrough) < now) continue;
-    // Without a date we can't say how fresh it is, so it isn't used.
-    const posted = Date.parse(x.datePosted);
+    if (x.validThrough && !(Date.parse(x.validThrough) >= now)) continue;
+    const posted = x.datePosted == null ? now : Date.parse(x.datePosted);
     if (!Number.isFinite(posted) || posted > now + 864e5 || now - posted > 30 * 864e5) continue;
     const where = JSON.stringify(x.jobLocation ?? "");
     if (/address/i.test(where) && !/london/i.test(where) && !where.match(LONDON_POSTCODE)) continue;
-    out.set(title.toLowerCase(), { title, at: new Date(posted).toISOString(), url: pageUrl });
+    out.set(title.toLowerCase(), { title, ...(x.datePosted == null ? { observed: true } : {}), at: new Date(posted).toISOString(), url: pageUrl });
+  }
+  // Explicit vacancies without JobPosting markup. Avoid speculative CV invitations.
+  if (/career|jobs|vacanc|join-us|work-with-us/i.test(pageUrl)) {
+    const posted = jsonLd(html).find(x => /Article|BlogPosting/.test(x["@type"]))?.datePublished;
+    const time = posted ? Date.parse(posted) : now;
+    if (time <= now && time >= now - 30 * 864e5) {
+      for (const line of blockText(html).split("\n")) {
+        const m = line.trim().match(/^(?:we(?:'re|’re| are) (?:currently )?(?:hiring|recruiting|looking for)|now hiring|vacancy)\s*[:–-]?\s*(?:an? )?((?:sous |head |commis |pastry )?chef(?: de partie)?s?|kitchen porters?|bar staff|bartenders?|waiting staff|waiters?|housekeepers?|room attendants?|door supervisors?)\s*[!.]?$/i);
+        if (!m || out.has(m[1].toLowerCase())) continue;
+        const title = m[1][0].toUpperCase() + m[1].slice(1);
+        out.set(title.toLowerCase(), { title, at: new Date(time).toISOString(), url: pageUrl, observed: !posted });
+      }
+    }
   }
   return [...out.values()].slice(0, 10);
+}
+
+/** Dated local events and explicit opening announcements. */
+export function announcementsIn(html: string, url: string, now = Date.now(), postcode?: string): Signal[] {
+  const out = new Map<string, Signal>();
+  const data = jsonLd(html);
+  for (const item of data) {
+    if (![item["@type"]].flat().some(t => /Event$/.test(t)) || typeof item.name !== "string" ||
+        /cancelled|postponed|movedonline/i.test(item.eventStatus) || !item.startDate) continue;
+    const time = Date.parse(item.startDate);
+    if (!(time >= Date.parse(new Date(now).toISOString().slice(0, 10)) && time <= now + 31 * 864e5)) continue;
+    if (item.endDate && Date.parse(item.endDate) < now) continue;
+    const address = item.location?.address;
+    if (postcode && address?.postalCode && cleanPostcode(String(address.postalCode)) !== postcode) continue;
+    if (address?.addressLocality && !/london/i.test(JSON.stringify(address)) && !LONDON_POSTCODE.test(JSON.stringify(address))) continue;
+    const title = textOf(item.name).trim().slice(0, 100);
+    if (!title) continue;
+    const at = new Date(time).toISOString();
+    const ref = at + title.toLowerCase();
+    out.set(ref, { source: "website", kind: "event", title, ref, at, url });
+  }
+  for (const m of html.matchAll(/<h[1-3]\b[^>]*>([\s\S]{1,250}?)<\/h[1-3]>/gi)) {
+    const title = textOf(m[1]).trim();
+    if (!/\b(opening soon|opening this month|reopening soon|just reopened|closed for refurbishment)\b/i.test(title) ||
+        /hours|bookings|applications|reservations|tickets|\b20\d\d\b/i.test(title)) continue;
+    const ref = "opening:" + title.toLowerCase();
+    const date = data.find(x => /Article|BlogPosting/.test(x["@type"]))?.datePublished;
+    const time = date ? Date.parse(date) : now;
+    if (time <= now && time >= now - 120 * 864e5)
+      out.set(ref, { source: "website", kind: "new", title, ref, at: new Date(time).toISOString(), url });
+  }
+  return [...out.values()].slice(0, 8);
 }
 
 /** Every address written on the pages: plain, Cloudflare-hidden, "[at] [dot]" and schema.org. */
@@ -427,9 +471,9 @@ export function peopleIn(html: string, ld = jsonLd(html)): Person[] {
     .map(([name, role]) => ({ name, role, source: "venue website" }));
 }
 
-// Some venue sites turn away anything that doesn't look like a browser.
+// Identify the crawler on every request.
 const HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 StaffScout",
+  "User-Agent": "StaffScout/1.0 (+https://staffscout.swarnimmandal.me/privacy)",
   Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
   "Accept-Language": "en-GB,en;q=0.9",
 };
@@ -461,8 +505,7 @@ const mailCache = new Map<string, { ok: boolean | undefined; at: number }>();
 /**
  * Can this domain receive email at all? Asked over DNS-over-HTTPS (free, no key). False when the
  * domain doesn't exist, publishes a "null MX" (RFC 7505: no mail accepted), or has neither mail
- * servers nor an address to fall back to. Undefined when the lookup itself failed: unsure is
- * never treated as a no, so an address is only ever dropped on a clear answer.
+ * servers nor an address to fall back to. A failed lookup cannot qualify an email.
  */
 export async function acceptsMail(domain: string, ms = 3000): Promise<boolean | undefined> {
   const host = domain.toLowerCase().replace(/^www\./, "");
@@ -485,7 +528,7 @@ export async function acceptsMail(domain: string, ms = 3000): Promise<boolean | 
       const servers = (mx.Answer ?? []).filter((a) => a.type === 15).map((a) => String(a.data ?? "").trim());
       if (servers.length) ok = !servers.every((d) => /^0\s+\.?$/.test(d));
       // No MX record: mail goes to the domain's own address, if it has one (RFC 5321).
-      else ok = await resolves(host, ms);
+      else ok = (await ask("A")).Answer?.some(a => a.type === 1) ?? false;
     }
   } catch {
     ok = undefined;
@@ -494,21 +537,21 @@ export async function acceptsMail(domain: string, ms = 3000): Promise<boolean | 
   return ok;
 }
 
-/** Every address, best first, whose domain can receive email (a failed lookup keeps it). */
+/** Every address, best first, whose domain can receive email (unknown answers are excluded). */
 export async function allDeliverable(emails: string[], deadline: number): Promise<string[]> {
   const seen = new Map<string, boolean | undefined>();
   const out: string[] = [];
   for (const e of emails) {
     const domain = e.split("@")[1] ?? "";
     if (!seen.has(domain)) seen.set(domain, deadline - Date.now() < 500 ? undefined : await acceptsMail(domain, deadline - Date.now()));
-    if (seen.get(domain) !== false) out.push(e);
+    if (seen.get(domain) === true) out.push(e);
   }
   return out;
 }
 
 // ---------- Polite reading: robots.txt ----------
 // A site's robots.txt is read once a day per host, and its rules for every crawler ("*") or for
-// StaffScout are followed. No robots.txt, or one that can't be read, allows everything.
+// StaffScout are followed. A missing file is allowed, a failed request blocks the origin.
 type Rule = { allow: boolean; path: string };
 const robotsCache = new Map<string, { rules: Rule[]; sitemaps: string[]; at: number }>();
 
@@ -582,12 +625,13 @@ export function robotsAllow(rules: Rule[], path: string): boolean {
 async function robotsFor(origin: string, deadline: number) {
   const hit = robotsCache.get(origin);
   if (hit && Date.now() - hit.at < 864e5) return hit;
-  let found = { rules: [] as Rule[], sitemaps: [] as string[] };
+  let found = { rules: [{ allow: false, path: "/" }] as Rule[], sitemaps: [] as string[] };
   try {
     const res = await venueFetch(`${origin}/robots.txt`, HEADERS, AbortSignal.timeout(Math.max(300, Math.min(3000, deadline - Date.now()))), 200_000);
-    if (res.ok && /text\/plain/.test(res.headers.get("content-type") ?? "text/plain")) found = parseRobots(res.text);
+    if (res.ok) found = parseRobots(res.text);
+    else if ([404, 410].includes(res.status)) found.rules = [];
   } catch {
-    // Unreadable: allowed, and asked again tomorrow.
+    // Unreadable: blocked, and asked again tomorrow.
   }
   const entry = { ...found, at: Date.now() };
   robotsCache.set(origin, entry);
@@ -595,7 +639,6 @@ async function robotsFor(origin: string, deadline: number) {
 }
 
 async function allowedByRobots(url: string, deadline: number): Promise<boolean> {
-  if (process.env.ROBOTS_TXT === "off") return true;
   const u = new URL(url);
   return robotsAllow((await robotsFor(u.origin, deadline)).rules, u.pathname + u.search);
 }
@@ -610,7 +653,7 @@ async function sitemapLinks(home: Page, deadline: number): Promise<string[]> {
   const read = async (url: string) => {
     if (!safeUrl(url) || deadline - Date.now() < 1500) return "";
     try {
-      const res = await venueFetch(url, HEADERS, AbortSignal.timeout(Math.min(4000, deadline - Date.now())), 2_000_000);
+      const res = await venueFetch(url, HEADERS, AbortSignal.timeout(Math.min(4000, deadline - Date.now())), 2_000_000, u => new URL(u).origin === at.origin ? allowedByRobots(u, deadline) : Promise.resolve(false));
       return res.ok ? res.text : "";
     } catch {
       return "";
@@ -655,12 +698,14 @@ async function inTurn<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Pr
   return out;
 }
 
-async function page(url: string, deadline: number, perPageMs = 5000): Promise<Page | null> {
+export async function page(url: string, deadline: number, perPageMs = 5000, restrictHost = false): Promise<Page | null> {
   const ms = Math.min(perPageMs, deadline - Date.now());
   if (!safeUrl(url) || ms < 300) return null;
-  if (!(await allowedByRobots(url, deadline))) return null;
+  if (!ownSite(url)) return null;
   try {
-    const res = await venueFetch(url, HEADERS, AbortSignal.timeout(ms), 500_000);
+    const res = await venueFetch(url, HEADERS, AbortSignal.timeout(ms), 500_000, async u => ownSite(u) &&
+      (!restrictHost || new URL(u).hostname.replace(/^www\./, "") === new URL(url).hostname.replace(/^www\./, "")) &&
+      allowedByRobots(u, deadline));
     if (!res.ok || !/text\/html|xhtml/.test(res.headers.get("content-type") ?? "") || !safeUrl(res.url || url)) return null;
     return { html: res.text, url: res.url || url };
   } catch {
@@ -689,7 +734,7 @@ function names(html: string, wanted: string): boolean {
 }
 
 // Pages worth reading on a venue site, found by the link's address or its words.
-const USEFUL = /contact|about|careers|jobs|vacanc|recruit|work-with-us|work-for-us|join|team|people|staff|management|leadership|who-we-are|meet|faq|find-us|private|events|enquir|get-in-touch/i;
+const USEFUL = /what-?s-?on|opening|refurb|contact|about|career|jobs|opportunit|vacanc|recruit|work-with-us|work-for-us|join|team|people|staff|management|leadership|who-we-are|meet|faq|find-us|private|events|enquir|get-in-touch/i;
 const FALLBACK = ["/contact", "/contact-us", "/about", "/about-us", "/careers", "/jobs"];
 const DEEP_ONLY = /privacy|legal|terms/i;
 
@@ -698,6 +743,7 @@ export type Research = {
   people: Person[];
   /** Jobs open now, from the venue's own pages. */
   jobs?: Job[];
+  reasons?: Signal[];
   place?: Place;
   /** The company number the site shows, whether it reads like a staffing, recruitment or guarding
    *  business, and the venue's own address on it (`point` is filled in by the nightly research). */
@@ -708,12 +754,14 @@ export type Research = {
 const DIRECTORY =
   /(tripadvisor|opentable|sevenrooms|resy|thefork|designmynight|squaremeal|timeout|yelp|google|facebook|instagram|tiktok|twitter|x\.com|linkedin|wikipedia|booking\.com|hotels\.com|expedia|trivago|agoda|deliveroo|ubereats|just-?eat|companieshouse|company-information|food\.gov\.uk|endole|bizdb|yell\.com|thetimes|standard\.co\.uk|hardens|michelin|eventbrite|skiddle|fatsoma|ticketmaster|indeed|reed|totaljobs|caterer|glassdoor|hospitalityjobs|adzuna|cvlibrary|cv-library|bing|duckduckgo|youtube|pinterest|reddit|theinfatuation|secretldn|hot-dinners|londonist|culturetrip|kayak|hostelworld|airbnb|zomato|ubereats|wheree|cylex|192\.com|thephonebook|freeindex|scoot|misterwhat|hotfrog|checkatrade)/i;
 
+export const ownSite = (url: string) => safeUrl(url) && !DIRECTORY.test(new URL(url).hostname);
+
 // Brave Search: optional (BRAVE_SEARCH_API_KEY), nightly only, and capped per day so it stays
 // inside the free monthly credit (BRAVE_DAILY_LIMIT, default 30 searches a day).
 const searches = { day: "", used: 0 };
 type Hit = { url: string; text: string };
 async function webSearch(q: string, timeoutMs = 5000): Promise<Hit[]> {
-  const key = process.env.BRAVE_SEARCH_API_KEY;
+  const key = process.env.BRAVE_STORAGE_RIGHTS === "yes" && process.env.BRAVE_SEARCH_API_KEY;
   if (!key) return [];
   const today = new Date().toISOString().slice(0, 10);
   if (searches.day !== today) Object.assign(searches, { day: today, used: 0 });
@@ -747,7 +795,7 @@ const placeCalls = { day: "", used: 0 };
 
 /** The venue on Google Maps: its own website, phone and exact London address. */
 export async function findPlace(company: string, near = "London", timeoutMs = 5000): Promise<Place | undefined> {
-  const key = process.env.GOOGLE_PLACES_API_KEY;
+  const key = process.env.PLACES_STORAGE_RIGHTS === "yes" && process.env.GOOGLE_PLACES_API_KEY;
   if (!key || timeoutMs < 500) return undefined;
   const today = new Date().toISOString().slice(0, 10);
   if (placeCalls.day !== today) Object.assign(placeCalls, { day: today, used: 0 });
@@ -810,8 +858,9 @@ export function parseOverpass(json: unknown, company: string): OsmPlace | undefi
     const site = tags.website ?? tags["contact:website"] ?? tags.url;
     const website = site && safeUrl(site) && !DIRECTORY.test(new URL(site).hostname) ? site : undefined;
     const phone = ukPhone(tags.phone ?? tags["contact:phone"]);
+    if (tags.disused === "yes" || tags.closed === "yes" || tags.opening_hours === "closed") continue;
     const email = (tags.email ?? tags["contact:email"])?.split(/[;,\s]+/)[0]?.toLowerCase();
-    return { name: tags.name!, ...(website ? { website } : {}), ...(phone ? { phone } : {}), ...(email && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}) };
+    return { name: tags.name!, ...(website ? { website } : {}), ...(phone ? { phone } : {}), ...(email && venueEmail(email, email.split("@")[1] ?? "") && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}) };
   }
   return undefined;
 }
@@ -839,12 +888,6 @@ export async function findOsm(company: string, at: { lat: number; lon: number },
   } catch {
     return undefined; // Off for tonight: the other lookups still run.
   }
-}
-
-/** Addresses search snippets show for the venue's domain, when its pages only have a contact form. */
-async function searchEmails(domain: string, company: string, timeoutMs = 5000): Promise<string[]> {
-  const hits = await webSearch(`"@${domain.replace(/^www\./, "")}" ${company}`, timeoutMs);
-  return hits.flatMap((h) => emailsIn(h.text.replace(/<[^>]+>/g, " ")));
 }
 
 /** Same-site links worth reading. On a group site, links under the venue's own page come first. */
@@ -879,6 +922,7 @@ export async function research(
     timeoutMs = 6000,
     website,
     deep = false,
+    linkedOnly = false,
     near = "London",
     at,
     skip,
@@ -886,6 +930,7 @@ export async function research(
     timeoutMs?: number;
     website?: string;
     deep?: boolean;
+    linkedOnly?: boolean;
     near?: string;
     /** The venue's own location, when known: OpenStreetMap is then asked what is there. */
     at?: { lat: number; lon: number };
@@ -908,7 +953,7 @@ export async function research(
   const known = website ? await page(website, deadline) : null;
   if (ours(known)) homes.push(known);
   if (!homes.length) {
-    const guesses = domainGuesses(company, deep);
+    const guesses = website ? [] : domainGuesses(company, deep).slice(0, 8);
     const real = await Promise.all(guesses.map((d) => resolves(`www.${d}`, deadline - Date.now())));
     const pages = await Promise.all(guesses.map((d, i) => (real[i] ? page(`https://www.${d}`, deadline) : null)));
     // Several guesses often redirect to the same site: keep it once.
@@ -922,14 +967,13 @@ export async function research(
   // Asked at most once per venue, as each search counts against a small free allowance.
   let place: Place | undefined;
   let askedMaps = false;
-  const trusted = new Set<string>();
+
   const fromMaps = async () => {
     if (!deep || askedMaps) return [];
     askedMaps = true;
     place = await findPlace(company, near, Math.min(5000, deadline - Date.now()));
     const p = place?.website ? await page(place.website, deadline) : null;
     if (!p || homes.some((h) => h.url === p.url)) return [];
-    trusted.add(p.url);
     return [p];
   };
   // Nightly, before Google Maps (free, so Maps' small allowance goes further): OpenStreetMap around
@@ -937,7 +981,7 @@ export async function research(
   let osm: OsmPlace | undefined;
   let askedOsm = false;
   const askOsm = async () => {
-    if (deep && at && !askedOsm) {
+    if (deep && !website && at && !askedOsm) {
       askedOsm = true;
       osm = await findOsm(company, at, Math.min(5000, deadline - Date.now()));
     }
@@ -947,7 +991,6 @@ export async function research(
     const found = await askOsm();
     const p = found?.website ? await page(found.website, deadline) : null;
     if (!p || homes.some((h) => h.url === p.url)) return [];
-    trusted.add(p.url);
     return [p];
   };
   if (!homes.length) homes.push(...(await fromOsm()));
@@ -957,16 +1000,49 @@ export async function research(
   let usedSearch = !homes.length;
   for (let i = 0; i < Math.min(homes.length, 5); i++) {
     const home = homes[i];
+    // Reject namesakes before they consume the time needed to check the actual venue.
+    const homeAddress = addressIn(home.html);
+    if (homeAddress && cleanPostcode(near) && homeAddress.postcode !== cleanPostcode(near) &&
+        !squash(textOf(home.html)).includes(squash(near))) continue;
+    if (!homeAddress && !inLondon(textOf(home.html)) && !placeless(textOf(home.html)) && !multiSite(company)) continue;
+    const pageDeadline = deadline - 700;
     const links = usefulLinks(home, deep);
+    // Start with pages actually linked by the venue.
+    const linked = links.filter(l => home.html.includes(new URL(l).pathname));
     // Nightly: contact and team pages the home page doesn't link to, from the sitemap.
-    if (deep) for (const l of await sitemapLinks(home, deadline)) if (!links.includes(l)) links.unshift(l);
-    const read = (await inTurn(links.slice(0, deep ? 12 : 5), 3, (p) => page(p, deadline))).filter((p): p is Page => !!p);
+    if (deep && !linkedOnly && !linked.some(l => /career|jobs|what-?s-?on|events/.test(l))) {
+      for (const l of await sitemapLinks(home, deadline)) if (!links.includes(l)) links.unshift(l);
+    }
+    const priority = /career|vacanc|jobs|work-with|join-us|what-?s-?on|events|contact|refurb|opening/i;
+    const weight = (u: string) => Number(priority.test(u)) + 2 * Number(linked.includes(u));
+    links.sort((a,b) => weight(b) - weight(a));
+    const host = new URL(home.url).hostname.replace(/^www\./, "");
+    const read = (await inTurn((linkedOnly ? links.filter(l => linked.includes(l) && priority.test(l)) : links).slice(0, linkedOnly ? 2 : deep ? 5 : 3), 1, (p) => page(p, pageDeadline, 5000, true)))
+      .filter((p): p is Page => !!p && new URL(p.url).hostname.replace(/^www\./, "") === host);
+    // Cross-domain careers links require an explicit review of the host's terms.
+    const approved = new Set((process.env.CAREERS_HOSTS ?? "").split(",").filter(Boolean));
+    const careers = new Set<string>();
+    if (deep) for (const p of [home, ...read]) {
+      for (const m of p.html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]{0,120}?)<\/a>/gi)) {
+        if (!/vacanc|career|jobs?|join.?(us|our)|open.positions|work.with.us/i.test(m[0])) continue;
+        if (!URL.canParse(m[1], p.url)) continue;
+        const u = new URL(m[1], p.url);
+        if ((approved.has(u.hostname) || u.hostname.replace(/^www\./, "") === host) &&
+            ![home, ...read].some(x => x.url === u.href)) careers.add(u.href);
+      }
+    }
+    const jobPages = (await inTurn([...careers].slice(0, 3), 1, u => page(u, pageDeadline, 3000, true)))
+      .filter((p): p is Page => !!p && (approved.has(new URL(p.url).hostname) || new URL(p.url).hostname.replace(/^www\./, "") === host));
     const html = [home, ...read].map((p) => p.html).join("\n");
     // A namesake abroad or elsewhere in the UK (The Claridges in Delhi, The Imperial in Llandudno).
     const plainAll = textOf(html);
     if (agencySite(plainAll)) agencySeen = true;
-    const londonOk = inLondon(plainAll, multiSite(company)) || (domainNamed(new URL(home.url).hostname, company) && placeless(plainAll));
-    if (!trusted.has(home.url) && !londonOk) {
+    const londonOk = inLondon(plainAll) || /\bLondon\b/i.test(plainAll) && !placeless(plainAll);
+    const expected = cleanPostcode(near);
+    const matchesPlace = expected ? squash(plainAll).includes(squash(expected)) : londonOk;
+    if (/\b(dog grooming|dog sitting|veterinary practice|dog day ?care|childcare services)\b/i.test(plainAll) &&
+        !/\b(pub|restaurant|hotel|banqueting|wedding venue)\b/i.test(plainAll)) continue;
+    if (!matchesPlace || !ours(home)) {
       if (i === homes.length - 1 && deep) {
         homes.push(...(await fromOsm()));
         if (i === homes.length - 1) homes.push(...(await fromMaps()));
@@ -981,7 +1057,7 @@ export async function research(
     const usable = (list: string[]) => list.filter((e) => !skip?.has(e.toLowerCase()));
     const { people: named, instagram, linkedin, emails, ...found } = extract(html, here.hostname, company);
     // Each person keeps the page they were found on, and loses an address that bounced.
-    const people = named.map((p) => {
+    const people: Person[] = named.map((p) => {
       const url = [home, ...read].find((x) => textOf(x.html).includes(p.name))?.url;
       const email = p.email && !skip?.has(p.email.toLowerCase()) ? p.email : undefined;
       return { ...p, email, ...(url ? { url } : {}) } as Person;
@@ -991,10 +1067,14 @@ export async function research(
       usable(list)
         .filter((e) => venueEmail(e, here.hostname, wantedKey) && rankEmail(e, company, people) < UNUSABLE)
         .sort((a, b) => rankEmail(a, company, people) - rankEmail(b, company, people));
-    let candidates = usable(emails);
-    // Nothing on the site: the email mappers recorded on OpenStreetMap, then search snippets.
-    if (!candidates.length && deep) candidates = fits([(await askOsm())?.email ?? ""].filter(Boolean));
-    if (!candidates.length && deep) candidates = fits(await searchEmails(here.hostname, company));
+    const onDomain = (e: string) => {
+      const domain = e.split("@")[1];
+      return domain === host || host.endsWith("." + domain) || domain.endsWith("." + host);
+    };
+    let candidates = usable(emails).filter(onDomain);
+    // Only a published same-domain map address can supplement the site.
+    if (!candidates.length && deep && !website) candidates = fits([(await askOsm())?.email ?? ""].filter(Boolean)).filter(onDomain);
+
     // Drop addresses whose domain can't receive mail; the next best on a working domain is used.
     const working = (await allDeliverable(candidates, deadline)).slice(0, 5);
     const plain = textOf(html);
@@ -1004,10 +1084,11 @@ export async function research(
     const site = here.pathname.length > 1 ? here.origin + here.pathname : here.origin;
     return {
       contact: Object.fromEntries(
-        Object.entries({ website: site, email, emails: working.length > 1 ? working : undefined, phone: found.phone ?? place?.phone ?? osm?.phone, instagram, linkedin }).filter(([, v]) => v),
+        Object.entries({ website: site, email, mailDomain: email?.split("@")[1], emailUrl: email && [home, ...read].find(p => emailsIn(p.html).includes(email))?.url, emails: working.length > 1 ? working : undefined, phone: found.phone ?? place?.phone ?? osm?.phone, instagram, linkedin }).filter(([, v]) => v),
       ) as Contact,
-      people,
-      jobs: [...new Map([home, ...read].flatMap((p) => jobsIn(p.html, p.url)).map((j) => [j.title.toLowerCase(), j])).values()],
+      people: people.map(p => p.email && !working.includes(p.email) ? { ...p, email: undefined } : p),
+      reasons: [home, ...read].flatMap(p => announcementsIn(p.html, p.url, Date.now(), expected || undefined)),
+      jobs: [...new Map([home, ...read, ...jobPages.filter(p => forms.some(f => squash(textOf(p.html)).includes(f)))].flatMap((p) => jobsIn(p.html, p.url)).map((j) => [j.title.toLowerCase(), j])).values()],
       place,
       site: siteFacts,
     };
