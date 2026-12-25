@@ -14,10 +14,10 @@ const SOHO = { lat: 51.5137, lon: -0.1362 };
 
 async function seed() {
   const found: Found[] = ["Dash Grill", "Dash Bar", "Dash Hotel"].map((name, i) => ({
-    name, sector: i === 2 ? "hotel" : "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises",
-    contact: i === 0 ? { phone: "020 7946 0001", email: "jobs@dashgrill.co.uk" } : i === 2 ? { email: "hr@dashhotel.co.uk" } : undefined,
+    name, sector: i === 2 ? "hotel" : "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", address: "1 Example Road",
+    contact: i === 0 ? { phone: "020 7946 0001", mailDomain: "dashgrill.co.uk", checkedAt: new Date().toISOString(), website: "https://dashgrill.co.uk", email: "jobs@dashgrill.co.uk" } : i === 2 ? { email: "hr@dashhotel.co.uk" } : undefined,
     people: i === 0 ? [{ name: "Kim Park", role: "General Manager", source: "venue website" }] : undefined,
-    signal: { kind: "new", source: "fsa", ref: `d${i}`, title: "New premises", at: now.toISOString() },
+    signal: { kind: "new", url: "https://ratings.food.gov.uk/business/1", source: "fsa", ref: `d${i}`, title: "New premises", at: now.toISOString() },
   }));
   await absorb(found, found.map(() => "W1F"), now);
   return (await db().venuesByKeys(["dashgrill"]))[0];

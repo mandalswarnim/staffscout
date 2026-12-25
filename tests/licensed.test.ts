@@ -76,10 +76,32 @@ test("jobs on a venue's own site: open, dated, fillable London roles only", () =
   assert.deepEqual(jobsIn(html(job({})), "https://ivy.co.uk/jobs", now), [{ title: "Chef de Partie", at: "2026-12-20T00:00:00.000Z", url: "https://ivy.co.uk/jobs" }]);
   assert.deepEqual(titles(job({ title: "Head of Marketing" })), []);
   assert.deepEqual(titles(job({ validThrough: "2026-12-21" })), [], "closed");
-  assert.deepEqual(titles(job({ datePosted: undefined })), [], "no date, so we can't say it's current");
+  assert.deepEqual(titles(job({ datePosted: undefined })), ["Chef de Partie"], "first seen today");
   assert.deepEqual(titles(job({ datePosted: "2026-10-01" })), [], "too old");
   const place = (address: object) => ({ jobLocation: { "@type": "Place", address: { "@type": "PostalAddress", ...address } } });
   assert.deepEqual(titles(job(place({ addressLocality: "Leeds", postalCode: "LS1 4AP" }))), []);
   assert.deepEqual(titles(job(place({ addressLocality: "Soho", postalCode: "W1F 8JB" }))), ["Chef de Partie"]);
   assert.deepEqual(titles(job({}), job({})), ["Chef de Partie"], "listed twice, shown once");
+});
+
+test("ads saved before a source was switched off reach no page, draft, chat reply or list", async (t) => {
+  const { db } = await import("../lib/db.ts");
+  const brain = await import("../lib/brain.ts");
+  const { dashboard } = await import("../lib/dashboard.ts");
+  const { ctx } = await import("./helpers.ts");
+  const c = await ctx("lic_member", "org_lic");
+  const base = { location: "Soho, London", newestAd: at, sector: "hotel" as const, status: "new" as const };
+  // One saved from the venue store, and one straight from a live Adzuna search, which has no signals.
+  const stored: Lead = { ...base, id: "l1", company: "Stored Hotel", roles: ["Secret Chef"], adCount: 1, score: 90, why: "1 open role (Secret Chef), posted in the last 48h; new company registered",
+    signals: [{ kind: "hiring", source: "adzuna", ref: "1", title: "Secret Chef", at }, { kind: "new", source: "companies-house", ref: "2", title: "New", at }] };
+  const live: Lead = { ...base, id: "l2", company: "Live Hotel", roles: ["Secret Waiter"], adCount: 1, score: 80, why: "1 open role (Secret Waiter), posted in the last 48h", url: "https://www.adzuna.co.uk/1" };
+  for (const l of [stored, live]) await db().saveLead("org_lic", l);
+  await db().saveSearch("org_lic", "lic_member", { leads: [stored, live], undo: { kind: "search", at, label: "x", leads: [live] } });
+  off(t);
+  const s = await db().getSearch("org_lic", "lic_member");
+  assert.doesNotMatch(JSON.stringify([s, await db().pipeline("org_lic"), await db().getLead("org_lic", "l2")]), /Secret|adzuna/);
+  assert.equal(s.leads[0].why, "new company registered");
+  assert.ok(s.leads[0].score < 50, "the ads no longer count towards the score");
+  assert.doesNotMatch(JSON.stringify(await dashboard({ org: c.org, userId: c.userId })), /Secret|adzuna/);
+  for (const n of [1, 2]) assert.doesNotMatch(JSON.stringify(await brain.run(c, { kind: "pitch", target: { n } })), /Secret|hiring for/);
 });

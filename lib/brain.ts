@@ -1,13 +1,15 @@
 import type { Contact, Lead, Org } from "./types.ts";
 import type { QuickReply, Reply } from "./chat/types.ts";
-import { blockedEmails, SOLE_TRADER_NOTE, usable, usablePeople } from "./donotemail.ts";
+import { blockedEmails, SOLE_TRADER_NOTE, STOPPED, usableFor, usablePeopleFor } from "./donotemail.ts";
+import { canReply, OUTCOME_KEYS, OUTCOMES, pastedReply, recordReply, replyTalk, SAY, standardAnswer, undoReply, type Outcome } from "./replies.ts";
+import { readReply } from "./read-reply.ts";
 import { markStatus } from "./followup.ts";
-import { recordSent } from "./sent.ts";
+import { recordSent, startFollowUp } from "./sent.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
 import { callScript, draftPitch, emailFor, templatePitch } from "./pitch.ts";
-import { whoToAsk } from "./people.ts";
-import { findContact } from "./contacts.ts";
+import { dropPerson, whoToAsk } from "./people.ts";
+import { addressOf, research } from "./contacts.ts";
 import { db, type Search } from "./db.ts";
 import { overLimitMessage, use } from "./limits.ts";
 import { nameKey, venueToLead } from "./venues.ts";
@@ -42,6 +44,10 @@ export type Action =
   | { kind: "wrong"; target: Target }
   | { kind: "stage"; target: Target; status: Lead["status"] }
   | { kind: "sent" }
+  /** What a venue said back. No target: the one venue waiting on a reply, or ask which. */
+  | { kind: "reply"; outcome: Outcome | null; target?: Target }
+  /** Their reply, pasted in: read once to suggest an outcome, never stored. */
+  | { kind: "read"; text: string; target?: Target }
   | { kind: "pipeline" }
   | { kind: "today" }
   | { kind: "block"; email: string };
@@ -97,12 +103,12 @@ const listOf = (leads: Lead[], from = 0) => leads.map((l, i) => line(l, i + from
 
 export const helpReply = (): Reply =>
   say("help", [
-    `I'm StaffScout. I find London venues that need staff and help you get in touch. Tell me what you're after, like "hotels hiring chefs" or "security in Shoreditch".`,
+    `I'm StaffScout. I find London venues that may need staff and help you get in touch. Tell me what you're after, like "hotels hiring chefs" or "security in Shoreditch".`,
   ], START);
 
 export const unknownReply = (): Reply =>
   say("unknown", [
-    "Sorry, I didn't quite follow that. I can find venues that need staff, write to them for you and keep track of who you've contacted.",
+    "Sorry, I didn't quite follow that. I can find venues that may need staff, write to them for you and keep track of who you've contacted.",
   ], START);
 
 // ---------- The fast path: exact commands, no AI ----------
@@ -135,6 +141,9 @@ export function parse(text: string, { loose = false } = {}): Action | null {
   const t = text.trim().toLowerCase().replace(/\s+/g, " ");
   if (!t || /^(start|hi|hello|hey|help|\?)$/.test(t) || (loose && /^(start|hi|hello|hey|help)\b/.test(t))) return { kind: "help" };
 
+  const pasted = pastedReply(text);
+  if (pasted) return { kind: "read", text: pasted.body, ...(pasted.name ? { target: { name: pasted.name } } : {}) };
+
   const block = t.match(/^(block|unsubscribe|optout|opt out)\s+(\S+)$/);
   if (block && EMAIL.test(block[2])) return { kind: "block", email: block[2].match(EMAIL)![0] };
 
@@ -146,6 +155,9 @@ export function parse(text: string, { loose = false } = {}): Action | null {
 
   const stage = t.match(/^(replied|meeting|won|lost|contacted)\s*#?(\d{1,2})$/);
   if (stage) return { kind: "stage", status: stage[1] as Lead["status"], target: { n: parseInt(stage[2], 10), list: "pipeline" } };
+
+  const talk = replyTalk(text);
+  if (talk) return { kind: "reply", outcome: talk.outcome, ...(talk.n ? { target: { n: talk.n, list: "pipeline" } } : talk.name ? { target: { name: talk.name } } : {}) };
 
   const cmd = t.match(/^(pitch|draft|write|contact|text|email|call|edit)\b/);
   // Strictly: "pitch 2", "edit 1 shorter", a bare "pitch", or "write to <venue name>". Anything
@@ -226,6 +238,40 @@ async function resolve(ctx: Ctx, s: Search, target: Target, store: ReturnType<ty
   return { lead, n };
 }
 
+/** The venue a reply is about: the one named, or the only one it can be. Asks when it isn't clear. */
+async function whoReplied(ctx: Ctx, action: { target?: Target; outcome?: Outcome | null }, store: ReturnType<typeof db>): Promise<Lead | Reply> {
+  const all = await store.pipeline(ctx.org.id);
+  const s = await store.getSearch(ctx.org.id, ctx.userId);
+  const open = all.filter((l) => canReply(l) && l.status !== "lost");
+  const { target } = action;
+  let hits = open.length ? open : all.filter((l) => l.status === "drafted");
+  if (target?.id) hits = all.filter((l) => l.id === target.id);
+  else if (target?.n) hits = [target.list === "pipeline" ? all[target.n - 1] : all.find((l) => l.id === s.leads[target.n! - 1]?.id)].filter((l) => !!l);
+  else if (target?.name) {
+    const key = nameKey(target.name);
+    const exact = all.filter((l) => nameKey(l.company) === key);
+    hits = exact.length ? exact : key.length >= 3 ? all.filter((l) => nameKey(l.company).includes(key)) : [];
+    if (!hits.length) return say("reply", [`I can't find ${clip(target.name, 40)} in your venues. Say "pipeline" to see them.`], [Q.venues]);
+  }
+  if (hits.length === 1) return hits[0];
+  if (!hits.length) return say("reply", ["You haven't written to a venue yet, so I can't tell who that was. Tell me its name once it's on your list."], [Q.venues, Q.today]);
+  // Most likely first: the venue they're on, then the one written to last.
+  hits = [...hits].sort((a, b) => Number(b.id === s.selected) - Number(a.id === s.selected) || (b.contactedAt ?? "").localeCompare(a.contactedAt ?? ""));
+  const words = SAY[action.outcome ?? "replied"];
+  const twice = new Set(hits.filter((l) => hits.some((m) => m !== l && nameKey(m.company) === nameKey(l.company))));
+  return say("reply", [hits.length > 3 ? "Which venue was that? Pick one, or tell me its name." : "Which venue was that?"], hits.slice(0, 3).map((l) => ({
+    label: clip(twice.has(l) ? `${l.company}, ${area(l)}` : l.company, 32),
+    send: `${words}: ${twice.has(l) ? `#${all.indexOf(l) + 1}` : l.company}`,
+  })));
+}
+
+/** The quick look at a venue's own website, without anyone who asked not to be collected. */
+async function findContact(lead: Lead, store: ReturnType<typeof db>): Promise<Contact> {
+  const [r, objected] = await Promise.all([research(lead.company, { timeoutMs: 6000, website: lead.known?.website }), store.optOuts("person")]);
+  for (const name of objected) dropPerson(r, name, addressOf);
+  return r.contact;
+}
+
 const defined = <T extends object>(o: T): Partial<T> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
@@ -240,7 +286,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
   // Contact details a source already gave (phone, website) come first; the website lookup fills the rest.
   // Venues researched overnight answer straight away.
   const lookup = async (lead: Lead): Promise<Contact> =>
-    ctx.demo ? {} : lead.known?.checkedAt ? lead.known : { ...lead.known, ...defined(await findContact(lead.company, 6000, lead.known?.website)) };
+    ctx.demo ? {} : lead.known?.checkedAt ? lead.known : { ...lead.known, ...defined(await findContact(lead, store)) };
 
   switch (action.kind) {
     case "help":
@@ -320,6 +366,41 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       return say("stage", [`${lead.company} marked as ${STAGE_WORD[lead.status]}.${lead.status === "won" ? " Nice one." : ""}`], [UNDO, Q.venues]);
     }
 
+    case "read": {
+      if (ctx.demo) return say("reply", ["In your own account I'll read their reply and suggest an answer."]);
+      const lead = await whoReplied(ctx, action, store);
+      if ("parts" in lead) return { ...lead, parts: ["Which venue was that? Tap it, then tell me what they said."], quick: lead.quick };
+      status("Reading their reply…");
+      const { outcome } = await readReply(org, lead, action.text);
+      if (!outcome) return say("reply", [`I couldn't tell what ${lead.company} meant. Which is closest?`], (["interested", "rates", "not_interested"] as const).map((o) => ({ label: OUTCOMES[o].label, send: `${SAY[o]}: ${lead.company}` })));
+      const others = OUTCOME_KEYS.filter((o) => o !== outcome && ["interested", "not_interested"].includes(o)).slice(0, 2);
+      return say("reply", [`That sounds like "${OUTCOMES[outcome].label.toLowerCase()}". Shall I note that for ${lead.company}? I haven't kept their message.`], [
+        { label: `Yes, ${OUTCOMES[outcome].label.toLowerCase()}`, send: `${SAY[outcome]}: ${lead.company}` },
+        ...others.map((o) => ({ label: OUTCOMES[o].label, send: `${SAY[o]}: ${lead.company}` })),
+      ]);
+    }
+
+    case "reply": {
+      if (ctx.demo) return say("reply", ["In your own account I'll note what they said and suggest an answer."]);
+      const lead = await whoReplied(ctx, action, store);
+      if ("parts" in lead) return lead;
+      const { outcome } = action;
+      s.undo = { kind: "stage", at: new Date().toISOString(), label: "the reply", lead: structuredClone(lead) };
+      if (!outcome) {
+        // Follow-ups stop now, whether or not they tell us what was said.
+        if (lead.status !== "meeting") markStatus(lead, "replied");
+        await Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
+        return say("reply", [`Noted, ${lead.company} replied. I won't remind you to chase them.`, `What did they say? You can also tell me "not now", "wrong person" or "don't email us".`], (["interested", "rates", "not_interested"] as const).map((o) => ({ label: OUTCOMES[o].label, send: `${SAY[o]}: ${lead.company}` })));
+      }
+      if (!recordReply(lead, outcome, userId)) return say("reply", [`Already noted for ${lead.company}.`], [UNDO, Q.venues]);
+      await Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
+      const answer = standardAnswer(outcome);
+      return say("reply", [
+        `${lead.company}: ${OUTCOMES[outcome].label.toLowerCase()}. ${OUTCOMES[outcome].next}`,
+        answer && `Here's an answer you could send from your own email:\n\n"${answer}"`,
+      ], [UNDO, Q.venues, Q.today]);
+    }
+
     case "undo": {
       const u = s.undo;
       if (!u || Date.now() - Date.parse(u.at) > UNDO_MS) {
@@ -333,10 +414,12 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       }
       const before = u.lead!;
       const now = (await store.getLead(orgId, before.id)) ?? before;
-      if (u.kind === "stage") {
+      if (u.kind === "stage" && u.label === "the reply") {
+        undoReply(now, before);
+      } else if (u.kind === "stage") {
         markStatus(now, before.status);
-        const { contactedAt, followUps, followUpAt, sends } = before;
-        Object.assign(now, { contactedAt, followUps, followUpAt, sends });
+        const { contactedAt, followUps, followUpAt, checkInAt, sends, referred } = before;
+        Object.assign(now, { contactedAt, followUps, followUpAt, checkInAt, sends, referred });
       } else {
         now.draft = before.draft;
         now.draftedBy = before.draftedBy;
@@ -352,9 +435,11 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       if (!l) return say("sent", [`Which venue was that? Say "pitch 1" on one first and I'll log it when you're done.`], [Q.venues]);
       if (!l.draft) return say("sent", [`I haven't got a message for ${l.company}. If you called them, say "contacted" and its number in your venues.`], [Q.venues]);
       s.undo = { kind: "stage", at: new Date().toISOString(), label: "the sent message", lead: structuredClone(l) };
-      const to = usable(l.contact ?? l.known, await blockedEmails(orgId, store))?.email;
+      if (l.doNotEmail) return say("sent", [STOPPED], [Q.venues]);
+      const to = usableFor(l, l.contact ?? l.known, await blockedEmails(orgId, store)).email;
       if (!recordSent(l, org, userId, to)) return say("sent", [`Already logged: ${l.company} is ${STAGE_WORD[l.status]}.`], [Q.today, Q.venues]);
       await Promise.all([store.saveLead(orgId, l), store.saveSearch(orgId, userId, s)]);
+      if (!ctx.demo) await store.addUsage(orgId, "sent");
       return say("sent", [`Logged your message to ${l.company}.${l.status === "contacted" ? " I'll remind you when it's time to follow up." : ""}`], [UNDO, Q.today, Q.venues]);
     }
 
@@ -397,11 +482,13 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       // Keep what the team already knows about this venue: stage, draft, contact and owner.
       const lead = (await store.getLead(orgId, found.lead.id)) ?? { ...found.lead, owner: userId };
       s.selected = lead.id;
+      if (lead.doNotEmail && action.kind !== "call") return say(action.kind, [`${lead.company} asked you not to email them, so I won't write to them.`], [Q.venues, Q.today]);
       // A new draft can be undone: keep the message as it was.
       if (action.kind === "pitch" || action.kind === "edit") s.undo = { kind: "draft", at: new Date().toISOString(), label: "the draft", lead: structuredClone(lead) };
       const save = () => Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
       const draft = async (instruction?: string) => {
         if (ctx.demo) return templatePitch(lead, org); // sample data: no AI, nothing to pay for
+        if (action.kind === "pitch" && (await startFollowUp(lead, org))) return lead.draft!;
         if (!(await use(org, "draft"))) return null;
         const had = lead.draft;
         const text = await draftPitch(lead, org, instruction);
@@ -448,7 +535,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
         lead.contact = contact;
         if (lead.status === "new") lead.status = "drafted";
         const [blocked] = await Promise.all([blockedEmails(orgId, store), save()]);
-        const to = usable(contact, blocked).email;
+        const to = usableFor(lead, contact, blocked).email;
         if (!to) return say("email", [`I haven't got an email address I can give you for ${lead.company}. Calling is best.`], [Q.call(n), Q.venues]);
         const mail = emailFor(lead, org);
         return say("email", [
@@ -465,7 +552,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       lead.contact = looked;
       if (lead.status === "new") lead.status = "drafted";
       await save();
-      const contact = usable(looked, blocked);
+      const contact = usableFor(lead, looked, blocked);
       const from = contact.website ? "from their website" : "from public listings";
       const who = contact.email
         ? `Their email is ${contact.email} (${from}, worth a quick check).${contact.phone ? ` Their number is ${contact.phone}.` : ""}`
@@ -474,7 +561,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
           : contact.website
             ? `I couldn't find an email or number. Their website is ${contact.website}.`
             : "I couldn't find their website.";
-      const person = whoToAsk(usablePeople(lead.people, blocked))[0];
+      const person = whoToAsk(usablePeopleFor(lead, lead.people, blocked))[0];
       const ask = person ? ` Ask for ${person.name}, ${person.role}${person.email ? ` (${person.email})` : ""}.` : " Ask for the General Manager.";
       return say("pitch", [
         `Draft for ${lead.company}:\n\n"${lead.draft}"`,

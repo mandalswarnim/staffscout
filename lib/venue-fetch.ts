@@ -40,9 +40,28 @@ export const venueTransport = {
   },
 };
 
-export async function venueFetch(url: string, headers: Record<string, string>, signal: AbortSignal, limit: number) {
+// Space requests even when several branches share a host. Respect blocks across workers.
+const nextVisit = new Map<string, number>();
+async function pace(host: string, signal: AbortSignal) {
+  const start = Math.max(Date.now(), nextVisit.get(host) ?? 0);
+  if (start - Date.now() > 5000) throw new Error("Host busy");
+  nextVisit.set(host, start + 500);
+  if (start > Date.now()) await new Promise(resolve => setTimeout(resolve, start - Date.now()));
+  signal.throwIfAborted();
+  if ((nextVisit.get(host) ?? 0) > Date.now() + 6000) throw new Error("Host paused");
+}
+
+export async function venueFetch(url: string, headers: Record<string, string>, signal: AbortSignal, limit: number, allowed?: (url: string) => Promise<boolean>) {
   for (let hop = 0; hop <= 5 && safeUrl(url); hop++) {
+    if (/(^|\.)linkedin\.com$/i.test(new URL(url).hostname) || (allowed && !(await allowed(url)))) throw new Error("Destination excluded");
+    const host = new URL(url).hostname;
+    await pace(host, signal);
     const res = await venueTransport.get(url, headers, signal);
+    if (res.status === 429 || res.status === 403 || res.status === 503) {
+      const retry = res.headers.get("retry-after") ?? "";
+      const until = Number(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
+      nextVisit.set(host, Math.max(Date.now() + 3600_000, until || 0));
+    }
     const location = res.headers.get("location");
     if (location && [301, 302, 303, 307, 308].includes(res.status)) {
       await res.body?.cancel();
@@ -58,7 +77,7 @@ export async function venueFetch(url: string, headers: Record<string, string>, s
         if (remaining <= 0) break;
       }
     }
-    return { ok: res.ok, headers: res.headers, url, text: Buffer.concat(chunks).toString() };
+    return { status: res.status, ok: res.ok, headers: res.headers, url, text: Buffer.concat(chunks).toString() };
   }
   throw new Error("Invalid venue destination or too many redirects");
 }

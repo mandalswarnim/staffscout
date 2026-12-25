@@ -3,7 +3,11 @@ import PageHeader from "@/components/app/page-header.tsx";
 import { Card } from "@/components/ui/card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import Profile from "./profile.tsx";
-import { access } from "@/lib/billing.ts";
+import { access, keepsTrial, subscriptionsOpen } from "@/lib/billing.ts";
+import { db } from "@/lib/db.ts";
+import { email } from "@/lib/notify/email.ts";
+import { push, pushKey } from "@/lib/notify/push.ts";
+import Reminders from "./reminders.tsx";
 import { PLANS, planOf, planOfPrice, seatsOf } from "@/lib/plans.ts";
 import { session } from "@/lib/session.ts";
 
@@ -14,7 +18,7 @@ const NOTICES: Record<string, string> = {
   saved: "Saved.",
   success: "Thanks: your subscription is set up. It can take a few seconds to show here.",
   cancelled: "Checkout was cancelled. Nothing was charged.",
-  closed: "Subscriptions aren’t open just yet. Nothing was charged, and your trial carries on.",
+  paused: "New subscriptions are paused at the moment. Nothing was charged.",
   email: "That email address doesn’t look right.",
   admin: "Only an agency admin can change billing or the agency profile.",
 };
@@ -31,11 +35,15 @@ export default async function Settings({
   const { org, isAdmin } = me;
   const a = access(org);
   const subscribed = !!org.subStatus && !["canceled", "incomplete_expired"].includes(org.subStatus);
+  const open = subscriptionsOpen();
   const ro = !isAdmin;
   const seats = seatsOf(org);
   const plan = PLANS[subscribed ? planOf(org) : "starter"];
   // Only quote a price we know is theirs.
   const price = !subscribed || (org.priceId && planOfPrice(org.priceId)) ? `£${plan.price} a month for ${plan.seats === 1 ? "one person" : `up to ${plan.seats} people`}. ` : "";
+
+  const key = push.ready() ? pushKey() : "";
+  const [mine] = key || email.ready() ? await db().reachable({ userId: me.userId, orgId: org.id }) : [];
 
   return (
     <div className="max-w-5xl space-y-5">
@@ -57,7 +65,7 @@ export default async function Settings({
           </div>
         </Card>
 
-        <Card className="gap-3 px-5 shadow-xs" aria-labelledby="profile-h">
+        <Card className="gap-3 px-5 shadow-xs lg:col-start-2 lg:row-span-4 lg:row-start-1" aria-labelledby="profile-h">
           <h2 id="profile-h">Agency profile</h2>
           <p className="block text-sm text-muted-foreground">
             Used in every message and call script we write for you.{ro && " Only an admin can change it."}
@@ -73,6 +81,16 @@ export default async function Settings({
             }}
           />
         </Card>
+
+        {(key || email.ready()) && (
+          <Card className="gap-3 px-5 shadow-xs" aria-labelledby="remind-h">
+            <h2 id="remind-h">Reminders</h2>
+            <p className="block text-sm text-muted-foreground">
+              On weekday mornings, how many new venues there are and how many follow-ups are due. Only numbers are shown on your lock screen, never names.
+            </p>
+            <Reminders pushKey={key} emailReady={email.ready()} dailyEmail={!!mine?.dailyEmail} devices={mine?.pushes.map((p) => p.endpoint) ?? []} />
+          </Card>
+        )}
 
         <Card className="gap-3 px-5 shadow-xs" aria-labelledby="team-h">
           <h2 id="team-h">Team</h2>
@@ -95,12 +113,14 @@ export default async function Settings({
             {subscribed
               ? `Subscription: ${org.subStatus?.replace("_", " ")}${org.periodEnd ? `, renews or ends ${new Date(org.periodEnd).toLocaleDateString("en-GB")}` : ""}.`
               : a.state === "trial"
-                ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. Subscribe any time; you won’t be charged until the trial ends.`
-                : "No active subscription."}
+                ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. ${!open ? "New subscriptions are paused at the moment, so there’s nothing to pay." : keepsTrial(org) ? "Subscribe any time; you won’t be charged until the trial ends." : "If you subscribe now, your first month starts today."}`
+                : open
+                  ? "No active subscription."
+                  : "No active subscription. New subscriptions are paused at the moment. Your venues and progress are kept."}
           </p>
           {isAdmin ? (
             <div className="flex flex-wrap gap-2">
-              {!subscribed && (
+              {!subscribed && open && (
                 <form method="post" action="/api/billing/checkout">
                   <Button type="submit">Subscribe</Button>
                 </form>

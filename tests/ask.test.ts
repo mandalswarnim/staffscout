@@ -14,9 +14,9 @@ const now = new Date();
 
 async function seed() {
   const found: Found[] = ["Askwith Grill", "Askwith Bar", "The Copper Spoon"].map((name, i) => ({
-    name, sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises",
-    contact: { email: `jobs@ask${i}.co.uk`, phone: `020 7946 01${i}0` },
-    signal: { kind: "new", source: "fsa", ref: `ask${i}`, title: "New premises", at: now.toISOString() },
+    name, sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", address: "1 Example Road",
+    contact: { mailDomain: `ask${i}.co.uk`, checkedAt: new Date().toISOString(), website: `https://ask${i}.co.uk`, email: `jobs@ask${i}.co.uk`, phone: `020 7946 01${i}0` },
+    signal: { kind: "new", url: "https://ratings.food.gov.uk/business/1", source: "fsa", ref: `ask${i}`, title: "New premises", at: now.toISOString() },
   }));
   await absorb(found, found.map(() => "W1F"), now);
 }

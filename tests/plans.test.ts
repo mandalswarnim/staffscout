@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../lib/db.ts";
 import { PLANS, planOf, seatsOf, TRIAL_DAYS } from "../lib/plans.ts";
-import { cap, overLimitMessage, use } from "../lib/limits.ts";
+import { cap, overLimitMessage, use, visited } from "../lib/limits.ts";
 import { composeLink, fullText, MAX_LINK } from "../lib/compose.ts";
 import { supplies } from "../lib/profile.ts";
 import { PLAN } from "../app/_landing/plan.ts";
@@ -22,6 +22,15 @@ test("the plan on sale is £29 for one person after 14 days; earlier subscribers
   assert.equal(seatsOf({ subStatus: "canceled", priceId: "price_t" }), 1);
 });
 
+test("a day of use is counted once per agency, and never for the demo", async () => {
+  await db().ensureOrg("org_visit", "V");
+  await visited("org_visit");
+  await visited("org_visit");
+  await visited("demo");
+  assert.equal(await db().usageSince("org_visit", "visit", new Date(0)), 1);
+  assert.equal(await db().usageSince("demo", "visit", new Date(0)), 0);
+});
+
 test("a new agency gets 14 days; a second agency by the same person doesn't restart the trial", async () => {
   const store = db();
   const first = await store.ensureOrg("org_trial_1", "First");
@@ -35,7 +44,10 @@ test("a new agency gets 14 days; a second agency by the same person doesn't rest
   assert.ok(days(second.trialEndsAt) <= days((await store.getOrg("org_trial_1"))!.trialEndsAt) + 0.001);
 });
 
-test("a trial has smaller monthly caps than a subscriber, and says how to get more", async () => {
+test("a trial has smaller monthly caps than a subscriber, and says how to get more", async (t) => {
+  process.env.SUBSCRIPTIONS_OPEN = "true";
+  process.env.STRIPE_PRICE_STARTER = "price_test";
+  t.after(() => { delete process.env.SUBSCRIPTIONS_OPEN; delete process.env.STRIPE_PRICE_STARTER; });
   const trial = { id: "org_caps", subStatus: undefined };
   const paid = { id: "org_caps", subStatus: "active" };
   assert.ok(cap("draft", trial) < cap("draft", paid));
@@ -50,7 +62,7 @@ test("the server refuses to send, whatever an old page or script asks for", asyn
   const source = await import("node:fs").then((fs) => fs.readFileSync("app/api/app/act/route.ts", "utf8"));
   assert.match(source, /410/);
   const { execSync } = await import("node:child_process");
-  assert.equal(execSync("grep -rl 'api.resend.com' lib app || true").toString().trim(), "", "nothing calls the email provider");
+  assert.equal(execSync("grep -rl 'api.resend.com' lib app || true").toString().trim(), "lib/notify/email.ts", "only the member's own daily email uses the email provider");
 });
 
 test("compose links carry the whole message safely, or give way to copying when too long", () => {
@@ -72,4 +84,28 @@ test("compose links carry the whole message safely, or give way to copying when 
 test("signing up: the staff chosen become a plain sentence", () => {
   assert.equal(supplies(["SIA-licensed security", "Chefs", "Bar staff"]), "London staffing agency supplying chefs, bar staff and SIA-licensed security.");
   assert.equal(supplies(["Chefs"]), "London staffing agency supplying chefs.");
+});
+
+test("a trial extended by hand isn't cut short by a later Clerk event", async (t) => {
+  const { newAgency } = await import("../lib/new-agency.ts");
+  await newAgency("org_ext", "Ext", "user_ext");
+  await newAgency("org_ext_2", "Ext 2", "user_ext");
+  const org = await db().getOrg("org_ext");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3 * 864e5 });
+  await db().startTrial("org_ext", "someone_else"); // no effect: later than its own end
+  await newAgency("org_ext", "Ext", "user_ext");
+  assert.equal((await db().getOrg("org_ext"))!.trialEndsAt, org!.trialEndsAt);
+});
+
+test("nobody is told they won't be charged when Stripe would charge at once", async () => {
+  const { keepsTrial } = await import("../lib/billing.ts");
+  const inHours = (h: number) => ({ trialEndsAt: new Date(Date.now() + h * 3600_000).toISOString() });
+  assert.equal(keepsTrial(inHours(72)), true);
+  assert.equal(keepsTrial(inHours(47)), false);
+});
+
+test("an agency that reached Stripe but whose first event was lost is checked overnight", async () => {
+  await db().ensureOrg("org_lost", "Lost");
+  await db().setBilling("org_lost", { customerId: "cus_lost" });
+  assert.ok((await db().subscribedOrgs()).some((o) => o.id === "org_lost"));
 });

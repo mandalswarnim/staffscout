@@ -23,9 +23,9 @@ const VENUES: Venue[] = Array.from({ length: 2000 }, (_, i) => {
     signals: Array.from({ length: hiring ? 1 + (i % 5) : 1 }, (_, j) => ({
       kind: hiring ? "hiring" as const : "new" as const, source: hiring ? "adzuna" as const : "fsa" as const, ref: `${i}-${j}`,
       title: hiring ? ["Sous Chef", "Waiter", "Door Supervisor", "Kitchen Porter"][(i + j) % 4] : "Awaiting first hygiene inspection",
-      at: ago((i * 7 + j) % 27), url: hiring ? `https://jobs.example/${i}/${"x".repeat(100)}` : undefined,
+      at: ago((i * 7 + j) % 27), url: hiring ? `https://jobs.example/${i}/${"x".repeat(100)}` : "https://ratings.food.gov.uk/business/1",
     })),
-    contact: i % 2 ? { email: `jobs@venue${i}.example`, phone: "020 7946 0001", website: `https://venue${i}.example`, checkedAt: ago(1), v: 3 } : undefined,
+    contact: i % 2 ? { mailDomain: `venue${i}.example`, email: `jobs@venue${i}.example`, phone: "020 7946 0001", website: `https://venue${i}.example`, checkedAt: ago(1), v: 3 } : undefined,
     firstSeen: ago(i % 20), updatedAt: ago(0),
   };
   return { ...v, score: scoreVenue(v, NOW) };
@@ -45,6 +45,12 @@ test("dashboard reads stay within their transfer budgets, and both stores agree"
     await Promise.all([pg.saveVenues(VENUES), mem.saveVenues(VENUES)]);
     await pg.ensureOrg("org_cost", "Cost");
 
+    const due = await cost(() => pg.venuesToEnrich(ago(14), 40, 5));
+    assert.ok(due.bytes < 120 * KB, `research queue used ${due.bytes} bytes`);
+    assert.deepEqual(ids(due.value), ids(await mem.venuesToEnrich(ago(14), 40, 5)));
+    const prune = await cost(() => pg.venuePage("", 500, ago(0)));
+    assert.ok(prune.bytes < KB, `prune used ${prune.bytes} bytes for no due rows`);
+    assert.deepEqual(prune.value, []);
     const overview = await cost(() => pg.venueOverview(NOW));
     assert.ok(overview.bytes < 10 * KB, `overview used ${overview.bytes} bytes`);
     assert.deepEqual(overview.value, await mem.venueOverview(NOW));

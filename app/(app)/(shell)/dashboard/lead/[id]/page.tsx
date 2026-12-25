@@ -5,8 +5,10 @@ import StageBadge from "@/components/app/stage-badge.tsx";
 import { Card } from "@/components/ui/card.tsx";
 import EmptyState from "@/components/app/empty-state.tsx";
 import { followUpDue, nextFollowUp } from "@/lib/followup.ts";
-import { blockedEmails, usable, usablePeople } from "@/lib/donotemail.ts";
-import { shown, signalsOf } from "@/lib/licensed.ts";
+import ProofList from "@/components/app/proof.tsx";
+import { proofOf } from "@/lib/reason.ts";
+import { canReply, OUTCOMES } from "@/lib/replies.ts";
+import { blockedEmails, usableFor, usablePeopleFor } from "@/lib/donotemail.ts";
 import { PageCrumb } from "@/components/app/crumbs.tsx";
 import Actions from "./actions.tsx";
 import { MiniMap } from "../../map.tsx";
@@ -17,28 +19,12 @@ import { access } from "@/lib/billing.ts";
 import { session } from "@/lib/session.ts";
 import { findLead } from "@/lib/act.ts";
 import { db } from "@/lib/db.ts";
+import { signalsOf } from "@/lib/licensed.ts";
 import { whoToAsk } from "@/lib/people.ts";
-import type { Signal } from "@/lib/types.ts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Venue: StaffScout" };
 
-const KIND: Record<Signal["kind"], string> = {
-  hiring: "Job advert",
-  new: "Newly opened",
-  event: "Event",
-  venue: "Event venue",
-};
-const SOURCE: Record<Signal["source"], string> = {
-  adzuna: "Adzuna",
-  reed: "Reed",
-  fsa: "Food hygiene register",
-  "companies-house": "Companies House",
-  skiddle: "Skiddle",
-  osm: "OpenStreetMap",
-  ticketmaster: "Ticketmaster",
-  website: "The venue’s own website",
-};
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -49,12 +35,12 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const id = decodeURIComponent((await params).id);
   const [found, venue, blocked] = await Promise.all([findLead(me, id), db().getVenue(id), blockedEmails(me.org.id)]);
   if (!found) notFound();
-  const lead = shown(found);
+  const lead = found;
   const a = access(me.org);
-  const c = a.ok ? usable({ ...venue?.contact, ...lead.known, ...lead.contact }, blocked) : {};
-  const people = a.ok ? whoToAsk(usablePeople(venue?.people ?? lead.people, blocked)) : [];
+  const c = a.ok ? usableFor(lead, { ...venue?.contact, ...lead.known, ...lead.contact }, blocked) : {};
+  const people = a.ok ? whoToAsk(usablePeopleFor(lead, venue?.people ?? lead.people, blocked)) : [];
   const others = (c.emails ?? []).filter((e) => e !== c.email && !people.some((p) => p.email === e));
-  const signals = [...(venue ? signalsOf(venue) : (lead.signals ?? []))].sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+  const proof = proofOf({ ...lead, signals: venue ? signalsOf(venue) : lead.signals });
   const place = lead.lat != null && lead.lon != null ? { lat: lead.lat, lon: lead.lon } : null;
   const address = venue?.placeFrom === "office" ? undefined : venue?.address;
   const profile = {
@@ -102,12 +88,24 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           email={c.email}
           status={lead.status}
           can={a.ok}
+          canReply={canReply(lead)}
           next={nextFollowUp(lead)}
           emailed={a.ok && !!c.email && !!lead.sends?.length}
           profile={profile}
         />
 
         <div className="grid gap-4 md:grid-cols-2 [&_[data-slot=card]]:gap-4 [&_[data-slot=card]]:px-5 [&_[data-slot=card]]:shadow-xs [&_h2]:text-base [&_h2]:font-semibold text-sm wrap-anywhere">
+          <Card aria-labelledby="why-h">
+            <h2 id="why-h">Why now</h2>
+            {proof.length ? (
+              <ProofList proof={proof} />
+            ) : (
+              <p className="block text-sm text-muted-foreground">
+                From your search: {lead.roles.join(", ") || "open roles"}.
+              </p>
+            )}
+          </Card>
+
           <Card aria-labelledby="contact-h">
             <h2 id="contact-h">Contact details</h2>
             {c.phone || c.email || c.website || c.linkedin || c.instagram ? (
@@ -278,43 +276,19 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             )}
           </Card>
 
-          <Card aria-labelledby="why-h">
-            <h2 id="why-h">Why now</h2>
-            {signals.length ? (
-              <ul className="space-y-3">
-                {signals.map((s) => (
-                  <li key={`${s.source}:${s.ref}`}>
-                    <span className="font-medium">
-                      {KIND[s.kind]}:{" "}
-                      {webHref(s.url) ? (
-                        <a
-                          className="inline-flex items-center text-primary underline-offset-4 hover:underline max-md:min-h-11"
-                          href={webHref(s.url)}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {s.title}
-                        </a>
-                      ) : (
-                        s.title
-                      )}
-                    </span>
-                    <span className="block text-sm text-muted-foreground">
-                      {SOURCE[s.source]}, {day(s.at)}
-                    </span>
+          <Card className="md:col-span-2" aria-labelledby="history-h">
+            <h2 id="history-h">Activity and follow-ups</h2>
+            {followUpDue(lead) != null && <strong>{lead.status === "contacted" ? "Follow-up due" : "Time to check in"}</strong>}
+            {lead.doNotEmail && <p>They asked you not to email them on {day(lead.doNotEmail.at)}, so we don&rsquo;t show their address.</p>}
+            {!!lead.replies?.length && (
+              <ul className="space-y-1">
+                {[...lead.replies].reverse().map((r) => (
+                  <li key={r.at}>
+                    {day(r.at)}: they replied, <b>{OUTCOMES[r.outcome]?.label ?? "replied"}</b>
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="block text-sm text-muted-foreground">
-                From your search: {lead.roles.join(", ") || "open roles"}.
-              </p>
             )}
-          </Card>
-
-          <Card className="md:col-span-2" aria-labelledby="history-h">
-            <h2 id="history-h">Activity and follow-ups</h2>
-            {followUpDue(lead) != null && <strong>Follow-up due</strong>}
             {lead.contactedAt && <p>Last contacted on {day(lead.contactedAt)}.</p>}
             {lead.draft && (lead.status === "drafted" || lead.status === "new") && (
               <>

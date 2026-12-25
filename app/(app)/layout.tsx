@@ -12,7 +12,7 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "sw
 
 export const metadata = {
   title: "StaffScout",
-  description: "Find London venues that need staff, and reach them first.",
+  description: "Find London venues that may need staff, and keep track of who you contact.",
 };
 export const viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 };
 

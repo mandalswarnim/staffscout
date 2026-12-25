@@ -1,5 +1,7 @@
-import { act, keepEdits, message, remind, REMIND_DAYS, sent, setStage, STAGES, stopEmailing, VERBS } from "@/lib/act.ts";
+import { act, keepEdits, message, newContact, read, remind, REMIND_DAYS, replied, sent, setStage, STAGES, stopEmailing, unreply, VERBS } from "@/lib/act.ts";
 import type { ActResult } from "@/lib/act.ts";
+import { isOutcome } from "@/lib/replies.ts";
+import { MAX_REPLY } from "@/lib/read-reply.ts";
 import { session, unauthorized } from "@/lib/session.ts";
 import type { Lead } from "@/lib/types.ts";
 
@@ -16,6 +18,10 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, ma
 //   { id, verb: "save", subject?, draft? }               keep the edits (before copying or opening the message)
 //   { id, verb: "sent", subject?, draft? }               the member sent it from their own email: mark it contacted
 //   { id, verb: "remind", days }                         follow up in 1, 3, 7 or 14 days, or 0 for never
+//   { id, verb: "replied", outcome }                     what the venue said back ("rates", "not_now"...)
+//   { id, verb: "read", text }                           suggest an outcome and answer for a pasted reply; saves nothing
+//   { id, verb: "unreply" }                              take back the reply just recorded
+//   { id, verb: "contact", email }                       a better address the venue gave
 //   { id, verb: "stop", why: "asked" | "bounced" }       never show this venue's address to the agency again
 //   { id, status: "won" | ... }                          move to another stage
 export async function POST(req: Request) {
@@ -38,6 +44,10 @@ export async function POST(req: Request) {
   }
   if (body.verb === "sent") return result(await sent(me, id, edits));
   if (body.verb === "remind" && REMIND_DAYS.includes(body.days)) return result(await remind(me, id, body.days));
+  if (body.verb === "replied" && isOutcome(body.outcome)) return result(await replied(me, id, body.outcome));
+  if (body.verb === "read") return result(await read(me, id, text(body.text, MAX_REPLY) ?? ""));
+  if (body.verb === "unreply") return result(await unreply(me, id));
+  if (body.verb === "contact") return result(await newContact(me, id, text(body.email, 200) ?? ""));
   if (body.verb === "stop" && (body.why === "asked" || body.why === "bounced")) return result(await stopEmailing(me, id, body.why));
   if (VERBS.includes(body.verb)) {
     if (body.verb === "edit") await keepEdits(me, id, edits);

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Building2, CheckCheck, MessageSquareReply, Send } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -20,7 +21,10 @@ import ErrorState from "@/components/app/error-state.tsx";
 import VenueCard from "@/components/app/venue-card.tsx";
 import VenueTrend from "@/components/app/venue-trend.tsx";
 import MessageSheet, { type Target } from "./message-sheet.tsx";
-import { useDash } from "./use-dash.ts";
+import ReplySheet from "./reply-sheet.tsx";
+import { post } from "./act.tsx";
+import { OUTCOMES } from "@/lib/replies.ts";
+import { changed, useDash } from "./use-dash.ts";
 import type { DashData, VenueRow } from "./types.ts";
 import { cn } from "cn";
 
@@ -116,13 +120,25 @@ function YourWeek({ data, best }: { data: DashData; best: VenueRow[] }) {
   );
 }
 
-function FollowUps({ rows, onMessage }: { rows: VenueRow[]; onMessage: (t: Target) => void }) {
+/** Where things stand with a venue that is due: "Contacted 3 days ago", "Wants rates, 1 day ago". */
+function standing(l: VenueRow) {
+  const ago = l.due ? `${l.due} ${s(l.due, "day", "days")} ago` : "today";
+  const said = l.status === "contacted" ? undefined : l.replies?.at(-1)?.outcome;
+  return said ? `${OUTCOMES[said].label}, ${ago}` : `Contacted ${ago}`;
+}
+
+function FollowUps({ rows, onMessage, onReply }: { rows: VenueRow[]; onMessage: (t: Target) => void; onReply: (t: Target) => void }) {
   if (!rows.length) return null;
+  async function answered(l: VenueRow) {
+    const ok = await post({ id: l.id, verb: "remind", days: 0 }).then((r) => r.ok).catch(() => false);
+    if (!ok) toast.error("That didn’t go through. Try again in a moment.");
+    changed();
+  }
   return (
     <Card className="shadow-xs">
       <CardHeader>
         <CardTitle>Time to follow up</CardTitle>
-        <CardDescription>No reply yet. A short nudge often does it.</CardDescription>
+        <CardDescription>Venues that haven’t replied, or are waiting for you.</CardDescription>
       </CardHeader>
       <CardContent>
         <ul className="flex flex-col divide-y">
@@ -132,13 +148,24 @@ function FollowUps({ rows, onMessage }: { rows: VenueRow[]; onMessage: (t: Targe
                 {l.company}
               </Link>
               <span className="text-muted-foreground">
-                {l.due ? `Contacted ${l.due} ${s(l.due, "day", "days")} ago` : "Contacted today"}
+                {standing(l)}
               </span>
-              {l.contact?.email && (
+              <span className="flex flex-wrap gap-2 max-sm:w-full">
+              {l.contact?.email && l.status !== "replied" && (
                 <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => onMessage({ id: l.id, company: l.company })}>
                   Write a follow-up
                 </Button>
               )}
+              {l.status === "contacted" ? (
+                <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => onReply({ id: l.id, company: l.company })}>
+                  They replied
+                </Button>
+              ) : (
+                <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => answered(l)}>
+                  {l.status === "replied" ? "I’ve answered" : "Don’t remind me"}
+                </Button>
+              )}
+              </span>
             </li>
           ))}
         </ul>
@@ -173,6 +200,7 @@ export default function Today({ name = "" }: { name?: string }) {
   const { data, failed, reload } = useDash();
   const [hello, setHello] = useState("Hello");
   const [open, setOpen] = useState<Target | null>(null);
+  const [replied, setReplied] = useState<Target | null>(null);
   useEffect(() => {
     setHello(partOfDay());
   }, []);
@@ -193,15 +221,16 @@ export default function Today({ name = "" }: { name?: string }) {
           <Loading />
         )
       ) : (
-        <Board data={data} best={best} onMessage={setOpen} />
+        <Board data={data} best={best} onMessage={setOpen} onReply={setReplied} />
       )}
 
       <MessageSheet target={open} profile={data?.profile} onClose={() => setOpen(null)} />
+      <ReplySheet target={replied} onClose={() => setReplied(null)} onMessage={(t) => (setReplied(null), setOpen(t))} />
     </div>
   );
 }
 
-function Board({ data, best, onMessage }: { data: DashData; best: VenueRow[]; onMessage: (t: Target) => void }) {
+function Board({ data, best, onMessage, onReply }: { data: DashData; best: VenueRow[]; onMessage: (t: Target) => void; onReply: (t: Target) => void }) {
   const totals = data.trend.map((d) => d.hiring + d.new + d.event);
   const p = data.progress;
   const ready = data.today.filter((l) => l.status === "new" || l.status === "drafted").length;
@@ -286,7 +315,7 @@ function Board({ data, best, onMessage }: { data: DashData; best: VenueRow[]; on
         )}
       </section>
 
-      <FollowUps rows={data.pipeline.filter((l) => l.due !== undefined)} onMessage={onMessage} />
+      <FollowUps rows={data.pipeline.filter((l) => l.due !== undefined)} onMessage={onMessage} onReply={onReply} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <VenueTrend days={data.trend} className="min-w-0 shadow-xs lg:col-span-2" />

@@ -18,9 +18,9 @@ const now = new Date();
 
 async function venue(name: string, ref: string) {
   const found: Found[] = [{
-    name, sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises",
-    contact: { email: `jobs@${ref}.co.uk`, phone: "020 7946 0001" },
-    signal: { kind: "new", source: "fsa", ref, title: "New premises", at: now.toISOString() },
+    name, sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", address: "1 Example Road",
+    contact: { mailDomain: `${ref}.co.uk`, checkedAt: new Date().toISOString(), website: `https://${ref}.co.uk`, email: `jobs@${ref}.co.uk`, phone: "020 7946 0001" },
+    signal: { kind: "new", url: "https://ratings.food.gov.uk/business/1", source: "fsa", ref, title: "New premises", at: now.toISOString() },
   }];
   await absorb(found, ["W1F"], now);
   return (await db().venuesByKeys([name.toLowerCase().replace(/[^a-z]/g, "")]))[0];
@@ -29,8 +29,8 @@ async function venue(name: string, ref: string) {
 test("the subject is the agency's edit when there is one; the sign-off and opt-out are always added", () => {
   const lead = { company: "Soho Grill", draft: "Hi there.", status: "drafted" } as Lead;
   const p = { name: "Bright Staff", senderName: "Sam", pitch: "", proof: "" };
-  assert.equal(subjectFor(lead), "Temporary staff cover for Soho Grill");
-  assert.equal(subjectFor({ ...lead, subject: "  " }), "Temporary staff cover for Soho Grill");
+  assert.equal(subjectFor(lead, p), "Temporary staff for Soho Grill");
+  assert.equal(subjectFor({ ...lead, subject: "  " }, p), "Temporary staff for Soho Grill");
   const mail = emailFor({ ...lead, subject: "Cover for Christmas" }, p);
   assert.equal(mail.subject, "Cover for Christmas");
   assert.match(mail.text, /^Hi there\.\n\nBest regards,\nSam\nBright Staff\n\n.*reply "unsubscribe"/s);
@@ -68,7 +68,7 @@ test("the sheet opens a draft, rewrites it, and records it as sent only when the
   assert.equal(opened.ok, true);
   assert.equal(opened.message?.company, "Sheet Grill");
   assert.equal(opened.message?.email, "jobs@sheetgrill.co.uk");
-  assert.equal(opened.message?.subject, "Temporary staff cover for Sheet Grill");
+  assert.equal(opened.message?.subject, "Temporary staff for Sheet Grill");
   assert.match(opened.message?.text ?? "", /I'm Alex from Bright Staff/);
   assert.match(opened.message?.optOut ?? "", /unsubscribe/);
   assert.match(opened.message?.warning ?? "", /limited company/, "not confirmed as a company: a reminder about consent");

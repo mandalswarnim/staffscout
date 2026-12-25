@@ -30,7 +30,8 @@ export function actionOf(reply: Reply) {
   switch (action) {
     case "pitch": return "draft";
     case "no": return "cancel";
-    case "sent": return "stage";
+    case "sent":
+    case "reply": return "stage";
     case "email": return "handover";
     case "answer": return "advice";
     case "today": return "pipeline";

@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import { publicStats } from "@/lib/stats.ts";
+import { subscriptionsOpen } from "@/lib/billing.ts";
 import { COMPANY } from "@/lib/company.ts";
 import Mirror from "../mirror.tsx";
 import HeroDemo from "../_landing/hero-demo.tsx";
@@ -21,7 +22,7 @@ const STEPS = [
   {
     you: "hotels in Soho",
     what: "Say what you staff and where.",
-    then: "StaffScout looks through the London venues it checks every night: places that have just opened or registered, event venues, and venues advertising jobs on their own websites. It ranks them by how likely they are to need staff, and tells you why each one is on the list.",
+    then: "StaffScout looks through the London venues it checks every night: newly registered places, and venues whose own websites show jobs, events, openings or refurbishments. It ranks them by how likely they are to need staff, and tells you why each one is on the list.",
   },
   {
     you: "pitch 1",
@@ -43,11 +44,11 @@ const STEPS = [
 const FAQ = [
   {
     q: "Where do the venues come from?",
-    a: "Public sources: the Food Standards Agency’s hygiene register, Companies House, OpenStreetMap’s map of event venues, and venues’ own websites, including the jobs they advertise there. Every venue shows its source and the date, so you can check it before you call.",
+    a: "Public sources: the Food Standards Agency’s hygiene register, Companies House, OpenStreetMap’s map of hospitality and event venues, and venues’ own websites, including the jobs, events, openings and refurbishments they announce there. Every venue shows its source and the date, so you can check it before you call.",
   },
   {
     q: "Is every venue definitely hiring?",
-    a: "No. A venue is listed because something suggests it may need staff, such as opening recently or advertising a job. The reason is always shown. Details are gathered automatically and can be out of date, so check before you rely on them.",
+    a: "No. A venue is listed because something suggests it may need staff, such as registering recently or advertising a job. The reason is always shown. Details are gathered automatically and can be out of date, so check before you rely on them.",
   },
   {
     q: "Will it email venues for me?",
@@ -63,7 +64,9 @@ const FAQ = [
   },
   {
     q: "What happens when the trial ends?",
-    a: `We don’t take a card for the trial. After ${PLAN.trialDays} days, subscribe to keep going. If you don’t, StaffScout pauses, and your venues and notes are kept in case you come back.`,
+    a: subscriptionsOpen()
+      ? `We don’t take a card for the trial. After ${PLAN.trialDays} days, subscribe to keep going. If you don’t, StaffScout pauses, and your venues and notes are kept in case you come back.`
+      : `We don’t take a card for the trial. New subscriptions are paused at the moment, so after ${PLAN.trialDays} days StaffScout pauses, and your venues and notes are kept.`,
   },
   {
     q: "What do you do with our data?",
@@ -74,6 +77,7 @@ const FAQ = [
 export default async function Home() {
   // Signed-in members only see this page through /?home; give them a way back to the app.
   const [stats, { userId }] = await Promise.all([publicStats(), auth()]);
+  const open = subscriptionsOpen();
   return (
     <div className="lp aurora">
       <LandingMotion />
@@ -111,7 +115,7 @@ export default async function Home() {
                 <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
                 <a href="#try" className="hero__more">Try it here</a>
               </p>
-              <p className="hero__fine">No card needed. Then £{PLAN.price} a month for one person.</p>
+              <p className="hero__fine">{open ? <>No card needed. Then £{PLAN.price} a month for one person.</> : "No card needed. New subscriptions are paused at the moment."}</p>
             </div>
           </div>
           <div className="hero__demo">
@@ -181,6 +185,7 @@ export default async function Home() {
             <p>
               That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
             </p>
+            {!open && <p>New subscriptions are paused at the moment. You can still start a free trial.</p>}
             <Roi />
             <p className="hero__act">
               <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>

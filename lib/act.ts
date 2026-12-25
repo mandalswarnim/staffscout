@@ -2,12 +2,15 @@ import { db } from "./db.ts";
 import { converse } from "./converse.ts";
 import { access, blockedMessage } from "./billing.ts";
 import { venueToLead } from "./venues.ts";
-import { blockedEmails, SOLE_TRADER_NOTE, usable } from "./donotemail.ts";
-import { followUpMail, OPT_OUT, signOff, subjectFor } from "./pitch.ts";
+import { blockedEmails, SOLE_TRADER_NOTE, STOPPED, usableFor } from "./donotemail.ts";
+import { nextStep, OPT_OUT, signOff, subjectFor } from "./pitch.ts";
+import { proofOf, type Proof } from "./reason.ts";
+import { readReply, type Reading } from "./read-reply.ts";
+import { canReply, OUTCOMES, recordReply, standardAnswer, undoReply, writeTo, type Outcome } from "./replies.ts";
 import type { Lead, Org } from "./types.ts";
 import { markStatus, remindIn } from "./followup.ts";
-import { recordSent } from "./sent.ts";
-import { run, STAGE_WORD } from "./brain.ts";
+import { recordSent, startFollowUp } from "./sent.ts";
+import { run, STAGE_WORD, UNDO_MS } from "./brain.ts";
 
 // Buttons on the dashboard. "Write a message", "Make it shorter" and "Call" run the same agent
 // command as a text ("pitch 3", "edit 3 shorter"), so every rule applies and the result shows in the
@@ -33,19 +36,27 @@ export type MessageView = {
   status: Lead["status"];
   /** What to check before emailing this venue, if anything. */
   warning?: string;
+  /** Why now, with the date and where it came from, so the member can check it before they write. */
+  proof: Proof[];
+  /** 0 for a first message, 1 for the first follow-up... */
+  followUp: number;
 };
 
 export type ActResult = { ok: boolean; reply: string; command?: string; message?: MessageView };
+/** After "They replied": an answer to send from the member's own email, and whether they can add a better address. */
+export type ReplyResult = ActResult & { answer?: { subject: string; text: string; to?: string } | null; signOff?: string; reading?: Reading };
 
 const viewOf = async (l: Lead, org: Org): Promise<MessageView> => ({
   id: l.id,
   company: l.company,
-  email: usable({ ...l.known, ...l.contact }, await blockedEmails(org.id)).email,
-  subject: subjectFor(l),
+  email: usableFor(l, { ...l.known, ...l.contact }, await blockedEmails(org.id)).email,
+  subject: subjectFor(l, org),
   text: l.draft ?? "",
   signOff: signOff(org),
   optOut: OPT_OUT,
   status: l.status,
+  proof: proofOf(l).slice(0, 3),
+  followUp: nextStep(l),
   ...(l.limitedCompany ? {} : { warning: SOLE_TRADER_NOTE }),
 });
 
@@ -83,11 +94,9 @@ export async function act(me: Me, id: string, verb: Verb, instruction = ""): Pro
 export async function message(me: Me, id: string): Promise<ActResult> {
   if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
   const saved = await db().getLead(me.org.id, id);
-  if (saved?.draft && saved.status === "contacted" && saved.sends?.at(-1)?.text.startsWith(saved.draft)) {
-    // That message has gone already: start the follow-up from a short standard one.
-    Object.assign(saved, followUpMail(saved, me.org));
-    await db().saveLead(me.org.id, saved);
-  }
+  if (saved?.doNotEmail) return { ok: false, reply: STOPPED };
+  // That message has gone already: start the follow-up from a short standard one.
+  if (saved && (await startFollowUp(saved, me.org))) await db().saveLead(me.org.id, saved);
   if (saved?.draft) return { ok: true, reply: "", message: await viewOf(saved, me.org) };
   return act(me, id, "pitch");
 }
@@ -122,6 +131,7 @@ export async function sent(me: Me, id: string, edits: { subject?: string; draft?
   const own = await owned(me, id, "the sent message");
   if (!own?.lead.draft) return notListed;
   const { lead } = own;
+  if (lead.doNotEmail) return { ok: false, reply: STOPPED };
   if (recordSent(lead, me.org, me.userId, (await viewOf(lead, me.org)).email)) {
     await own.save();
     await db().addUsage(me.org.id, "sent");
@@ -133,10 +143,65 @@ export async function sent(me: Me, id: string, edits: { subject?: string; draft?
 export async function remind(me: Me, id: string, days: number): Promise<ActResult> {
   if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
   const own = await owned(me, id, "the reminder");
-  if (!own || own.lead.status !== "contacted") return notListed;
+  if (!own || !(own.lead.status === "contacted" || own.lead.checkInAt)) return notListed;
   remindIn(own.lead, days);
   await own.save();
   return { ok: true, reply: days ? `We'll remind you in ${days === 1 ? "1 day" : `${days} days`}.` : "No more reminders for this venue." };
+}
+
+/** "They replied": records what the venue said, does the next thing, and suggests an answer. */
+export async function replied(me: Me, id: string, outcome: Outcome): Promise<ReplyResult> {
+  if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
+  const own = await owned(me, id, "the reply");
+  if (!own || !canReply(own.lead)) return notListed;
+  const { lead } = own;
+  if (recordReply(lead, outcome, me.userId)) await own.save();
+  const view = await viewOf(lead, me.org);
+  const text = standardAnswer(outcome);
+  const asked = lead.sends?.at(-1)?.subject;
+  return {
+    ok: true,
+    reply: OUTCOMES[outcome].next,
+    answer: text ? { subject: `Re: ${asked ?? view.subject}`, text, to: view.email } : null,
+    signOff: view.signOff,
+  };
+}
+
+/** Reads a pasted reply and suggests what it means. Saves nothing: the member confirms with `replied`. */
+export async function read(me: Me, id: string, text: string): Promise<ReplyResult> {
+  if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
+  const lead = await db().getLead(me.org.id, id);
+  if (!lead || !canReply(lead)) return notListed;
+  const reading = await readReply(me.org, lead, text);
+  return { ok: true, reply: reading.outcome ? "" : "We couldn't tell what they meant. Pick the closest one.", reading };
+}
+
+/** Takes back the reply just recorded for this venue, and only that. */
+export async function unreply(me: Me, id: string): Promise<ActResult> {
+  if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
+  const s = await db().getSearch(me.org.id, me.userId);
+  const u = s.undo;
+  const lead = await db().getLead(me.org.id, id);
+  if (!lead || !u?.lead || u.lead.id !== id || u.label !== "the reply" || Date.now() - Date.parse(u.at) > UNDO_MS)
+    return { ok: false, reply: "That can't be undone any more. You can still move the venue to another stage." };
+  s.undo = undefined;
+  await Promise.all([db().saveLead(me.org.id, undoReply(lead, u.lead)), db().saveSearch(me.org.id, me.userId, s)]);
+  return { ok: true, reply: `Undone. ${lead.company} is back to ${STAGE_WORD[lead.status]}.` };
+}
+
+const ADDRESS = /^[^\s@<>",;:]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+/** The better address a venue gave: the next message goes there. */
+export async function newContact(me: Me, id: string, email: string): Promise<ActResult> {
+  if (!access(me.org).ok) return { ok: false, reply: blockedMessage(me.org) };
+  const to = email.trim().toLowerCase();
+  if (!ADDRESS.test(to) || to.length > 200) return { ok: false, reply: "That doesn't look like an email address. Check it and try again." };
+  const lead = await db().getLead(me.org.id, id);
+  if (!lead || !canReply(lead)) return notListed;
+  if (lead.doNotEmail) return { ok: false, reply: STOPPED };
+  if ((await blockedEmails(me.org.id)).has(to)) return { ok: false, reply: "That address asked not to be emailed, or doesn't work." };
+  // "Undo" still takes back the reply and this together.
+  await db().saveLead(me.org.id, writeTo(lead, to));
+  return { ok: true, reply: `Saved. Your next message to ${lead.company} will go to ${to}.` };
 }
 
 /**
@@ -152,6 +217,7 @@ export async function stopEmailing(me: Me, id: string, why: "asked" | "bounced")
   if (!lead || !email) return notListed;
   await db().suppress(me.org.id, email);
   if (why === "asked") {
+    lead.doNotEmail = { at: new Date().toISOString(), emails: [email.toLowerCase()] };
     await db().saveLead(me.org.id, markStatus(lead, "lost"));
     return { ok: true, reply: `We won't show ${email} again, and ${lead.company} is now under Not now.` };
   }

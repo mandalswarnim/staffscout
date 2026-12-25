@@ -3,9 +3,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { changed } from "../../use-dash.ts";
 import MessageSheet, { type Target } from "../../message-sheet.tsx";
+import ReplySheet from "../../reply-sheet.tsx";
 import { moveTo, post } from "../../act.tsx";
 import { telHref } from "../../format.ts";
-import { Mail as IconMail, Phone as IconPhone } from "lucide-react";
+import { Mail as IconMail, MessageSquareReply, Phone as IconPhone } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import type { DashData, VenueRow } from "../../types.ts";
 
@@ -17,6 +18,8 @@ type Props = {
   email?: string;
   status: VenueRow["status"];
   can: boolean;
+  /** It has been contacted, so it can have replied. */
+  canReply: boolean;
   /** When the next follow-up is due, once contacted. */
   next?: string | null;
   /** A message has been sent, so its address can be reported. */
@@ -24,13 +27,14 @@ type Props = {
   profile: DashData["profile"];
 };
 
-export default function Actions({ id, company, phone, email, status, can, next, emailed, profile }: Props) {
+export default function Actions({ id, company, phone, email, status, can, canReply, next, emailed, profile }: Props) {
   const [open, setOpen] = useState<Target | null>(null);
+  const [replied, setReplied] = useState<Target | null>(null);
   const [note, setNote] = useState("");
   const router = useRouter();
   if (!can)
     return (
-      <p className="block text-sm text-muted-foreground">Choose a plan in Settings to message and call venues.</p>
+      <p className="block text-sm text-muted-foreground">You need an active trial or plan to message and call venues.</p>
     );
   const done = status === "won" || status === "lost";
   // Messages go to venues not yet talking to you; once they reply, a call is the next step.
@@ -54,6 +58,11 @@ export default function Actions({ id, company, phone, email, status, can, next, 
             <IconMail /> {status === "contacted" ? "Write a follow-up" : "Write message"}
           </Button>
         )}
+        {canReply && (
+          <Button type="button" variant={status === "contacted" ? "secondary" : "outline"} onClick={() => setReplied({ id, company })}>
+            <MessageSquareReply /> {status === "contacted" ? "They replied" : "They replied again"}
+          </Button>
+        )}
         {phone && (
           <Button asChild variant={write ? "outline" : "default"}>
             <a href={telHref(phone)}>
@@ -70,10 +79,10 @@ export default function Actions({ id, company, phone, email, status, can, next, 
           </Button>
         )}
       </div>
-      {status === "contacted" && (
+      {(status === "contacted" || next) && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">
-            {next ? `Follow up on ${new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.` : "No follow-up planned."} Remind me in
+            {next ? `${status === "contacted" ? "Follow up" : "Check in"} on ${new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.` : "No follow-up planned."} Remind me in
           </span>
           {([[3, "3 days"], [7, "1 week"], [14, "2 weeks"]] as const).map(([days, label]) => (
             <Button key={days} type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => tell({ verb: "remind", days })}>
@@ -89,9 +98,6 @@ export default function Actions({ id, company, phone, email, status, can, next, 
       )}
       {emailed && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Button type="button" size="sm" variant="ghost" className="max-md:h-11" onClick={() => tell({ verb: "stop", why: "asked" })}>
-            They asked us not to email
-          </Button>
           <Button type="button" size="sm" variant="ghost" className="max-md:h-11" onClick={() => tell({ verb: "stop", why: "bounced" })}>
             The email bounced
           </Button>
@@ -102,6 +108,17 @@ export default function Actions({ id, company, phone, email, status, can, next, 
           {note}
         </p>
       )}
+      <ReplySheet
+        target={replied}
+        onClose={() => {
+          setReplied(null);
+          router.refresh();
+        }}
+        onMessage={(t) => {
+          setReplied(null);
+          setOpen(t);
+        }}
+      />
       <MessageSheet
         target={open}
         profile={profile}

@@ -14,7 +14,7 @@ import { CSS_BEZIER, DRAW, useDrawOnce } from "./draw-once.ts";
 
 const config = {
   hiring: { label: "Hiring", color: "var(--chart-1)" },
-  new: { label: "New opening", color: "var(--chart-2)" },
+  new: { label: "Opening or change", color: "var(--chart-2)" },
   event: { label: "Events", color: "var(--chart-3)" },
 } satisfies ChartConfig;
 const KEYS = ["hiring", "new", "event"] as const;
@@ -28,7 +28,7 @@ const long = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("e
 function TrendChart({ days, sum }: { days: Day[]; sum: number }) {
   const [draw, done] = useDrawOnce("venue-trend");
   return (
-    <ChartContainer config={config} className="aspect-auto h-64 w-full md:h-72" role="img" aria-label={`Venues that need staff over the last ${days.length} days: ${sum} in all. Switch to Table for the numbers.`}>
+    <ChartContainer config={config} className="aspect-auto h-64 w-full md:h-72" role="img" aria-label={`Venues that may need staff over the last ${days.length} days: ${sum} in all. Switch to Table for the numbers.`}>
       <AreaChart data={days} margin={{ top: 4, left: -16, right: 8 }}>
         <CartesianGrid vertical={false} strokeOpacity={0.6} />
         <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} tickFormatter={(v: string) => (v === days[days.length - 1]?.day ? "Today" : short(v))} />
@@ -50,7 +50,7 @@ export default function VenueTrend({ days, className }: { days: Day[]; className
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle>Venues that need staff</CardTitle>
+        <CardTitle>Venues that may need staff</CardTitle>
         <CardDescription>By day, over the last {days.length} days. {sum} in all.</CardDescription>
         <CardAction>
           <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(v) => v && setView(v as "chart" | "table")} aria-label="Show as">
