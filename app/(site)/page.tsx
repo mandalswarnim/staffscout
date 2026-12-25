@@ -21,7 +21,7 @@ const STEPS = [
   {
     you: "hotels in Soho",
     what: "Say what you staff and where.",
-    then: "StaffScout looks through the London venues it checks every night: newly registered places, event venues, and venues advertising jobs on their own websites. It ranks them by how likely they are to need staff, and tells you why each one is on the list.",
+    then: "StaffScout looks through the London venues it checks every night: newly registered places, and venues whose own websites show jobs, events, openings or refurbishments. It ranks them by how likely they are to need staff, and tells you why each one is on the list.",
   },
   {
     you: "pitch 1",
@@ -43,7 +43,7 @@ const STEPS = [
 const FAQ = [
   {
     q: "Where do the venues come from?",
-    a: "Public sources: the Food Standards Agency’s hygiene register, Companies House, OpenStreetMap’s map of event venues, and venues’ own websites, including the jobs they advertise there. Every venue shows its source and the date, so you can check it before you call.",
+    a: "Public sources: the Food Standards Agency’s hygiene register, Companies House, OpenStreetMap’s map of hospitality and event venues, and venues’ own websites, including the jobs, events, openings and refurbishments they announce there. Every venue shows its source and the date, so you can check it before you call.",
   },
   {
     q: "Is every venue definitely hiring?",

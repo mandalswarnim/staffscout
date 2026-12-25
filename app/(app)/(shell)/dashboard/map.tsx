@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ATTRIBUTION, fit, unworld, view, world, type Pt } from "@/lib/tiles.ts";
+import { MapCredit } from "@/components/app/data-credit.tsx";
+import { fit, unworld, view, world, type Pt } from "@/lib/tiles.ts";
 import { directions } from "./format.ts";
 
 // Maps drawn as SVG from map tiles: no map library, no inline styles.
@@ -36,22 +37,24 @@ export function MiniMap({
   const { ref, seen } = useSeen<HTMLAnchorElement>();
   const v = view(at, zoom, w, h);
   return (
-    <a
-      ref={ref}
-      className="relative block overflow-hidden rounded-xl border"
-      href={directions(at)}
-      target="_blank"
-      rel="noreferrer"
-      aria-label={`Map of ${label}: open directions`}
-    >
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-        {seen &&
-          v.tiles.map((t) => <image key={t.key} href={t.url} x={t.x} y={t.y} width={v.size} height={v.size} />)}
-        <circle className="fill-primary/30" cx={w / 2} cy={h / 2} r="14" />
-        <circle className="fill-primary stroke-background" cx={w / 2} cy={h / 2} r="6" />
-      </svg>
-      <span className="absolute bottom-0 right-0 bg-background px-1 text-xs">{ATTRIBUTION}</span>
-    </a>
+    <div className="relative overflow-hidden rounded-xl border">
+      <a
+        ref={ref}
+        className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        href={directions(at)}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`Map of ${label}: open directions`}
+      >
+        <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+          {seen &&
+            v.tiles.map((t) => <image key={t.key} href={t.url} x={t.x} y={t.y} width={v.size} height={v.size} />)}
+          <circle className="fill-primary/30" cx={w / 2} cy={h / 2} r="14" />
+          <circle className="fill-primary stroke-background" cx={w / 2} cy={h / 2} r="6" />
+        </svg>
+      </a>
+      <MapCredit />
+    </div>
   );
 }
 
@@ -173,7 +176,7 @@ export function LeadMap({
           −
         </button>
       </div>
-      <span className="absolute bottom-0 right-0 bg-background px-1 text-xs">{ATTRIBUTION}</span>
+      <MapCredit />
     </div>
   );
 }
