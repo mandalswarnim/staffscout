@@ -1,6 +1,7 @@
 // Who tries StaffScout, who uses it and who pays: `npm run usage`. Counts from our own tables only,
 // for the founder. No message text, venue or member details, and nothing leaves this machine.
 import { neon } from "@neondatabase/serverless";
+import { ENOUGH_FOR_RATE, replyStats, type Row } from "../lib/replies.ts";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -33,3 +34,26 @@ console.log(
     `sent one ${n((a) => a.sent > 0)}, got a reply ${n((a) => a.replied > 0)}, paying ${n((a) => a.plan === "active")}`,
 );
 console.log(`AI this month: $${ai.usd.toFixed(2)} over ${ai.calls} calls`);
+
+// Which messages get answered, over every agency. Only the reason, the message's number, the kind of
+// venue and the outcome leave the database: never the text, the venue or an address.
+const messages = await sql`
+  select data->>'sector' as sector,
+    (select coalesce(jsonb_agg(jsonb_build_object('at', s->'at', 'reason', s->'reason', 'followUp', s->'followUp') order by n), '[]')
+      from jsonb_array_elements(data->'sends') with ordinality as x(s, n)) as sends,
+    (select coalesce(jsonb_agg(jsonb_build_object('sentAt', r->'sentAt', 'outcome', r->'outcome') order by n), '[]')
+      from jsonb_array_elements(coalesce(data->'replies', '[]')) with ordinality as x(r, n)) as replies
+  from leads where org_id <> 'demo' and jsonb_typeof(data->'sends') = 'array'`;
+// SQL gives null where a message was saved before these were recorded.
+const known = JSON.parse(JSON.stringify(messages), (_, v) => v ?? undefined) as Parameters<typeof replyStats>[0];
+const r = replyStats(known);
+console.log(`\nMessages marked as sent: ${r.sent}. Answered: ${r.replied}.${r.sent < ENOUGH_FOR_RATE ? " Too few to compare." : ""}`);
+const table = (title: string, rows: Row[]) => {
+  if (!rows.length) return;
+  console.log(title);
+  console.table(rows.map(({ label, sent, replied }) => ({ " ": label, sent, replied })));
+};
+table("By reason", r.byReason);
+table("By venue type", r.byVenue);
+table("By message", r.byStep);
+if (r.outcomes.length) console.log(`What they said: ${r.outcomes.map((o) => `${o.label} ${o.count}`).join(", ")}`);
