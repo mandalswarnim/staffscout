@@ -191,6 +191,9 @@ export function openingLine(lead: Pick<Lead, "company" | "newestAd" | "signals">
       const title = eventName(r.signal!.title, lead.company);
       const day = WEEKDAY.format(new Date(at));
       if (!title) return `I saw that ${name} has an event coming up on ${day}.`;
+      // The day is not the event: "New Year's Eve is coming up" tells a venue nothing.
+      const night = title.match(/^(?:nye|new year(?:['’]?s)?\s+(eve|day))(?:\s+(?:event|celebrations?))?$/i);
+      if (night) return `I saw that ${name} has a New Year’s ${/day/i.test(night[1] ?? "") ? "Day" : "Eve"} event.`;
       // "The Barrow Court Winter Ball is coming up", not "...at Barrow Court" as well.
       if (name !== "your venue" && ` ${bare(title)} `.includes(` ${bare(name)} `)) {
         return `I saw that ${theEvent(title, lead.company).replace(/^The /, "the ")} is coming up on ${day}.`;
@@ -247,7 +250,7 @@ function whenOf(s: Signal, now: number): string {
   const day = SHORT.format(new Date(s.at));
   if (s.kind === "hiring") return `${s.observed ? "First seen" : "Posted"} ${day}`;
   if (s.kind === "event") return Date.parse(s.at) < now - DAY / 2 ? `Was on ${day}` : `On ${day}`;
-  if (s.kind === "venue") return `Checked ${day}`;
+  if (s.kind === "venue") return `${s.observed ? "First seen" : "Checked"} ${day}`;
   return s.source === "companies-house" ? `Registered ${day}` : `First seen ${day}`;
 }
 

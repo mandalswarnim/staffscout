@@ -118,3 +118,12 @@ test("the map credit and the licence link stay where venue data is shown", () =>
   const privacy = read("app/(site)/privacy/page.tsx");
   for (const said of [/hotels, pubs, bars, restaurants/, /rooms or capacity/, /mapped for it on OpenStreetMap/, /refurbish/, /domain can receive mail/]) assert.match(privacy, said);
 });
+
+test("New Year's Eve is named as the venue's event, not as a date that is coming up", () => {
+  const nye = (title: string) => templatePitch(lead("Maple Yard", "restaurant", sig("event", "website", title, -9)), all);
+  for (const title of ["New Year's Eve", "New Year’s Eve at Maple Yard", "NYE"]) assert.match(nye(title), /I saw that Maple Yard has a New Year’s Eve event\./, title);
+  assert.match(nye("New Year's Day"), /has a New Year’s Day event\./);
+  assert.match(nye("New Year's Eve Silent Disco"), /I saw that New Year's Eve Silent Disco is coming up at Maple Yard on/);
+  const [seen] = proofOf({ ...lead("Maple Yard", "restaurant", { ...sig("venue", "osm", "Restaurant", 1), observed: true }) });
+  assert.match(seen.when, /^First seen/);
+});
