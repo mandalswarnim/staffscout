@@ -74,6 +74,7 @@ export type Signal = {
   ref: string;
   title: string; // job title, "Awaiting first hygiene inspection", event name...
   at: string; // ISO: when posted / registered / when the event happens
+  observed?: true;
   url?: string;
 };
 

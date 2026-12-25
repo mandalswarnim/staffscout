@@ -54,7 +54,7 @@ test("first messages say only what the signals and the agency's profile support"
   const wrongTrade = templatePitch(lead({ signals: [ad("Head Chef", 1)] }), guards);
   assert.doesNotMatch(wrongTrade, /event staff|cover shifts/, "never offers what the agency doesn't supply");
   assert.doesNotMatch(templatePitch(lead({ signals: [{ kind: "new", source: "fsa", ref: "f", title: "New", at: at(95) }] }), chefs), /opening|to begin with/, "an old registration isn't news");
-  assert.match(templatePitch(lead({ signals: [{ kind: "new", source: "a-new-source", ref: "f", title: "New", at: at(3) }] }), chefs), /listed as new/);
+  assert.match(templatePitch(lead({ signals: [{ kind: "new", source: "a-new-source", ref: "f", title: "New", at: at(3) }] }), chefs), /I came across Fennel Yard while looking at venues in London[^]*Do you ever use temporary staff\?/, "an unknown kind of news is left neutral");
 });
 
 test("an AI edit can't add claims, however it types an apostrophe, and keeps the offer and the question", async (t) => {
@@ -82,4 +82,15 @@ test("an AI edit can't add claims, however it types an apostrophe, and keeps the
   out = `${opening}We supply temporary chefs.\n\nHope that might be useful.`;
   assert.match(await draftPitch({ ...lead }, p, "friendlier"), /\?$/);
   assert.doesNotMatch(await draftPitch({ ...lead }, p, "remove the question"), /\?/);
+});
+
+test("a rewording can't guess about the venue or compare it with others", () => {
+  for (const guess of [
+    "It's common for places like yours to need extra hands at peak times.",
+    "This could ease the transition while you build your team.",
+    "Would you need support on the night?",
+    "Hope things are going well with the work.",
+    "We can help keep things running smoothly.",
+    "We could step in while you find someone permanent.",
+  ]) assert.equal(dropClaims(`We supply bar staff. ${guess}`, "Bar staff"), "We supply bar staff.", guess);
 });

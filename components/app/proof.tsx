@@ -11,20 +11,17 @@ export default function ProofList({ proof }: { proof: Proof[] }) {
         return (
           <li key={p.key} className="wrap-anywhere">
             <span className="font-medium">
-              {p.kind}: {p.title}
+              {p.kind.toLowerCase() === p.title.toLowerCase() ? p.title : `${p.kind}: ${p.title}`}
             </span>
-            <span className="block text-sm text-muted-foreground">
-              {[p.when, href ? "" : p.source].filter(Boolean).join(" · ")}
+            <span className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+              <span>{[p.when, href ? "" : p.source].filter(Boolean).join(" · ")}</span>
               {href && (
-                <>
-                  {p.when && " · "}
-                  <a className="inline-flex items-center text-primary underline underline-offset-4 max-md:min-h-11" href={href} target="_blank" rel="noreferrer">
-                    See it on {p.source}
-                    <span className="sr-only">: {p.title} (opens in a new tab)</span>
-                  </a>
-                </>
+                <a className="inline-flex items-center text-primary underline underline-offset-4 max-md:min-h-11" href={href} target="_blank" rel="noreferrer">
+                  See it on {p.source}
+                  <span className="sr-only">: {p.title} (opens in a new tab)</span>
+                </a>
               )}
-              {p.old && <span className="block">It may be filled by now.</span>}
+              {p.old && <span className="basis-full">It may be filled by now.</span>}
             </span>
           </li>
         );

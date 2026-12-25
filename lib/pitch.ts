@@ -2,7 +2,7 @@ import type { Lead, Profile } from "./types.ts";
 import { nameMask, redact } from "./privacy.ts";
 import { complete } from "./llm.ts";
 import { whoToAsk } from "./people.ts";
-import { list, openingLine, reasonOf, safeText, venueName, type Reason } from "./reason.ts";
+import { eventName, eventPlace, list, noticeOf, openingLine, placeOf, reasonOf, theEvent, venueName, type Place, type Reason } from "./reason.ts";
 
 // The messages. Each opens with the reason we're writing, says who we are and makes one offer, then
 // asks one easy question (docs/MESSAGES_THAT_GET_REPLIES.md says why). What we say about the venue
@@ -33,6 +33,7 @@ const SUPPLY: [role: string, says: RegExp, name: string][] = [
   ["chef", /\bchefs?\b|\bcooks?\b/i, "chefs"],
   ["porter", /\bporters?\b|\bkps?\b/i, "kitchen porters"],
   ["waiter", /\bwait(ing|ers?|ress(es)?)\b|front of house|\bfoh\b/i, "waiting staff"],
+  ["foh", /front of house|\bfoh\b/i, "front of house staff"],
   ["bartender", /\bbar (staff|teams?)\b|\bbartenders?\b|\bmixolog/i, "bar staff"],
   ["housekeeping", /\bhousekeep|\broom attendants?\b|\bcleaners?\b/i, "housekeeping staff"],
   // Not "event security", nor "bar staff for events".
@@ -47,6 +48,18 @@ const USUAL: Record<Lead["sector"], string[]> = {
   security: ["security", "bartender"],
   other: [],
 };
+// Who a place needs on the day of an event: a theatre has a foyer and a bar, not a banquet.
+const EVENT_DAY: Record<Place | Lead["sector"], string[]> = {
+  stage: ["foh", "bartender", "events", "security"],
+  club: ["security", "bartender"],
+  pub: ["bartender", "waiter", "chef", "porter", "events", "security"],
+  hall: ["events", "waiter", "bartender", "chef", "security"],
+  hotel: ["events", "waiter", "bartender", "chef", "housekeeping", "security"],
+  restaurant: ["waiter", "chef", "bartender", "porter", "events", "security"],
+  events: ["events", "waiter", "bartender", "security"],
+  security: ["security", "bartender", "events"],
+  other: ["events", "waiter", "bartender", "security"],
+};
 
 type Offer = {
   /** "chefs and kitchen porters" */
@@ -55,15 +68,18 @@ type Offer = {
   fits: boolean;
 };
 
-export function offerFor(lead: Pick<Lead, "sector">, p: Who, r: Reason): Offer {
+export function offerFor(lead: Pick<Lead, "sector" | "company" | "signals">, p: Who, r: Reason): Offer {
   const own = SUPPLY.filter(([, says]) => says.test(p.pitch));
   const name = (role: string, label: string) => (role === "security" && /\bSIA\b/i.test(p.pitch) ? "SIA-licensed security" : label);
-  const wanted = r.roles.length ? r.roles : r.kind === "event" || r.kind === "venue" ? (lead.sector === "security" ? ["security", ...USUAL.events] : USUAL.events) : USUAL[lead.sector];
+  const forEvents = r.kind === "event" || (r.kind === "venue" && eventPlace(r.signal!.title));
+  const place = placeOf(lead);
+  const wanted = r.roles.length ? r.roles : forEvents || place === "stage" ? EVENT_DAY[place ?? lead.sector] : USUAL[lead.sector];
   const match = own.filter(([role]) => wanted.includes(role)).sort((a, b) => wanted.indexOf(a[0]) - wanted.indexOf(b[0]));
-  if (match.length) return { staff: list(match.slice(0, 3).map(([role, , label]) => name(role, label))), fits: true };
+  if (match.length) return { staff: list(match.slice(0, forEvents ? 2 : 3).map(([role, , label]) => name(role, label))), fits: true };
   // "A hospitality staffing agency" covers a kitchen or a bar without naming either.
   if (/\bhospitality\b/i.test(p.pitch) && !(wanted.length && wanted.every((w) => w === "security"))) return { staff: "hospitality staff", fits: true };
-  if (own.length) return { staff: list(own.slice(0, 3).map(([role, , label]) => name(role, label))), fits: false };
+  const rest = own.filter(([role]) => role !== "foh");
+  if (rest.length) return { staff: list(rest.slice(0, 3).map(([role, , label]) => name(role, label))), fits: false };
   return { staff: "temporary staff", fits: !p.pitch.trim() };
 }
 
@@ -84,12 +100,26 @@ function offerAndAsk(lead: Lead, p: Who, r: Reason): { offer: string; ask: strin
       return r.old
         ? { offer: `If you're still looking, we supply ${staff}${and} could cover shifts in the meantime.`, ask: "Is the job still open?" }
         : { offer: `${we}${and} could cover shifts while you recruit.`, ask: "Would cover be useful in the meantime?" };
-    case "new":
+    case "new": {
+      const notice = noticeOf(r.signal!);
+      if (!notice && !["fsa", "companies-house"].includes(r.signal!.source)) return { offer: `${we} for ${BUSY[lead.sector]}.`, ask: "Do you ever use temporary staff?" };
       if (r.old) return { offer: `${we} for ${BUSY[lead.sector]}.`, ask: "Do you ever need extra staff?" };
-      return { offer: `${we}, which can help while you put your own team together.`, ask: "Do you expect to need extra staff to begin with?" };
+      if (notice === "opening") return { offer: `${we}, which can help while you put your own team together.`, ask: "Do you expect to need extra staff for the opening?" };
+      if (r.signal!.source === "companies-house") return { offer: `${we}, which can help while you put your own team together.`, ask: "Do you expect to need extra staff to begin with?" };
+      return {
+        offer: `${we}, for one-off shifts or longer cover.`,
+        ask:
+          notice === "reopening" ? "Do you expect to need extra staff for the reopening?"
+          : notice === "reopened" ? "Do you need any extra staff now it's open again?"
+          : notice === "refurbishment" ? "Do you expect to need extra staff once it's finished?"
+          // Waiting for a first inspection: a new place, or an old one under a new owner.
+          : "Do you expect to need extra staff over the next few weeks?",
+      };
+    }
     case "event":
       return { offer: `${we}, including for one-off dates.`, ask: "Do you need any extra staff for it?" };
     case "venue":
+      if (!eventPlace(r.signal!.title)) return { offer: `${we} for ${BUSY[lead.sector]}.`, ask: "Do you ever use temporary staff?" };
       return { offer: `${we} for ${BUSY[lead.sector]}.`, ask: "Do you use temporary staff for your events?" };
     default:
       return { offer: `${we} for ${BUSY[lead.sector]}.`, ask: "Do you ever use temporary staff?" };
@@ -148,8 +178,8 @@ export function followUpMail(lead: Lead, p: Who, fresh?: Reason, now = Date.now(
   }
   const price = `If you reply with the role, the day and the hours, I'll send you a price for that shift`;
   if (r.kind === "event" && Date.parse(r.signal!.at) - now > DAY) {
-    const title = safeText(r.signal!.title);
-    return write(`It's ${from} again, about ${title || `your event`}. ${price.replace("the role, the day and the hours", "the roles and hours").replace("that shift", "the day")}, so you have it to hand.`, "Which roles are hardest to fill?");
+    const title = eventName(r.signal!.title, lead.company);
+    return write(`It's ${from} again, about ${title ? theEvent(title, lead.company) : "your event"}. ${price.replace("the role, the day and the hours", "the roles and hours").replace("that shift", "the day")}, so you have it to hand.`, "Which roles are hardest to fill?");
   }
   if (r.kind === "hiring" && fits && r.jobs.length) {
     return write(`It's ${from} again, about the ${list(r.jobs)} ${r.jobs.length > 1 ? "jobs" : "job"}. ${price}.`, "Is there a shift that's hard to cover?");
@@ -162,10 +192,10 @@ export function followUpMail(lead: Lead, p: Who, fresh?: Reason, now = Date.now(
 // Claims about the agency or its staff that nobody has told us are true. Allowed only when the same
 // words are in the agency's profile, or in what the member themselves asked for or wrote.
 const CLAIMS =
-  /\b(vetted|vetting|screened|background.check\w*|dbs|insured|insurance|accredited|award\w*|experienced|experts?|expertise|specialis\w+|skilled|qualified|qualifications|trained|professional\w*|reliab\w+|trusted|dependable|proven|track record|reputation|high.quality|top.quality|quality|best|leading|guarantee\w*|all (of )?our (staff|chefs|team|candidates)|every (one|member) of our|available|availability|ready to (start|go|work)|standing by|on standby|immediate\w*|instant\w*|right away|straight ?away|asap|same.day|next.day|short notice|last.minute|24.?7|around the clock|quick\w*|fast|rapid\w*|at speed|seamless\w*|free trial|no (fee|obligation|commitment|contract|cost)s?|discount\w*|cheap\w*|afford\w*|competitive|lowest|flexible|clients?|customers?|venues? like yours|similar (venues?|places?|hotels?|restaurants?|businesses)|other (venues?|hotels?|restaurants?|bars?|places?)|nearby|we('ve| have) (worked|helped|supplied|supported|placed|provided|covered)|we('re| are) (already|currently|supporting|working|helping)|we (help|support|work with) (\w+ )?(venues?|hotels?|restaurants?|bars?|pubs?|clubs?|kitchens?|teams?|events?|businesses|places?)|already (work|supply)\w*|for years|years|experience|network|pool|large|local)\b/gi;
+  /\b(vetted|vetting|screened|background.check\w*|dbs|insured|insurance|accredited|award\w*|experienced|experts?|expertise|specialis\w+|skilled|qualified|qualifications|trained|professional\w*|reliab\w+|trusted|dependable|proven|track record|reputation|high.quality|top.quality|quality|best|leading|guarantee\w*|all (of )?our (staff|chefs|team|candidates)|every (one|member) of our|available|availability|ready to (start|go|work)|standing by|on standby|immediate\w*|instant\w*|right away|straight ?away|asap|same.day|next.day|short notice|last.minute|24.?7|around the clock|quick\w*|fast|rapid\w*|at speed|seamless\w*|free trial|no (fee|obligation|commitment|contract|cost)s?|discount\w*|cheap\w*|afford\w*|competitive|lowest|flexible|clients?|customers?|\w+ like (yours|you)|smooth\w*|similar (venues?|places?|hotels?|restaurants?|businesses)|other (venues?|hotels?|restaurants?|bars?|places?)|nearby|we('ve| have) (worked|helped|supplied|supported|placed|provided|covered)|we('re| are) (already|currently|supporting|working|helping)|we (help|support|work with) (\w+ )?(venues?|hotels?|restaurants?|bars?|pubs?|clubs?|kitchens?|teams?|events?|businesses|places?)|already (work|supply)\w*|for years|years|experience|network|pool|large|local)\b/gi;
 // Things about the venue no signal tells us, and pretending to know them.
 const FAMILIAR =
-  /\b(congrat\w*|great to (see|hear)|love (your|what|the)|(big )?fan of|admire\w*|impressed|exciting|as (we )?(discussed|agreed|mentioned)|last time|our (call|chat|conversation)|nice to (meet|speak)|you('re| are| must be) (struggling|understaffed|short.?staffed|stretched|busy)|sounds like you|off the ground|^(with|given|as|since|now that) (the|your|you|how|that)\b|around the corner|your (grand )?opening|footfall|short.?staffed|understaffed|how busy|i'm guessing|looking forward to|take the pressure|ease the pressure|(just|recently|newly|now) open(ed)?|grand opening|opening (soon|night|day)|new owners?|expanding|growing)\b/gi;
+  /\b(congrat\w*|great to (see|hear)|love (your|what|the)|(big )?fan of|admire\w*|impressed|exciting|as (we )?(discussed|agreed|mentioned)|last time|our (call|chat|conversation)|nice to (meet|speak)|you('re| are| must be) (struggling|understaffed|short.?staffed|stretched|busy)|sounds like you|off the ground|^(with|given|as|since|now that) (the|your|you|how|that)\b|around the corner|your (grand )?opening|footfall|short.?staffed|understaffed|how busy|i'm guessing|(it's|very|quite) common|going well|transition|permanent|disruption|(on|for|that) (the )?night|looking forward to|take the pressure|ease the pressure|(just|recently|newly|now) open(ed)?|grand opening|opening (soon|night|day)|new owners?|expanding|growing)\b/gi;
 /** A promise about when: "we can start tomorrow". Asking "could we talk this week?" isn't one. */
 const WHEN = /\b(today|tomorrow|tonight|soon|this (week|weekend|month)|next (week|weekend|month)|from (now|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi;
 const COMMITS = /\b(confirmed?|booked|(i|we)('ll| will) (send|have|get|bring) (you )?(\w+ )?(someone|staff|chefs?|people|over)|contract|deposit|invoice)\b/gi;
@@ -288,7 +318,7 @@ function topic(lead: Lead, p: Who, r: Reason): string {
   const { staff, fits } = offerFor(lead, p, r);
   if (lead.referred) return `temporary staff for ${name}`;
   if (r.kind === "hiring" && fits && r.jobs[0]) return `${r.jobs[0]} cover ${name === "your venue" ? "while you recruit" : `at ${name}`}`;
-  if (r.kind === "event" && fits) return `staff for ${safeText(r.signal!.title, 40) || `your event at ${name}`}`;
+  if (r.kind === "event" && fits) return `staff for ${eventName(r.signal!.title, lead.company).slice(0, 41).replace(/^.{41}$/, "") || `your event at ${name}`}`;
   return `${staff} for ${name}`;
 }
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

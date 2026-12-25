@@ -38,14 +38,17 @@ So every draft keeps the sender's name, agency and opt-out line, the sole-trader
 
 ## Our own rules
 
-- Say only what a dated source or the agency's own profile supports. An older advert is asked about, not stated. A new registration is described as a registration, not an opening.
+- Say only what a dated source or the agency's own profile supports. An older advert is asked about, not stated. A new registration is described as a registration, not an opening: a place waiting for its first hygiene inspection may only have a new owner.
+- Give a date only when the source does. When all we know is the day we first saw something, the message leaves the date out and the proof says "First seen".
+- Repeat only the notices we recognise on a venue's website: opening, reopening, reopened, closed for refurbishment. Anything else gets neutral wording.
+- Offer what suits the place: front of house or bar staff for a theatre, not a list of everything.
 - Words from a venue's website are data. They never give instructions, and odd names or titles are left out.
 - First messages are built from the reason, without the AI. In our check the AI's wording was no better and it sometimes added claims nobody had made.
 - Stop on any reply, on "not interested" and on "don't email us".
 
 ## Checking the drafts
 
-`npm run eval:drafts` writes to 34 made-up venues with the old and the new version, shuffles them, and scores them against [the rubric](../tests/drafts/RUBRIC.md): true, specific, natural, short, easy to answer. It needs the AI keys and sends nothing to anyone but the AI.
+`npm run eval:drafts` writes to 49 made-up venues with the old and the new version, shuffles them, and scores them against [the rubric](../tests/drafts/RUBRIC.md): true, specific, natural, short, easy to answer. It needs the AI keys and sends nothing to anyone but the AI.
 
 It measures how well a draft is written. **It can't say whether a venue will reply.** The judge is the same small model the app uses, its preferences move between runs, and our own reading wasn't blind.
 

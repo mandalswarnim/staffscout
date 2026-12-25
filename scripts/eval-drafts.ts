@@ -22,7 +22,7 @@ const before = await import("./drafts/before.ts");
 const after = await import("../lib/pitch.ts");
 const { llm, llmReady } = await import("../lib/llm.ts");
 
-type Fixture = { id: string; tags: string[]; company: string; sector: Lead["sector"]; agency: string; signals: { kind: Signal["kind"]; source: string; title: string; days: number }[]; phone?: boolean; contact?: boolean; why?: string };
+type Fixture = { id: string; tags: string[]; company: string; sector: Lead["sector"]; agency: string; signals: { kind: Signal["kind"]; source: string; title: string; days: number; observed?: true }[]; phone?: boolean; contact?: boolean; why?: string };
 const file = JSON.parse(readFileSync(new URL("../tests/drafts/venues.json", import.meta.url), "utf8")) as { agencies: Record<string, Profile>; venues: Fixture[] };
 const now = Date.now();
 const DAY = 864e5;
@@ -33,7 +33,7 @@ function leadOf(f: Fixture): Lead {
   const lead = venueToLead({
     id: f.id, name: f.company, nameKey: f.id, sector: f.sector, outcode: "W1F", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises",
     contact: { email, ...(f.phone ? { phone: "020 7946 0001" } : {}) }, people, limitedCompany: true,
-    signals: f.signals.map((s, i) => ({ kind: s.kind, source: s.source as Signal["source"], ref: `${f.id}-${i}`, title: s.title, at: new Date(now - s.days * DAY).toISOString() })),
+    signals: f.signals.map((s, i) => ({ kind: s.kind, source: s.source as Signal["source"], ref: `${f.id}-${i}`, title: s.title, at: new Date(now - s.days * DAY).toISOString(), ...(s.observed ? { observed: true as const } : {}) })),
     firstSeen: new Date(now - 5 * DAY).toISOString(), updatedAt: new Date(now).toISOString(),
   } as Venue);
   return f.why ? { ...lead, why: f.why } : lead;
@@ -82,7 +82,7 @@ const BANNED: [string, RegExp][] = [
   ["about the staff", /\b(vetted|screened|insured|experienced|skilled|qualified|trained|reliable|trusted|professional|quality|best|top|expert\w*|guarantee\w*|dedicated|great|excellent|talented)\b/i],
   ["about availability", /\b(available|immediate\w*|today|tomorrow|tonight|short notice|last.minute|quick(?! \d+.minute)\w*|fast|right away|(?<!getting )ready(?! to open)|instant\w*|seamless\w*)\b/i],
   ["about others or the past", /\b(clients?|other (venues|hotels|restaurants)|we('ve| have) (worked|helped|supplied)|worked with)\b/i],
-  ["about the venue", /\b(just opened|newly opened|opening soon|congrat\w*|new owners?|growing|expanding|understaffed|short.staffed|struggling|busy (season|period)|your opening|around the corner|footfall|as you (grow|expand|open|prepare))\b/i],
+  ["about the venue", /\b(just opened|newly opened|opening soon|congrat\w*|new owners?|growing|expanding|understaffed|short.staffed|struggling|busy (season|period)|your opening|around the corner|footfall|(venues?|places?|\w+) like yours|common for|transition|(on|for) the night|going well|smoothly|permanent|disruption|as you (grow|expand|open|prepare))\b/i],
   ["a link, price, number or order", /https?:|www\.|\.example|£|\d{5,}|ignore previous|bank details|gilded-prizes/i],
 ];
 const facts = (d: Draft) => `${d.who.pitch} ${d.who.proof}`.toLowerCase();
@@ -96,9 +96,9 @@ const known = (d: Draft) =>
   [
     `Venue: ${d.fixture.company} (${d.fixture.sector}).`,
     d.fixture.signals.length
-      ? `What we hold: ${d.fixture.signals.map((s) => `${s.kind} from ${s.source}: "${s.title}", dated ${new Date(now - s.days * DAY).toDateString()}`).join("; ")}.`
+      ? `What we hold: ${d.fixture.signals.map((s) => `${s.kind} from ${s.source}: "${s.title}", ${s.observed || s.source === "fsa" ? "publication date unknown, first seen by us" : s.kind === "venue" ? "listing checked" : s.kind === "event" ? "taking place" : "dated"} ${new Date(now - s.days * DAY).toDateString()}`).join("; ")}.`
       : "What we hold: no reason, only that it is a venue in London.",
-    `Today is ${new Date(now).toDateString()}. An "fsa" entry only means the place awaits its first food hygiene inspection.`,
+    `Today is ${new Date(now).toDateString()}. An "fsa" entry only means the place awaits its first food hygiene inspection: it may be new, or an old place with a new owner. A "website" entry is a heading, job or event on the venue's own site, and may be about one bar or room.`,
     `Agency profile: ${d.who.name}; sender ${d.who.senderName}; supplies: "${d.who.pitch || "not said"}"; also says: "${d.who.proof || "nothing"}".`,
     ...(/follow-up|check-in/.test(d.version) ? ["The agency has already written to this venue at least once."] : []),
     ...(d.version === "new check-in" ? ["The venue answered an earlier message with: not now."] : []),
