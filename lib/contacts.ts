@@ -218,6 +218,13 @@ const textOf = (html: string) =>
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;|&#160;/g, " ")
     .replace(/&amp;/g, "&")
+    .replace(/&rsquo;|&lsquo;|&apos;/g, "’")
+    .replace(/&ndash;|&mdash;/g, "–")
+    .replace(/&#(x[0-9a-f]{1,5}|\d{1,6});/gi, (_, n) => {
+      const code = /^x/i.test(n) ? parseInt(n.slice(1), 16) : Number(n);
+      // Never turn an entity back into markup.
+      return code >= 32 && code <= 0xffff && code !== 60 && code !== 62 ? String.fromCharCode(code) : " ";
+    })
     .replace(/\s+/g, " ");
 
 /** schema.org data many venue sites carry: telephone, email, and people. */
@@ -241,7 +248,8 @@ function jsonLd(html: string): any[] {
   return out;
 }
 
-export type Job = { observed?: boolean; title: string; at: string; url: string };
+/** `context` is the text around the title, used to tell which branch a group's job is at. Never stored. */
+export type Job = { observed?: boolean; title: string; at: string; url: string; context?: string };
 /**
  * Open jobs a venue lists on its own page, from the schema.org JobPosting data it publishes there for
  * search engines. Only roles an agency can fill, in London when the page says where, and still open.
@@ -269,50 +277,133 @@ export function jobsIn(html: string, pageUrl: string, now = Date.now()): Job[] {
 }
 
 // A short, self-contained job title. Do not pull role words out of paragraphs.
-const ROLE_TITLE = /^(?:(?:senior|junior|head|assistant|commis|sous|pastry|pizza|sushi|grill|curry|tandoori|duty|breakfast|relief|casual|night|hotel|experienced|line|demi|event|banqueting|bar|restaurant|front of house|front and back|full[ -]time|part[ -]time)\s+){0,4}(?:chefs?(?: de partie)?|cooks?|kitchen (?:porters?|assistants?|staff)|bartenders?|mixologists?|bar staff|waiting staff|waiters?(?:\s*\/\s*waitress(?:es)?)?|waitress(?:es)?|housekeep(?:ers?|ing)|room attendants?|door supervisors?|security (?:guards?|officers?)|event staff|catering assistants?|banqueting staff|front of house staff)$/i;
-const HIRING = /^(?:we(?:'re|’re| are) (?:currently )?(?:hiring|recruiting|looking for)|now hiring|vacancy|apply for)\s*[:–-]?\s*(?:an? )?/i;
+const ROLE = String.raw`(?:chefs?(?: de (?:partie|rang))?|cooks?|kitchen (?:porters?|assistants?|staff|team members?)|bartenders?|mixologists?|bar(?:\s*(?:&|and|\/)\s*floor)? (?:staff|backs?)|barbacks?|waiting staff|wait staff|waiters?|waitress(?:es)?|housekeepers?|housekeeping (?:attendants?|assistants?|staff|supervisors?)|room attendants?|door supervisors?|security (?:guards?|officers?|staff)|event staff|catering assistants?|banqueting staff|front of house (?:staff|team members?|assistants?)|foh staff|kp)`;
+const GRADE = String.raw`(?:senior|junior|head|assistant|commis|sous|pastry|pizza|pasta|sushi|grill|curry|tandoori|wok|duty|breakfast|relief|casual|night|hotel|experienced|line|demi|event|events|banqueting|bar|restaurant|full[ -]time|part[ -]time|weekend|seasonal|temporary|and|&|\/)`;
+const ROLE_TITLE = new RegExp(String.raw`^(?:${GRADE}[\s\/]+){0,5}${ROLE}(?:\s*(?:\/|&|,|and|or)\s*(?:${GRADE}[\s\/]+){0,3}${ROLE}){0,3}$`, "i");
+const HIRING = /^(?:we(?:'re|’re| are) (?:currently )?(?:hiring|recruiting|looking for|seeking)|now hiring|vacancy|apply for|position|job title|role)\s*[:;–-]?\s*(?:an? )?/i;
+const HIRING_NOW = /\b(?:current vacancies|open positions|current openings|open roles|job vacancies|latest vacancies|now hiring|we.re (?:now |currently )?hiring|we are (?:now |currently )?(?:hiring|recruiting))\b/i;
 const NO_JOBS = /\b(?:no (?:current |open |available |job )*(?:vacancies|opportunities|positions|roles|openings|jobs)|not (?:currently )?(?:hiring|recruiting)|(?:do not|don't|don't currently|don’t) have (?:any )?(?:current )?(?:vacancies|positions|openings|roles))\b/i;
 const CLOSED_JOB = /\b(?:applications? (?:have |are )?closed|(?:position|role|job) (?:has been |is )?(?:filled|closed)|expired|no longer (?:available|accepting)|vacancy closed)\b/i;
+// What a real advert says straight after its title.
+const ADVERT = /£ ?\d|per (?:hour|annum)|\bp\.?[ah]\b|salary|\bapply\b|full[ -]time|part[ -]time|permanent|\bshifts?\b|hours (?:per|a) week|we(?:'re|’re| are) (?:currently )?(?:looking|seeking|recruiting|hiring)|responsibilit|requirements?|job description|(?:years?|previous|proven) experience|send (?:us )?your cv|learn more|view (?:job|role)/i;
+const STORY = /testimonial|meet the team|our people|career journey|success stor|staff stories|employee stories|worked (?:here|with us)|career paths?|careers we offer/i;
+const OTHER_CITY = /\b(?:manchester|birmingham|leeds|liverpool|bristol|brighton|edinburgh|glasgow|cardiff|oxford|cambridge|bath|nottingham|sheffield|newcastle|dublin|paris|dubai|new york)\b/i;
+
+/** The page as short lines, split wherever the layout splits it. Forms and menus are left out. */
+function linesOf(html: string): string[] {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(nav|footer|script|style|template|noscript|form|select|svg|head)\b[^>]*>[\s\S]*?<\/\1>/gi, "\n")
+    .split(/<\/?(?:h[1-6]|p|li|ul|ol|div|a|section|article|header|main|br|tr|td|th|table|dl|dt|dd|button|summary|details|strong|b|span|time|figure|figcaption)\b[^>]*>/i)
+    .map((x) => textOf(x).trim())
+    .filter(Boolean);
+}
 
 function visibleVacancies(html: string, url: string, now: number, data: any[]): Job[] {
   const path = new URL(url).pathname;
   if (/\/(?:blog|news|menu|team|our-team|stories|archive|press)(?:\/|$)/i.test(path) ||
       data.some(x => /BlogPosting|NewsArticle/.test(x["@type"]))) return [];
-  const body = html.replace(/<(nav|footer|script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
-  const plain = textOf(body);
-  const explicit = /\b(?:current vacancies|open positions|current openings|open roles|job vacancies|now hiring|we.re hiring|we are hiring|we are recruiting)\b/i.test(plain);
-  if (!explicit && !/\/(?:careers?|jobs?|vacancies|join-us|work-with-us|join-our-team)(?:\/|$)/i.test(path)) return [];
-  if (NO_JOBS.test(plain) || /meet (?:the|our) team|staff stories|employee stories|our career paths|careers we offer|what our team say/i.test(plain)) return [];
-  const speculative = /speculative|always (?:on the lookout|looking|hiring)|talent pool|talent community|future (?:roles|openings|opportunities)|register your interest|expression of interest/i;
-  if (!explicit && speculative.test(plain)) return [];
+  const lines = linesOf(html);
+  const plain = lines.join(" ");
+  const careers = /\/(?:[a-z-]*careers?[a-z-]*|[a-z-]*jobs?|[a-z-]*vacancies|recruitment|join-?us|work-?with-?us|work-?for-?us|join-(?:our|the)-team)(?:\.\w+)?(?:\/|$)/i.test(path);
+  if (!careers && !HIRING_NOW.test(plain)) return [];
+  if (NO_JOBS.test(plain)) return [];
   const published = data.find(x => x["@type"] === "Article")?.datePublished;
   const time = published ? Date.parse(published) : now;
   if (!(time >= now - 30 * 864e5 && time <= now)) return [];
   const jobs: Job[] = [];
-  for (const m of body.matchAll(/<(h[1-6]|li|a|p|strong)\b[^>]*>([\s\S]{1,320}?)<\/\1>/gi)) {
-    const line = textOf(m[2]).trim();
-    const announcement = HIRING.test(line);
-    if (!announcement && /^(p|strong)$/i.test(m[1])) continue;
-    const title = line.replace(HIRING, "").replace(/\s*(?:[-–|:]\s*)?(?:apply now|full[ -]time|part[ -]time|required|wanted)\s*$/i, "").replace(/[!:.]+$/, "").trim();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.length > 90) continue;
+    const announced = HIRING.test(line);
+    const title = line.replace(/^[\s•*·–-]+/, "").replace(HIRING, "")
+      .replace(/\s*\((?:full|part)[ -]time[^)]*\)|\s*(?:[-–|:,]\s*)?(?:apply now|(?:full|part)[ -]time|required|wanted|needed|vacancy|x ?\d)\s*$/gi, "").replace(/[!:;.,\s]+$/, "").trim();
     if (!ROLE_TITLE.test(title)) continue;
-    const before = textOf(body.slice(Math.max(0, m.index - 240), m.index));
-    const after = textOf(body.slice(m.index + m[0].length, m.index + m[0].length + 400).split(/<(?:h[1-6]|li)\b/i)[0]);
-    if (CLOSED_JOB.test(before.slice(-45) + " " + after) || /(?:closed|filled)\b/i.test(after.slice(0, 25))) continue;
-    if (!announcement && (speculative.test(after) || /testimonial|meet the team|our people|career journey|success stor/i.test(before) ||
-        /^[\s“"‘]*I (?:love|have|started|joined|work)/i.test(after))) continue;
-    if (!announcement && !explicit && !/\/(?:careers?|jobs?|vacancies)\/?$/i.test(path) && !/apply|vacanc|open (?:positions|roles)|we.re seeking|we are looking|we.re looking|recruiting|is hiring|current jobs/i.test(plain + " " + m[0])) continue;
+    // The advert runs until the next role title, so one role's details never vouch for another.
+    const rest: string[] = [];
+    for (const next of lines.slice(i + 1, i + 14)) {
+      if (next.length <= 90 && ROLE_TITLE.test(next.replace(/[!:;.,\s]+$/, "")) && next.toLowerCase() !== line.toLowerCase()) break;
+      rest.push(next);
+    }
+    const after = rest.join(" ").slice(0, 600);
+    const before = lines.slice(Math.max(0, i - 4), i).join(" ").slice(-240);
+    if (CLOSED_JOB.test(before.slice(-45) + " " + after.slice(0, 300)) || /(?:closed|filled)\b/i.test(after.slice(0, 25))) continue;
+    if (STORY.test(before) || /^[\s“"‘]*I (?:love|have|started|joined|work)/i.test(after)) continue;
+    if (OTHER_CITY.test(line + " " + after.slice(0, 120)) && !/london/i.test(line + " " + after.slice(0, 120))) continue;
+    // A role on its own is not a vacancy: it needs an advert under it, or sits in a list headed as one.
+    const listed = HIRING_NOW.test(lines.slice(Math.max(0, i - 25), i).join(" "));
+    if (!announced && !listed && !(careers && ADVERT.test(after))) continue;
     const label = title === title.toUpperCase() ? title.toLowerCase() : title;
-    jobs.push({ title: label[0].toUpperCase() + label.slice(1), url, at: new Date(time).toISOString(), ...(!published ? { observed: true } : {}) });
+    jobs.push({ title: label[0].toUpperCase() + label.slice(1), url, at: new Date(time).toISOString(), context: `${before} ${line} ${after}`, ...(!published ? { observed: true } : {}) });
   }
   return jobs;
 }
 
 export function eventPriority(title: string) {
-  return /\b(private (?:function|party|hire|dinner)|festival|gala|christmas|new year|nye|wedding|banquet|summer party|winter ball|awards|conference|ticketed|sold out)\b/i.test(title) ? 2 : 1;
+  return /\b(private (?:function|party|hire|dinner)|festival|gala|christmas|new year(?:['’]?s)?|nye|n\.y\.e|hogmanay|wedding|banquet|party|ball|(?:winter|dinner|tea) dance|burns night|valentine['’]?s|supper club|wine dinner|awards|conference|ticketed|sold out)\b/i.test(title) ? 2 : 1;
 }
 
 export function routineEvent(title: string) {
-  return /\b(?:clubs?|class(?:es)?|masterclass(?:es)?|workshop|lessons?|quiz(?:zes)?|karaoke|weekly|every (?:week|mon|tue|wed|thu|fri|sat|sun)\w*|screening|watch (?:live|party)|live sports?|premier league|champions league|world cup|six nations|football|rugby|boxing|ufc|f1|grand prix|[a-z]+ (?:v|vs|versus)\.? [a-z]+|happy hour|open mic|bingo|bottomless brunch)\b/i.test(title);
+  return /\b(?:(?<!supper )clubs?|class(?:es)?|masterclass(?:es)?|workshop|lessons?|quiz(?:zes)?|yoga|pilates|zumba|stretch|conditioning|fitness|run club|life drawing|sunday roasts?|karaoke|weekly|every (?:week|mon|tue|wed|thu|fri|sat|sun)\w*|screening|watch (?:live|party)|live sports?|premier league|champions league|world cup|six nations|football|rugby|boxing|ufc|f1|grand prix|[a-z]+ (?:v|vs|versus)\.? [a-z]+|happy hour|open mic|bingo|bottomless brunch)\b/i.test(title);
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const DAY = String.raw`(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?`;
+const MONTH = String.raw`(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?`;
+const VISIBLE_DATE = [
+  new RegExp(String.raw`\b${DAY}(?:the )?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of )?${MONTH},?(?:\s+(20\d\d))?\b`, "gi"),
+  new RegExp(String.raw`\b${DAY}${MONTH}\s+(\d{1,2})(?:st|nd|rd|th)?\b,?(?:\s+(20\d\d))?`, "gi"),
+];
+// Events big enough to need extra staff. Everyday listings (quizzes, live sport, a set menu) are not.
+const BIG_EVENT = /\b(?:new year(?:['’]?s)? (?:eve|day)|nye|hogmanay|burns night|valentine['’]?s|lunar new year|chinese new year|festival|gala|ball|party|parties|private (?:hire|function)|wedding (?:fair|show|open)|supper club|wine dinner|tasting dinner|beer festival)\b/i;
+const NOT_AN_EVENT = /\b(?:closed|closing|closes|open(?:s|ing)? (?:hours|times?|from|until|till|as|at)|we(?:['’]re| are) open|last orders|kitchen (?:open|clos)|terms|deadline|book by|offer|gift card|voucher|delivery|collection|cookie|copyright|posted|published|blog|recipe|ideas|party (?:menu|pack|size|of|venue)|starts at|join us on|(?:be|are|is) open|pleased to|bar tab|prize|guests|approval|awarded|the odd|(?:festive|christmas) opening|sold out)\b/i;
+const HOURS = /\b\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|noon)?\s*(?:-|–|—|to|until|till)\s*(?:\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm)|late|close|midnight)\b/i;
+const FESTIVE = /\b(?:part(?:y|ies)|dinner|tasting|set menu|tickets?|djs?|live (?:music|band)|band|music|cabaret|celebrat\w+|champagne|fizz|countdown|midnight|fireworks|entertainment|£ ?\d+|courses?|lunch|roasts?)\b/i;
+
+/**
+ * Upcoming events written in a page's own words. A date counts only with a year, or with a weekday that
+ * fits this year, so last year's party still on the site is never read as this year's.
+ */
+function visibleEvents(html: string, url: string, now: number): Signal[] {
+  if (/\/(?:blog|news|press|archive|stories|recipes?)(?:s|\/|$|-)/i.test(new URL(url).pathname)) return [];
+  const lines = linesOf(html);
+  const out: Signal[] = [];
+  const today = Date.parse(new Date(now).toISOString().slice(0, 10));
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].length > 400) continue;
+    // Calendars often put the day, month and year on lines of their own.
+    const split = /^\d{1,2}(?:st|nd|rd|th)?$/.test(lines[i]) || /^[a-z]{3,9}\.?$/i.test(lines[i]) ? lines.slice(i, i + 4).join(" ") : lines[i];
+    for (const [form, pattern] of VISIBLE_DATE.entries()) for (const m of split.matchAll(pattern)) {
+      const [weekday, day, month, year] = form ? [m[1], m[3], m[2], m[4]] : [m[1], m[2], m[3], m[4]];
+      if (!weekday && !year) continue;
+      const thisYear = new Date(now).getUTCFullYear();
+      for (const y of year ? [Number(year)] : [thisYear, thisYear + 1]) {
+        const time = Date.UTC(y, MONTHS.indexOf(month.slice(0, 3).toLowerCase()), Number(day));
+        if (!(time > today && time <= today + 31 * 864e5) || new Date(time).getUTCDate() !== Number(day)) continue;
+        if (weekday && DAYS[new Date(time).getUTCDay()] !== weekday.slice(0, 3).toLowerCase()) continue;
+        // The title is the date's own line, or the nearest short line above it, or just below.
+        const near = [lines[i], lines[i - 1], lines[i + 1], lines[i - 2], lines[i + 2]].filter((x): x is string => !!x && x.length <= 110);
+        const title = near.find((x) => BIG_EVENT.test(x) && !NOT_AN_EVENT.test(x) && !routineEvent(x));
+        if (!title || NOT_AN_EVENT.test(lines[i])) continue;
+        // New Year's Eve and Day have one date each: a mismatch means the heading belongs to something else.
+        const eve = /new year(?:['’]?s)? eve|\bnye\b/i.test(title);
+        const at = new Date(time);
+        if (eve && !(at.getUTCMonth() === 11 && at.getUTCDate() === 31)) continue;
+        if (!eve && /new year(?:['’]?s)? day/i.test(title) && !(at.getUTCMonth() === 0 && at.getUTCDate() === 1)) continue;
+        // "31 December (New Year's Eve): 9am to 6pm" is opening hours. A bare "New Year's Eve" needs
+        // something festive around it, and a festive title must not be a line of hours.
+        const own = title.replace(/new year(?:['’]?s)?\s*(?:eve|day)?|\bnye\b|20\d\d/gi, "").replace(VISIBLE_DATE[0], "").replace(VISIBLE_DATE[1], "");
+        const around = lines.slice(Math.max(0, i - 3), i + 5).join(" ");
+        const act = own.replace(/[^a-z]/gi, "").length >= 6 && !HOURS.test(own) && !/[?]/.test(own); // "NYE: Silent Disco"
+        if (!act && !FESTIVE.test(own) && (HOURS.test(own) || !FESTIVE.test(around) || NOT_AN_EVENT.test(lines[i + 1] ?? "") || /opening (?:hours|times)|festive hours/i.test(lines.slice(Math.max(0, i - 8), i).join(" ")))) continue;
+        if (/^[a-z]/.test(title) && !/\bnye\b|new year/i.test(title) || /[,;:]$/.test(title) || /^\W*(?:(?:xmas|christmas)?\s*part(?:y|ies)|ball|festivals?|galas?|private hire)\W*$/i.test(title)) continue; // a menu word, not an event
+        const clean = title.replace(/\s+/g, " ").trim().slice(0, 100);
+        out.push({ source: "website", kind: "event", title: clean === clean.toUpperCase() ? clean[0] + clean.slice(1).toLowerCase() : clean, ref: at.toISOString() + (eve ? "new year's eve" : clean.toLowerCase()), at: at.toISOString(), url });
+      }
+    }
+  }
+  return out;
 }
 
 /** Dated local events and explicit opening announcements. */
@@ -323,13 +414,14 @@ export function announcementsIn(html: string, url: string, now = Date.now(), pos
     if (![item["@type"]].flat().some(t => /Event$/.test(t)) || typeof item.name !== "string" ||
         /cancelled|postponed|movedonline/i.test(item.eventStatus) || !item.startDate) continue;
     const time = Date.parse(item.startDate);
-    if (!(time >= Date.parse(new Date(now).toISOString().slice(0, 10)) && time <= now + 31 * 864e5)) continue;
+    // From tomorrow: nobody can staff an event that is already under way.
+    if (!(time >= Date.parse(new Date(now).toISOString().slice(0, 10)) + 864e5 && time <= now + 31 * 864e5)) continue;
     if (item.endDate && Date.parse(item.endDate) < now) continue;
     const address = item.location?.address;
     if (postcode && address?.postalCode && cleanPostcode(String(address.postalCode)) !== postcode) continue;
     if (address?.addressLocality && !/london/i.test(JSON.stringify(address)) && !JSON.stringify(address).match(LONDON_POSTCODE)) continue;
     const title = textOf(item.name).trim().slice(0, 100);
-    if (!title || routineEvent(title) || item.eventSchedule?.repeatFrequency || /weekly|every (?:week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)/i.test(textOf(String(item.description ?? "")))) continue;
+    if (!title || routineEvent(title) || eventPriority(title) < 2 || item.eventSchedule?.repeatFrequency || /weekly|every (?:week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)/i.test(textOf(String(item.description ?? "")))) continue;
     const location = typeof item.location === "string" ? item.location : item.location?.name;
     const place = typeof location === "string" ? squash(location) : "";
     const venueName = venue ? squash(venue.replace(/^the /i, "")) : "";
@@ -344,6 +436,10 @@ export function announcementsIn(html: string, url: string, now = Date.now(), pos
     const at = new Date(time).toISOString();
     const ref = at + title.toLowerCase();
     out.set(ref, { source: "website", kind: "event", title, ref, at, url });
+  }
+  for (const s of visibleEvents(html, url, now)) {
+    // The same day may already be listed in the page's own event data.
+    if (![...out.values()].some(o => o.at.slice(0, 10) === s.at.slice(0, 10))) out.set(s.ref, s);
   }
   for (const m of html.matchAll(/<h[1-3]\b[^>]*>([\s\S]{1,250}?)<\/h[1-3]>/gi)) {
     const title = textOf(m[1]).trim();
@@ -1185,8 +1281,14 @@ export async function research(
     if (address) codes.add(address.postcode);
     const group = multiSite(company) || codes.size > 1 || /\b(?:our (?:locations|branches|restaurants|hotels|pubs)|find a (?:hotel|pub|restaurant)|across our (?:sites|venues))\b/i.test(plainAll);
     const exactStreet = fromMap && street && /^\d/.test(street) && squash(street).length >= 7 && squash(plainAll).includes(squash(street)) && londonOk;
-    const matchesPlace = expected ? codes.has(expected) || (!codes.size && exactStreet)
+    // Map postcodes are often one door out. The venue's own mapped site, naming it, with a single
+    // address in the same postcode sector (W1U 1DU and W1U 1DS) is the same place.
+    const nextDoor = fromMap && !!expected && codes.size === 1 && [...codes][0]?.slice(0, -2) === expected.slice(0, -2);
+    const matchesPlace = expected ? codes.has(expected) || nextDoor || (!codes.size && exactStreet)
       : londonOk && (!group || !!exactStreet);
+    // A guessed domain can belong to a firm whose staff canteen is on the hygiene register.
+    if (!fromMap && home !== known && !place && !osm && textOf(home.html).length > 400 && !/\b(menu|restaurant|food|coffee|caf[eé]|bar|pub|kitchen|drinks?|cocktails?|catering|hotel|rooms|club|venue|pizza|bakery|takeaway)\b/i.test(textOf(home.html))) continue;
+    if (/\b(healthcare (?:software|platform|teams)|\bNHS (?:staff|teams|trusts))\b/i.test(textOf(home.html))) continue;
     if (/\b(dog grooming|dog sitting|veterinary practice|dog day ?care|childcare services)\b/i.test(plainAll) &&
         !/\b(pub|restaurant|hotel|banqueting|wedding venue)\b/i.test(plainAll)) continue;
     if (!matchesPlace || !ours(home)) {
@@ -1233,6 +1335,17 @@ export async function research(
         return true;
       }
       if (!expected) return false;
+      // An inbox named after this branch (mayfair@ for Bocconcino Mayfair).
+      const named = squash(local.replace(/^(?:info|hello|reservations?|bookings?|events?|contact)[._-]?/i, ""));
+      if (named.length >= 4 && squash(company).endsWith(named) && squash(company) !== named) return true;
+      // A small business with every site in London runs them from one general inbox: right for this
+      // venue too, and marked as shared.
+      const allCodes = [...codes].filter((c): c is string => !!c);
+      if (codes.has(expected) && allCodes.length <= 4 && allCodes.every(c => /^(?:EC|WC|E|N|NW|SE|SW|W|BR|CR|DA|EN|HA|IG|KT|RM|SM|TW|UB)\d/.test(c)) &&
+          !multiSite(company) && ours(home) && /^(?:info|hello|hi|enquir(?:y|ies)|contact(?:us)?|office|admin|team|mail|general|events?|careers?|jobs?|recruitment|hr|manager)$/.test(local.replace(/[._-]/g, ""))) {
+        central.add(e);
+        return true;
+      }
       return [home, ...read].some(p => {
         const blocks = p.html.split(/<\/(?:article|section|li|address|tr)>/i);
         return blocks.some(b => {
@@ -1242,6 +1355,13 @@ export async function research(
           return pcs.size === 1 && pcs.has(expected) && text.length < 1200;
         });
       });
+    };
+    // A group's careers page lists every branch: keep a job only when it says it is at this one.
+    const manyBranches = multiSite(company) || codes.size > 2;
+    const atThisBranch = (j: Job) => {
+      if (!manyBranches || (here.pathname.length > 1 && j.url.startsWith(here.origin + here.pathname))) return true;
+      const near = squash(j.context ?? "");
+      return !!near && (forms.some(f => near.includes(f)) && !multiSite(company) || !!expected && near.includes(squash(expected)) || !!street && squash(street).length >= 7 && near.includes(squash(street)));
     };
     let candidates = usable(emails).filter(localInbox).sort((a,b) => Number(central.has(a)) - Number(central.has(b)));
     // Only a published same-domain map address can supplement the site.
@@ -1260,7 +1380,7 @@ export async function research(
       ) as Contact,
       people: people.map(p => p.email && !working.includes(p.email) ? { ...p, email: undefined } : p),
       reasons: [home, ...read].flatMap(p => announcementsIn(p.html, p.url, Date.now(), expected || undefined, company)),
-      jobs: [...new Map([home, ...read, ...jobPages.filter(p => forms.some(f => squash(textOf(p.html)).includes(f)))].flatMap((p) => jobsIn(p.html, p.url)).map((j) => [j.title.toLowerCase(), j])).values()],
+      jobs: [...new Map([home, ...read, ...jobPages.filter(p => forms.some(f => squash(textOf(p.html)).includes(f)))].flatMap((p) => jobsIn(p.html, p.url)).filter(atThisBranch).map((j) => [j.title.toLowerCase(), j])).values()],
       place,
       site: siteFacts,
     };
