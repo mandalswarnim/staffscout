@@ -50,12 +50,12 @@ export type Lead = {
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
 export type Signal = {
-  observed?: true; // first observed by StaffScout, not a publication date
   kind: "hiring" | "new" | "event" | "venue"; // venue: a standing event place (conference centre, nightclub...)
   source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle" | "osm" | "ticketmaster" | "website"; // website: a job on the venue's own site
   ref: string;
   title: string; // job title, "Awaiting first hygiene inspection", event name...
   at: string; // ISO: when posted / registered / when the event happens
+  observed?: true;
   url?: string;
 };
 
