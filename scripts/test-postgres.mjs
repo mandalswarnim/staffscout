@@ -19,6 +19,7 @@ await admin.query(`create database ${name}`);
 const own = new URL(base);
 own.pathname = `/${name}`;
 const pool = new pg.Pool({ connectionString: own.href, max: 10 });
+pool.on("error", () => {}); // an idle connection cut off when the database is dropped at the end
 
 let bytes = 0;
 const text = { getTypeParser: () => (v) => v };
@@ -65,6 +66,17 @@ try {
   code = await node(["scripts/migrate.mjs", "--required"], { DATABASE_URL: url });
   // Twice: every deploy runs the schema again.
   code ||= await node(["scripts/migrate.mjs", "--required"], { DATABASE_URL: url });
+  // The founder's usage report runs against an empty database.
+  code ||= await node(["--experimental-strip-types", "scripts/usage.ts"], { DATABASE_URL: url });
+  // And with fictional messages and replies, some saved before reasons were recorded.
+  const lead = (id, data) => pool.query("insert into leads (org_id, id, data) values ('org_usage', $1, $2)", [id, JSON.stringify({ id, status: "contacted", ...data })]);
+  await pool.query("insert into orgs (id, name, trial_ends_at) values ('org_usage', 'Usage Test', now())");
+  await lead("u1", { sector: "hotel", sends: [{ at: "2026-12-01", reason: "hiring", followUp: 0, text: "x" }, { at: "2026-12-04", reason: "hiring", followUp: 1, text: "x" }], replies: [{ at: "2026-12-05", sentAt: "2026-12-04", outcome: "rates" }] });
+  await lead("u2", { sector: "events", sends: [{ at: "2026-12-02", text: "x" }] });
+  await lead("u3", { sector: "events" });
+  code ||= await node(["--experimental-strip-types", "scripts/usage.ts"], { DATABASE_URL: url });
+  await pool.query("delete from leads where org_id = 'org_usage'");
+  await pool.query("delete from orgs where id = 'org_usage'");
   code ||= await node(["--experimental-strip-types", "--test", "--test-concurrency=1", "tests/postgres.test.ts", "tests/transfer.test.ts"], { DATABASE_URL: "", TEST_DATABASE_URL: url });
 } finally {
   server.close();

@@ -1,3 +1,4 @@
+import { venueEmail, ownSite } from "./contacts.ts";
 import type { Contact, JobAd, Lead, Person, Signal, Venue } from "./types.ts";
 import { adzuna, fitsRole, normaliseRole, queryFor, ROLE_ALIASES } from "./jobs.ts";
 import { notAClient, sectorOf } from "./score.ts";
@@ -9,6 +10,7 @@ import { businessOf, EVENT_STAFFING } from "./rivals.ts";
 // is missing (the source is then skipped). Parsers are separate pure functions so tests need no network.
 
 export type Found = {
+  capacity?: number;
   name: string;
   sector?: Lead["sector"];
   address?: string;
@@ -26,7 +28,7 @@ export type Found = {
   signal: Signal;
 };
 
-export type SourceName = Signal["source"];
+export type SourceName = Exclude<Signal["source"], "website">; // jobs on a venue's own site come from the research (lib/enrich.ts)
 
 // One search per role an agency can fill (security needs both of its usual titles).
 const ROLE_QUERIES = [...Object.keys(ROLE_ALIASES).filter((r) => r !== "security").map(queryFor), "security officer", "door supervisor"];
@@ -62,14 +64,14 @@ async function getJson(url: string, init: RequestInit = {}, timeoutMs = 15000): 
 }
 
 /** Runs tasks a few at a time, so free APIs are not hammered. */
-export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: T[], n: number, fn: (t: T, index: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
       while (next < items.length) {
         const i = next++;
-        out[i] = await fn(items[i]);
+        out[i] = await fn(items[i], i);
       }
     }),
   );
@@ -115,7 +117,7 @@ export function fromAds(ads: JobAd[], source: "adzuna" | "reed"): Found[] {
         lat: a.lat,
         lon: a.lon,
         ...(postcode ? { postcode, placeFrom: "premises" as const } : { placeFrom: "area" as const, area: a.location }),
-        signal: { kind: "hiring" as const, source, ref: a.id, title: a.title.trim(), at: a.created, url: a.url },
+        signal: { kind: "hiring" as const, source, ref: a.id, title: a.title.trim(), ...(!a.created ? { observed: true as const } : {}), at: a.created || new Date().toISOString(), url: a.url },
       };
     })
     .filter((f) => f.subcontract || !notAClient(f.name));
@@ -132,7 +134,7 @@ export async function collectAdzuna(): Promise<Found[] | null> {
 // Reed's dates are dd/mm/yyyy.
 const reedDate = (d?: string) => {
   const m = d?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  return m ? `${m[3]}-${m[2]}-${m[1]}T00:00:00.000Z` : new Date().toISOString();
+  return m ? `${m[3]}-${m[2]}-${m[1]}T00:00:00.000Z` : "";
 };
 
 export function parseReed(json: any): JobAd[] {
@@ -184,6 +186,7 @@ export function parseFsa(json: any, typeId: number): Found[] {
     const lon = Number(e.geocode?.longitude);
     const address = [e.AddressLine1, e.AddressLine2, e.AddressLine3, e.AddressLine4].filter(Boolean).map(titleCase).join(", ");
     if (!e.BusinessName) return [];
+    if (e.NewRatingPending === true) return []; // inspected already: the rating is on its way
     return [
       {
         name: titleCase(String(e.BusinessName).trim()),
@@ -198,13 +201,24 @@ export function parseFsa(json: any, typeId: number): Found[] {
           kind: "new",
           source: "fsa",
           ref: String(e.FHRSID),
-          title: "New premises, awaiting its first hygiene inspection",
+          title: "Awaiting its first hygiene inspection",
+          observed: true,
           at: new Date().toISOString(), // the register has no opening date; kept from the first night we see it
           url: `https://ratings.food.gov.uk/business/${e.FHRSID}`,
         },
       },
     ];
   });
+}
+
+/**
+ * Some places wait years for a first inspection, so waiting does not mean new. Register numbers are
+ * given out in order: on 25 December 2026, numbers 100,000 below the newest had been in use since
+ * about mid-2025. Anything older than that is dropped.
+ */
+export function recentEntries(found: Found[], span = 100_000): Found[] {
+  const newest = found.reduce((max, f) => Math.max(max, Number(f.signal.ref) || 0), 0);
+  return found.filter((f) => Number(f.signal.ref) >= newest - span);
 }
 
 export async function collectFsa(centre: Point = LONDON, miles = 15): Promise<Found[] | null> {
@@ -230,7 +244,7 @@ export async function collectFsa(centre: Point = LONDON, miles = 15): Promise<Fo
       if (page >= (json.meta?.totalPages ?? 1)) break;
     }
   }
-  return ok ? found : null;
+  return ok ? recentEntries(found) : null;
 }
 
 // ---------- New companies: Companies House ----------
@@ -276,6 +290,7 @@ export function parseCompanies(json: any): Found[] {
           source: "companies-house",
           ref: String(c.company_number),
           title: `New ${sic.label} company`,
+          ...(!c.date_of_creation ? { observed: true as const } : {}),
           at: new Date(c.date_of_creation ?? Date.now()).toISOString(),
           url: `https://find-and-update.company-information.service.gov.uk/company/${c.company_number}`,
         },
@@ -362,6 +377,7 @@ export function parseSkiddle(json: any): Found[] {
           source: "skiddle",
           ref: String(e.id),
           title: String(e.eventname ?? "Event"),
+          ...(!e.startdate && !e.date ? { observed: true as const } : {}),
           at: new Date(e.startdate ?? e.date ?? Date.now()).toISOString(),
           url: e.link,
         },
@@ -398,13 +414,21 @@ export async function collectSkiddle(now = new Date()): Promise<Found[] | null> 
   return ok ? found : null;
 }
 
-// ---------- Event places: OpenStreetMap ----------
-// Conference and exhibition centres, event and wedding venues, theatres, music venues, nightclubs
-// and stadiums across London, from one Overpass query (free, no key). Mappers often record the
-// address, website, phone and email. Run weekly (Mondays) to stay well inside fair use;
-// OSM_VENUES=daily runs it every night, OSM_VENUES=off never.
-const LONDON_BBOX = "51.28,-0.51,51.70,0.33";
+// ---------- London hospitality premises, © OpenStreetMap contributors (ODbL) ----------
+// https://www.openstreetmap.org/copyright
+// One of 36 small areas each night. Bulk loads use the Greater London extract.
+export function osmBox(now: Date, tile = Math.floor(now.getTime() / 864e5) % 36) {
+  const south = 51.28 + Math.floor(tile / 6) * 0.07;
+  const west = -0.51 + (tile % 6) * 0.14;
+  return [south, west, south + 0.07, west + 0.14].map(n => n.toFixed(4)).join(",");
+}
 const OSM_PLACES: Record<string, { title: string; sector: Lead["sector"] }> = {
+  "tourism=hotel": { title: "Hotel", sector: "hotel" },
+  "amenity=pub": { title: "Pub", sector: "restaurant" },
+  "amenity=bar": { title: "Bar", sector: "restaurant" },
+  "amenity=restaurant": { title: "Restaurant", sector: "restaurant" },
+  "amenity=cafe": { title: "Café", sector: "restaurant" },
+  "amenity=fast_food": { title: "Takeaway", sector: "restaurant" },
   "amenity=conference_centre": { title: "Conference centre", sector: "events" },
   "amenity=exhibition_centre": { title: "Exhibition centre", sector: "events" },
   "amenity=events_venue": { title: "Event and private-hire venue", sector: "events" },
@@ -417,52 +441,74 @@ const OSM_PLACES: Record<string, { title: string; sector: Lead["sector"] }> = {
 export function parseOsmVenues(json: any, now = new Date()): Found[] {
   return (json?.elements ?? []).flatMap((e: any): Found[] => {
     const t = e.tags ?? {};
+    if (["closed", "disused", "abandoned", "demolished", "construction", "vacant"].some(k => t[k] && t[k] !== "no") ||
+        /^(closed|off|no)$/i.test(t.opening_hours) || /\b(permanently closed|closed down)\b/i.test(t.name) ||
+        Date.parse(t.end_date) <= now.getTime()) return [];
     const kind = Object.keys(OSM_PLACES).find((k) => {
       const [key, value] = k.split("=");
       return t[key] === value;
     });
     const lat = e.lat ?? e.center?.lat;
     const lon = e.lon ?? e.center?.lon;
-    if (!kind || !t.name || lat == null || lon == null || notAClient(t.name)) return [];
+    if (!kind || !t.name?.trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || notAClient(t.name)) return [];
     const { title, sector } = OSM_PLACES[kind];
-    const site = t.website ?? t["contact:website"];
+    const raw = t.website ?? t["contact:website"] ?? t.url;
+    // Some website tags contain an email pasted after the scheme. Rebuild a
+    // bare HTTPS origin from a valid domain only, never request userinfo.
+    const emailHost = raw?.match(/^https?:\/\/[a-z0-9._+-]+@([a-z0-9.-]+\.[a-z]{2,})\/?$/i)?.[1];
+    const site = emailHost ? "https://" + emailHost : raw && !/^https?:/i.test(raw) ? "https://" + raw : raw;
     const phone = t.phone ?? t["contact:phone"];
     const email = (t.email ?? t["contact:email"])?.split(/[;,\s]+/)[0]?.toLowerCase();
     const contact: Contact = {
-      ...(site && /^https?:\/\//.test(site) ? { website: site } : {}),
+      ...(site && ownSite(site) ? { website: site } : {}),
       ...(phone ? { phone } : {}),
-      ...(email && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}),
+      ...(email && venueEmail(email, email.split("@")[1] ?? "") && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) ? { email } : {}),
     };
     const street = [t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" ");
     return [
       {
         name: String(t.name).trim(),
         sector,
-        address: street || undefined,
+        capacity: Number(t.capacity ?? t.rooms) > 0 ? Number(t.capacity ?? t.rooms) : undefined,
+        address: t["addr:full"] || (t["addr:street"] ? street : undefined),
         postcode: cleanPostcode(t["addr:postcode"]),
         lat,
         lon,
         placeFrom: "premises",
         ...(Object.keys(contact).length ? { contact } : {}),
-        signal: { kind: "venue", source: "osm", ref: `${e.type}/${e.id}`, title, at: now.toISOString(), url: `https://www.openstreetmap.org/${e.type}/${e.id}` },
+        signal: { kind: "venue", source: "osm", observed: true, ref: `${e.type}/${e.id}`, title, at: now.toISOString(), url: `https://www.openstreetmap.org/${e.type}/${e.id}` },
       },
     ];
   });
 }
 
-export async function collectOsmVenues(now = new Date()): Promise<Found[] | null> {
-  const mode = process.env.OSM_VENUES ?? "weekly";
-  if (mode === "off" || (mode !== "daily" && now.getUTCDay() !== 1)) return null;
-  const filters = Object.keys(OSM_PLACES).map((k) => {
-    const [key, value] = k.split("=");
-    return `nwr["name"]["${key}"="${value}"](${LONDON_BBOX});`;
-  });
+/**
+ * Map venues worth storing: a place with its own website, big enough to use temporary staff. Without a
+ * website there is no email to find, and cafés and takeaways took a quarter of the research time for
+ * very few usable venues. One on the food register still arrives from there.
+ */
+export const likelyClient = (f: Found) => !!f.contact?.website && !/^(caf[eé]|takeaway)$/i.test(f.signal.title);
+
+export async function collectOsmVenues(now = new Date(), tile?: number): Promise<Found[] | null> {
+  if (process.env.OSM_VENUES === "off") return null;
+  const groups = new Map<string, string[]>();
+  for (const tag of Object.keys(OSM_PLACES)) {
+    const [key, value] = tag.split("=");
+    groups.set(key, [...(groups.get(key) ?? []), value]);
+  }
+  const filters = [...groups].map(([key, values]) =>
+    `nwr(${osmBox(now, tile)})["${key}"~"^(${values.join("|")})$"]["name"];`);
   const json = await getJson(process.env.OVERPASS_URL || "https://overpass-api.de/api/interpreter", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "venue-research/1.0" },
-    body: new URLSearchParams({ data: `[out:json][timeout:30];(${filters.join("")});out center tags 3000;` }),
+    body: new URLSearchParams({ data: `[out:json][timeout:30];(${filters.join("")});out center tags;` }),
   }, 35_000);
-  return json ? parseOsmVenues(json, now) : null;
+  if (json?.remark) {
+    console.warn("Overpass returned incomplete results", String(json.remark).slice(0, 160));
+    return null;
+  }
+  // An area with nothing at all in it is a failed answer; one with nothing worth keeping is not.
+  return json?.elements?.length ? parseOsmVenues(json, now).filter(likelyClient) : null;
 }
 
 // ---------- Events: Ticketmaster ----------
@@ -488,6 +534,7 @@ export function parseTicketmaster(json: any): Found[] {
           source: "ticketmaster",
           ref: String(e.id),
           title: String(e.name ?? "Event"),
+          ...(!e.dates?.start?.dateTime && !e.dates?.start?.localDate ? { observed: true as const } : {}),
           at: new Date(e.dates?.start?.dateTime ?? e.dates?.start?.localDate ?? Date.now()).toISOString(),
           url: e.url,
         },
@@ -522,13 +569,13 @@ export async function collectTicketmaster(now = new Date()): Promise<Found[] | n
   return ok ? found : null;
 }
 
-export const SOURCES: Record<SourceName, () => Promise<Found[] | null>> = {
+export const SOURCES: Record<SourceName, (now?: Date, tile?: number) => Promise<Found[] | null>> = {
   adzuna: collectAdzuna,
   reed: collectReed,
   fsa: () => collectFsa(),
   "companies-house": () => collectCompaniesHouse(),
   skiddle: () => collectSkiddle(),
-  osm: () => collectOsmVenues(),
+  osm: collectOsmVenues,
   ticketmaster: () => collectTicketmaster(),
 };
 

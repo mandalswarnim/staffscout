@@ -1,50 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
-import { parseInbound, verify } from "../lib/linq.ts";
 import { hashUser, publicTurn } from "../lib/privacy.ts";
 import { handle } from "../lib/brain.ts";
 import { access } from "../lib/billing.ts";
-import { db, normaliseCode } from "../lib/db.ts";
+import { db } from "../lib/db.ts";
 import { ctx } from "./helpers.ts";
 import type { Org } from "../lib/types.ts";
-
-test("webhook signature: accepts a valid one, rejects tampered, stale and unsigned", () => {
-  const key = Buffer.from("test-key-test-key-test-key");
-  process.env.LINQ_WEBHOOK_SECRET = "whsec_" + key.toString("base64");
-  const body = '{"event_type":"message.received"}';
-  const ts = String(Math.floor(Date.now() / 1000));
-  const sig = createHmac("sha256", key).update(`evt_1.${ts}.${body}`).digest("base64");
-  const headers = new Headers({ "webhook-id": "evt_1", "webhook-timestamp": ts, "webhook-signature": `v1,${sig}` });
-  assert.equal(verify(body, headers), true);
-  assert.equal(verify(body + " ", headers), false);
-  assert.equal(verify(body, headers, Date.now() + 600_000), false);
-  assert.equal(verify(body, new Headers()), false);
-  delete process.env.LINQ_WEBHOOK_SECRET;
-});
-
-test("an iMessage handle reaches an agency only through a fresh link code", async () => {
-  const store = db();
-  await ctx("user_link", "org_link");
-  const handle1 = hashUser("+44 7700 900000");
-  assert.equal(handle1, hashUser("+447700900000"));
-  assert.equal(await store.memberByHandle(handle1), null);
-
-  assert.equal(await store.consumeLinkCode("AAAA-AAAA", handle1), null);
-  const code = await store.createLinkCode("user_link", "org_link");
-  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  assert.deepEqual(await store.consumeLinkCode(normaliseCode(code.toLowerCase().replace("-", "")), handle1), { userId: "user_link", orgId: "org_link" });
-  assert.deepEqual(await store.memberByHandle(handle1), { userId: "user_link", orgId: "org_link" });
-  assert.equal(await store.consumeLinkCode(code, hashUser("+447700900001")), null, "a code works once");
-
-  await store.removeMember("user_link", "org_link");
-  assert.equal(await store.memberByHandle(handle1), null, "leaving the agency cuts off iMessage");
-});
 
 test("access: subscription, trial, grace period, then blocked", () => {
   const now = Date.parse("2027-01-10T00:00:00Z");
   const day = 86_400_000;
-  const base: Org = { id: "o", name: "", senderName: "", pitch: "", proof: "", replyTo: "", outreachLive: false, trialEndsAt: new Date(now - day).toISOString() };
+  const base: Org = { id: "o", name: "", senderName: "", pitch: "", proof: "", replyTo: "", trialEndsAt: new Date(now - day).toISOString() };
   assert.deepEqual(access({ ...base, trialEndsAt: new Date(now + 3 * day).toISOString() }, now), { ok: true, state: "trial", daysLeft: 3 });
   assert.equal(access({ ...base, subStatus: "active" }, now).state, "active");
   assert.equal(access({ ...base, subStatus: "trialing" }, now).state, "active");
@@ -91,11 +57,6 @@ test("public turns carry no phone numbers, emails or user ids", () => {
   assert.equal(out.text, "call [phone] or [email], id [id]");
 });
 
-test("group chats are recognised so they can be ignored", () => {
-  const data = { chat: { id: "c", is_group: true }, sender_handle: { handle: "+447700900000" }, parts: [] };
-  assert.equal(parseInbound({ event_type: "message.received", data })?.isGroup, true);
-});
-
 test("database dates: Infinity from the driver means never, bad values don't crash", async () => {
   const { iso } = await import("../lib/db.ts");
   assert.equal(iso(Infinity), "9999-12-31T00:00:00.000Z");
@@ -105,19 +66,3 @@ test("database dates: Infinity from the driver means never, bad values don't cra
   assert.equal(iso(null), undefined);
 });
 
-test("relinking replaces the chat, rejects stale refreshes and unlink revokes pending codes", async () => {
-  const store = db();
-  const user = "user_relink";
-  const org = "org_relink";
-  await ctx(user, org);
-  const issue = () => store.createLinkCode(user, org);
-  await store.consumeLinkCode(await issue(), "old_handle", "old_chat");
-  await store.consumeLinkCode(await issue(), "new_handle", "new_chat");
-  assert.equal(await store.setChat(user, org, "old_chat", "old_handle"), false);
-  assert.equal((await store.morningMembers()).find((m) => m.orgId === org)?.chatId, "new_chat");
-  assert.equal(await store.setChat(user, org, "updated_chat", "new_handle"), true);
-  const pending = await issue();
-  await store.unlink(user, org);
-  assert.equal(await store.consumeLinkCode(pending, "old_handle", "old_chat"), null);
-  assert.equal(await store.isLinked(user, org), false);
-});

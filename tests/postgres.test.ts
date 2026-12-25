@@ -18,18 +18,20 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
   try {
     const o = await db.ensureOrg(org, "PG Agency");
     assert.equal(o.name, "PG Agency");
-    assert.ok(Date.parse(o.trialEndsAt) > Date.now() + 6 * 86_400_000);
+    assert.ok(Date.parse(o.trialEndsAt) > Date.now() + 13 * 86_400_000);
     assert.equal((await db.ensureOrg(org, "Renamed")).name, "PG Agency", "a set name is not overwritten");
     assert.equal((await db.getOrg("demo"))?.trialEndsAt.slice(0, 4), "9999");
 
-    await db.updateProfile(org, { senderName: "Sam", replyTo: "a@b.co", outreachLive: true });
-    assert.equal((await db.getOrg(org))?.outreachLive, true);
+    await db.updateProfile(org, { senderName: "Sam", replyTo: "a@b.co" });
+    assert.equal((await db.getOrg(org))?.replyTo, "a@b.co");
 
-    await db.setBilling(org, { customerId: `cus_${run}`, subscriptionId: "sub_1", status: "active", periodStart: "2027-01-01T00:00:00.000Z", periodEnd: "2027-02-01T00:00:00.000Z" });
+    await db.setBilling(org, { customerId: `cus_${run}`, subscriptionId: "sub_1", status: "active", priceId: "price_1", periodStart: "2027-01-01T00:00:00.000Z", periodEnd: "2027-02-01T00:00:00.000Z" });
     await db.setBilling(org, { status: "past_due" });
     const billed = (await db.orgByCustomer(`cus_${run}`))!;
     assert.equal(billed.id, org);
     assert.equal(billed.subStatus, "past_due");
+    assert.equal(billed.priceId, "price_1", "an unchanged price is kept");
+    assert.ok((await db.subscribedOrgs()).some((o) => o.id === org));
     assert.equal(billed.periodEnd, "2027-02-01T00:00:00.000Z", "an unchanged period end is kept");
     assert.equal(billed.periodStart, "2027-01-01T00:00:00.000Z", "an unchanged period start is kept");
     await db.setBilling(org, { periodStart: null, periodEnd: null });
@@ -38,33 +40,13 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
 
     await db.upsertMember("user_1", org, "org:admin");
     await db.upsertMember("user_1", org, "org:member");
-    const code = await db.createLinkCode("user_1", org);
-    assert.equal(await db.consumeLinkCode("ZZZZ-ZZZZ", `h_${run}`), null);
-    assert.deepEqual(await db.consumeLinkCode(code.toLowerCase(), `h_${run}`), { userId: "user_1", orgId: org });
-    assert.equal(await db.consumeLinkCode(code, `h_${run}`), null, "a code works once");
-    assert.equal(await db.isLinked("user_1", org), true);
-    assert.deepEqual(await db.memberByHandle(`h_${run}`), { userId: "user_1", orgId: org });
-    const replacement = await db.createLinkCode("user_1", org);
-    await db.consumeLinkCode(replacement, `new_${run}`, `chat_${run}`);
-    assert.equal(await db.setChat("user_1", org, "stale", `h_${run}`), false);
-    assert.ok((await db.morningMembers()).some((m) => m.chatId === `chat_${run}` && m.orgId === org));
-    await db.setMorning("user_1", org, false);
-    assert.equal((await db.morningMembers()).some((m) => m.chatId === `chat_${run}`), false, "morning off");
-    await db.setMorning("user_1", org, true);
-    const pendingCode = await db.createLinkCode("user_1", org);
-    await db.unlink("user_1", org);
-    assert.equal(await db.consumeLinkCode(pendingCode, `new_${run}`, "old"), null);
-    await db.consumeLinkCode(await db.createLinkCode("user_1", org), `h_${run}`, `chat_${run}`);
-
     await db.saveSearch(org, "user_1", { leads: [lead("a"), lead("b")], selected: "a" });
     assert.deepEqual((await db.getSearch(org, "user_1")).leads.map((l) => l.id), ["a", "b"]);
-    // The chat state kept beside the list: quick replies, a send awaiting "yes", the last change.
+    // The chat state kept beside the list: quick replies, the last change.
     const quick = [{ label: "Send it", send: "email 1" }];
-    const pending = { leadId: "a", email: "gm@a.co.uk", company: "A", at: new Date().toISOString() };
-    await db.saveSearch(org, "user_1", { leads: [lead("a")], selected: "a", quick, pending });
+    await db.saveSearch(org, "user_1", { leads: [lead("a")], selected: "a", quick });
     const st = await db.getSearch(org, "user_1");
     assert.deepEqual(st.quick, quick);
-    assert.deepEqual(st.pending, pending);
     assert.equal(st.undo, undefined);
     await db.saveLead(org, lead("a", "drafted"));
     await db.saveLead(org, lead("b"));
@@ -87,8 +69,8 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.usageSince(org, "draft", new Date(Date.now() - 60_000)), 2);
 
     await db.suppress(org, "GM@Venue.co.uk ");
-    assert.equal(await db.isSuppressed(org, "gm@venue.co.uk"), true);
-    assert.equal(await db.isSuppressed(other, "gm@venue.co.uk"), false);
+    assert.equal((await db.suppressions(org)).includes("gm@venue.co.uk"), true);
+    assert.equal((await db.suppressions(other)).length, 0);
 
     const evt = `test:${run}`;
     assert.equal(await db.firstTime(evt), true);
@@ -97,16 +79,20 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.firstTime(evt), true);
     await db.forget(evt);
 
-    assert.deepEqual(await db.claimLinq(evt), {});
-    assert.equal(await db.claimLinq(evt), "busy");
-    await db.saveLinq(evt, { remaining: ["last"] }, true);
-    assert.deepEqual(await db.claimLinq(evt), { remaining: ["last"] });
-    await db.saveLinq(evt, null);
-    assert.equal(await db.claimLinq(evt), "done");
-    await db.forget(evt);
-
+    const push = { endpoint: `https://fcm.googleapis.com/${run}`, keys: { p256dh: "k", auth: "a" } };
+    const mine = { userId: "user_1", orgId: org };
+    await db.savePush("user_1", org, push);
+    await db.setDailyEmail("user_1", org, true);
+    assert.deepEqual(await db.reachable(mine), [{ ...mine, dailyEmail: true, pushes: [push] }]);
+    assert.ok((await db.reachable()).some((m) => m.orgId === org));
+    for (let i = 0; i < 6; i++) await db.savePush("user_1", org, { ...push, endpoint: `${push.endpoint}/${i}` });
+    assert.equal((await db.reachable(mine))[0].pushes.length, 5);
+    await db.removePush(`${push.endpoint}/5`, "someone_else");
+    assert.equal((await db.reachable(mine))[0].pushes.length, 5, "only its owner can remove a device");
+    await db.removePush(`${push.endpoint}/5`);
+    assert.equal((await db.reachable(mine))[0].pushes.length, 4);
     await db.removeMember("user_1", org);
-    assert.equal(await db.memberByHandle(`h_${run}`), null);
+    assert.deepEqual(await db.reachable(mine), []);
 
     // Venue store (shared by all agencies).
     const venue = (id: string, lat: number, score: number): Venue => ({

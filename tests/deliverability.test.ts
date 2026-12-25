@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { acceptsMail, parseOverpass, research } from "../lib/contacts.ts";
 import { handleResendEvent } from "../lib/bounce.ts";
-import { sendEmail } from "../lib/email.ts";
 import { signedBy } from "../lib/webhook.ts";
 import { handle } from "../lib/brain.ts";
 import { db } from "../lib/db.ts";
@@ -131,21 +130,6 @@ test("nightly research asks OpenStreetMap before Google Maps when guessing finds
   assert.equal(asked.filter((u) => u.includes("overpass")).length, 0);
 });
 
-test("emails are tagged with the agency and whether they went to a venue", async (t) => {
-  process.env.RESEND_API_KEY = "re_test";
-  delete process.env.OUTREACH_TEST_MODE;
-  const sent: any[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    sent.push(JSON.parse(String(init.body)));
-    return new Response("{}");
-  });
-  const p = { id: "org_tags", name: "A", senderName: "B", replyTo: "me@agency.co.uk" };
-  await sendEmail("gm@venue.co.uk", { subject: "s", text: "t" }, { ...p, outreachLive: true });
-  await sendEmail("gm@venue.co.uk", { subject: "s", text: "t" }, { ...p, outreachLive: false });
-  assert.deepEqual(sent[0].tags, [{ name: "org", value: "org_tags" }, { name: "mode", value: "live" }]);
-  assert.deepEqual(sent[1].tags, [{ name: "org", value: "org_tags" }, { name: "mode", value: "test" }]);
-});
-
 test("a hard bounce retires the address everywhere; soft bounces, test emails and complaints don't", async () => {
   await db().ensureOrg("org_bounce", "Bounce Agency");
   const at = new Date().toISOString();
@@ -167,7 +151,7 @@ test("a hard bounce retires the address everywhere; soft bounces, test emails an
   });
   assert.deepEqual(r, { action: "bounced", emails: ["jobs@deadvenue.co.uk"], venues: 2 });
   assert.ok((await db().optOuts("email")).has("jobs@deadvenue.co.uk"));
-  assert.equal(await db().isSuppressed("org_bounce", "jobs@deadvenue.co.uk"), true);
+  assert.equal((await db().suppressions("org_bounce")).includes("jobs@deadvenue.co.uk"), true);
   const one = await db().getVenue("b-one");
   assert.equal(one?.contact?.email, undefined);
   assert.equal(one?.contact?.phone, "020 7946 0101", "the rest of the contact stays");
@@ -176,26 +160,19 @@ test("a hard bounce retires the address everywhere; soft bounces, test emails an
 
   const c = await handleResendEvent({ type: "email.complained", data: { to: "gm@fine.co.uk", tags: live } });
   assert.equal(c.action, "complained");
-  assert.equal(await db().isSuppressed("org_bounce", "gm@fine.co.uk"), true, "that agency never emails it again");
+  assert.equal((await db().suppressions("org_bounce")).includes("gm@fine.co.uk"), true, "that agency never emails it again");
   assert.ok(!(await db().optOuts("email")).has("gm@fine.co.uk"), "other agencies still may");
 });
 
-test("a live email to an address that bounced before is not sent", async (t) => {
-  process.env.RESEND_API_KEY = "re_test";
-  delete process.env.OUTREACH_TEST_MODE;
-  const sent: any[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    sent.push(JSON.parse(String(init.body)));
-    return new Response("{}");
-  });
-  const u = await ctx("user_bounced", "org_bounced", { replyTo: "owner@agency.co.uk", outreachLive: true });
+test("an address that bounced before is never offered to anyone", async () => {
+  const u = await ctx("user_bounced", "org_bounced");
   await handle(u, "chefs");
   const lead = (await db().getSearch("org_bounced", "user_bounced")).leads[0];
-  await db().saveLead("org_bounced", { ...lead, contact: { email: "gm@gonevenue.co.uk", phone: "020 7946 0102" } });
+  await db().saveLead("org_bounced", { ...lead, contact: { email: "gm@gonevenue.co.uk", emails: ["gm@gonevenue.co.uk", "info@gonevenue.co.uk"], phone: "020 7946 0102" } });
   await db().optOut("email", "GM@gonevenue.co.uk");
-  assert.match(await handle(u, "email 1"), /Not sent: gm@gonevenue\.co\.uk bounced before/);
-  assert.equal(sent.length, 0);
-  assert.equal((await db().getLead("org_bounced", lead.id))?.contact, undefined, "the dead address is forgotten");
+  const reply = await handle(u, "email 1");
+  assert.doesNotMatch(reply, /gm@gonevenue/);
+  assert.match(reply, /info@gonevenue\.co\.uk/, "the next usable address is offered instead");
 });
 
 test("Resend's Svix signatures are checked", () => {

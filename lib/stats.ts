@@ -5,19 +5,19 @@ import { neon } from "@neondatabase/serverless";
 // demo org left out. A counter is only shown once it clears its floor, so the page never
 // advertises a small number.
 
-type StatKey = "agencies" | "searches" | "emails" | "won";
+type StatKey = "agencies" | "searches" | "drafts" | "won";
 export type Stat = { key: StatKey; label: string; value: number };
 
 const FLOORS: Record<StatKey, number> = {
   agencies: Number(process.env.STATS_MIN_AGENCIES) || 10,
   searches: Number(process.env.STATS_MIN_SEARCHES) || 1000,
-  emails: Number(process.env.STATS_MIN_EMAILS) || 500,
+  drafts: Number(process.env.STATS_MIN_DRAFTS) || 500,
   won: Number(process.env.STATS_MIN_WON) || 10,
 };
 const LABELS: Record<StatKey, string> = {
   agencies: "agencies using StaffScout",
   searches: "venue searches run",
-  emails: "outreach emails sent",
+  drafts: "messages written",
   won: "contracts won",
 };
 
@@ -34,7 +34,7 @@ async function count(): Promise<Record<StatKey, number> | null> {
     select
       (select count(*) from orgs where id <> 'demo')::int as agencies,
       (select count(*) from usage where org_id <> 'demo' and kind = 'search')::int as searches,
-      (select count(*) from usage where org_id <> 'demo' and kind = 'email')::int as emails,
+      (select count(*) from usage where org_id <> 'demo' and kind = 'draft')::int as drafts,
       (select count(*) from leads where org_id <> 'demo' and data->>'status' = 'won')::int as won`;
   return row as Record<StatKey, number>;
 }

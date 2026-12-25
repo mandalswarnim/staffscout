@@ -71,6 +71,12 @@ test("admins share a checkout until Stripe confirms expiry or cancellation", asy
   history = [{ ...open, status: "complete", subscription: null }];
   await assert.rejects(checkoutUrl(org), NotReady);
   assert.equal(keys.length, 2);
+  // Started at another price: closed, and a new one opened at today's.
+  const expire = t.mock.method(api.checkout.sessions, "expire", async () => ({ ...open, status: "expired" }));
+  history = [{ ...open, metadata: { price: "price_old" } }];
+  await checkoutUrl(org);
+  assert.equal(expire.mock.callCount(), 1);
+  assert.equal(keys.pop(), "checkout-org_checkout-cs_test");
   history = [{ ...open, status: "expired" }];
   await checkoutUrl(org);
   assert.equal(keys[2], "checkout-org_checkout-cs_test");
@@ -80,6 +86,10 @@ test("admins share a checkout until Stripe confirms expiry or cancellation", asy
   }));
   assert.equal(await checkoutUrl(org), null);
   assert.equal(keys.length, 3);
+  delete process.env.STRIPE_PRICE_STARTER;
+  process.env.STRIPE_PRICE_ID = "price_team";
+  await assert.rejects(checkoutUrl(org), NotForSale, "never sells the earlier plan instead");
+  delete process.env.STRIPE_PRICE_ID;
   for (const status of ["incomplete", "paused"] as const) assert.ok(currentSubscription([{ status }]));
 });
 
@@ -94,12 +104,12 @@ test("new subscriptions are paused unless opened, before Stripe is touched", asy
     await assert.rejects(checkoutUrl(org), NotForSale);
   }
   assert.match(blockedMessage(org), /subscriptions are paused/);
-  assert.doesNotMatch(overLimitMessage("email", true), /subscribe/);
+  assert.doesNotMatch(overLimitMessage("draft", {}), /subscribe/i);
   // Someone who already pays is still told how to fix their card.
   assert.match(blockedMessage({ ...org, subStatus: "past_due" }), /update your card/);
   process.env.SUBSCRIPTIONS_OPEN = "true";
   assert.match(blockedMessage(org), /Subscribe or update/);
-  assert.match(overLimitMessage("email", true), /subscribe in Settings/);
+  assert.match(overLimitMessage("draft", {}), /Subscribe in Settings/);
   // Open, but with no £29 price set up: still paused, never a fall-back to £49.
   delete process.env.STRIPE_PRICE_STARTER;
   process.env.STRIPE_PRICE_ID = "price_49";

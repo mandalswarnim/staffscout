@@ -1,40 +1,41 @@
-import { subscriptionsOpen } from "./billing.ts";
 import { db } from "./db.ts";
+import { paying, subscriptionsOpen } from "./billing.ts";
+import type { Org } from "./types.ts";
 
-// Fair-use caps per agency. They protect Adzuna, LLM and email costs and the sending domain's
-// reputation. Override with env vars; the defaults suit a team of up to 5.
+// Fair-use caps per agency and month. They keep AI and data costs predictable, and are far above
+// what one busy member uses. A trial gets fewer, since anyone can start one. Override with env vars.
 export const LIMITS = {
-  search: { per: "month", env: "LIMIT_SEARCHES_PER_MONTH", fallback: 3000 },
-  draft: { per: "month", env: "LIMIT_DRAFTS_PER_MONTH", fallback: 1500 },
-  email: { per: "day", env: "LIMIT_EMAILS_PER_DAY", fallback: 100 },
+  search: { env: "LIMIT_SEARCHES_PER_MONTH", fallback: 3000, trial: 500, what: "searches" },
+  draft: { env: "LIMIT_DRAFTS_PER_MONTH", fallback: 1500, trial: 100, what: "drafts" },
   // Messages the AI reads (not exact commands, which cost nothing).
-  chat: { per: "month", env: "LIMIT_CHATS_PER_MONTH", fallback: 1500 },
+  chat: { env: "LIMIT_CHATS_PER_MONTH", fallback: 1500, trial: 150, what: "chat messages" },
 } as const;
-// Until an agency pays, it may send fewer emails a day: a free sign-up must not be able to send a
-// lot of mail from StaffScout's domain.
-export const TRIAL_EMAILS_PER_DAY = () => Number(process.env.LIMIT_EMAILS_PER_DAY_TRIAL) || 20;
 export type UsageKind = keyof typeof LIMITS;
+type Who = Pick<Org, "id" | "subStatus">;
 
-const full = (k: UsageKind) => Number(process.env[LIMITS[k].env]) || LIMITS[k].fallback;
-export const cap = (k: UsageKind, unpaid = false) => (k === "email" && unpaid ? Math.min(TRIAL_EMAILS_PER_DAY(), full(k)) : full(k));
-export const since = (k: UsageKind, now: Date) =>
-  LIMITS[k].per === "day"
-    ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-    : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+export function cap(kind: UsageKind, org: Pick<Org, "subStatus">): number {
+  const { env, fallback, trial } = LIMITS[kind];
+  const full = Number(process.env[env]) || fallback;
+  return paying(org) ? full : Math.min(full, Number(process.env[`${env}_TRIAL`]) || trial);
+}
+export const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
-/**
- * Records one use and returns false, without recording, when the agency is over its cap.
- * `unpaid`: the agency has no subscription yet (see `paying()`), so the lower trial email cap applies.
- */
-export async function use(orgId: string, kind: UsageKind, now = new Date(), unpaid = false): Promise<boolean> {
-  return db().reserveUsage(orgId, kind, since(kind, now), cap(kind, unpaid));
+/** Records one use and returns false, without recording, when the agency is over its cap. */
+export const use = (org: Who, kind: UsageKind, now = new Date()): Promise<boolean> =>
+  db().reserveUsage(org.id, kind, monthStart(now), cap(kind, org));
+
+export function overLimitMessage(kind: UsageKind, org: Pick<Org, "subStatus">): string {
+  const used = `That's this month's ${cap(kind, org)} ${paying(org) ? "" : "trial "}${LIMITS[kind].what} used up.`;
+  return paying(org) ? `${used} They reset on the 1st; reply to your invoice email if you need more.` : `${used} ${subscriptionsOpen() ? "Subscribe in Settings for more." : "They reset on the 1st."}`;
 }
 
-export function overLimitMessage(kind: UsageKind, unpaid = false): string {
-  if (kind === "email" && unpaid) {
-    return `That's today's ${cap(kind, true)} trial emails sent. They reset tomorrow${subscriptionsOpen() ? `, or subscribe in Settings to send up to ${full(kind)} a day` : ""}.`;
-  }
-  const what = { search: "searches", draft: "drafts", email: "emails", chat: "chat messages" }[kind];
-  const reset = LIMITS[kind].per === "day" ? "tomorrow" : "on the 1st";
-  return `That's this ${LIMITS[kind].per}'s ${cap(kind)} ${what} used up. They reset ${reset}; reply to your invoice email if you need more.`;
+const seen = new Set<string>();
+/** Notes that an agency used StaffScout today: one row a day, for `npm run usage`. Never in the way. */
+export async function visited(orgId: string, now = new Date()): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  const id = `${day}|${orgId}`;
+  if (orgId === "demo" || seen.has(id)) return;
+  if (seen.size > 5000) seen.clear();
+  seen.add(id);
+  await db().reserveUsage(orgId, "visit", new Date(day), 1).catch(() => seen.delete(id));
 }

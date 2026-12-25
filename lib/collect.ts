@@ -1,7 +1,9 @@
+import { addressOf } from "./contacts.ts";
 import type { Venue } from "./types.ts";
 import { db } from "./db.ts";
 import { districts, geocode, outcodeOf } from "./geo.ts";
 import { placeAreas, SOURCES, startBudget, type Found, type SourceName } from "./sources.ts";
+import { licensed } from "./licensed.ts";
 import { match, merge, nameKey, newVenue, prune, scoreVenue } from "./venues.ts";
 
 // The nightly collector (/api/cron/collect). One source per run, so each fits in a function's time limit.
@@ -17,18 +19,38 @@ export async function place(found: Found[]): Promise<(string | undefined)[]> {
     if (p) Object.assign(f, { lat: p.lat, lon: p.lon });
   }
   // Job boards give a point but no postcode: the nearest district is close enough to match on.
-  const rough = found.map((f, i) => ({ f, i })).filter(({ f }) => !f.postcode && f.lat != null);
+  const rough = found.map((f, i) => ({ f, i })).filter(({ f }) => !f.postcode && f.lat != null && f.signal.source !== "osm");
   const near = await districts(rough.map(({ f }) => ({ lat: f.lat!, lon: f.lon! })));
   const out = found.map((f) => outcodeOf(f.postcode));
   rough.forEach(({ i }, j) => (out[i] = near[j]));
   return out;
 }
 
+/** Keep branches of a chain together so we do not re-read every earlier branch
+ * once per batch. A single unusually large chain can fill a batch on its own. */
+export function* mapBatches(rows: Found[], size = 500) {
+  const groups = new Map<string, Found[]>();
+  for (const row of rows) {
+    const key = nameKey(row.name);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(row);
+  }
+  let batch: Found[] = [];
+  for (const group of groups.values()) {
+    if (batch.length && batch.length + group.length > size) {
+      yield batch;
+      batch = [];
+    }
+    batch.push(...group);
+  }
+  if (batch.length) yield batch;
+}
+
 /** Merges finds into the store: the same venue from any source, any night, becomes one record. */
 export async function absorb(found: Found[], outcodes: (string | undefined)[], now = new Date()): Promise<{ created: number; updated: number }> {
   // Venues and people who objected are never collected again.
   // Rival staffing and guarding firms found by research are skipped the same way.
-  const [noVenues, noPeople, rivals] = await Promise.all([db().optOuts("venue"), db().optOuts("person"), db().optOuts("rival")]);
+  const [noVenues, noPeople, rivals, bounced] = await Promise.all([db().optOuts("venue"), db().optOuts("person"), db().optOuts("rival"), db().optOuts("email")]);
   const kept = found
     .map((f, i) => ({ f, outcode: outcodes[i] }))
     .filter(({ f }) => !noVenues.has(nameKey(f.name)) && !rivals.has(nameKey(f.name)))
@@ -52,6 +74,8 @@ export async function absorb(found: Found[], outcodes: (string | undefined)[], n
       byKey.set(key, [...candidates, v]);
       created++;
     }
+    if (f.contact?.email && (bounced.has(f.contact.email.toLowerCase()) || [...noPeople].some(name => addressOf(f.contact!.email!, name))))
+      delete f.contact.email;
     merge(v, f, outcodes[i], now);
     changed.set(v.id, v);
   });
@@ -63,6 +87,7 @@ export async function absorb(found: Found[], outcodes: (string | undefined)[], n
 
 export async function collect(source: SourceName, now = new Date()): Promise<Summary> {
   const start = Date.now();
+  if (!licensed(source)) return { source, found: 0, created: 0, updated: 0, skipped: "off: no permission yet (LICENSED_SOURCES)", ms: 0 };
   startBudget();
   const found = await SOURCES[source]();
   if (!found) return { source, found: 0, created: 0, updated: 0, skipped: "no API key, or the source did not answer", ms: Date.now() - start };
@@ -72,14 +97,14 @@ export async function collect(source: SourceName, now = new Date()): Promise<Sum
 }
 
 /** Drops stale signals and venues with none left, and rescores the rest. */
-export async function pruneAll(now = new Date()): Promise<Summary> {
+export async function pruneAll(now = new Date(), deadline = Infinity): Promise<Summary> {
   await db().pruneDemo();
   const start = Date.now();
   let after = "";
   let updated = 0;
   let removed = 0;
-  for (;;) {
-    const page = await db().venuePage(after, 500);
+  while (Date.now() < deadline) {
+    const page = await db().venuePage(after, 500, now.toISOString());
     if (!page.length) break;
     after = page[page.length - 1].id;
     const gone: string[] = [];

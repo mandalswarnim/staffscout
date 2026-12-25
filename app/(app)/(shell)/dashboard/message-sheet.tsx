@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
@@ -7,16 +7,19 @@ import { Label } from "@/components/ui/label.tsx";
 
 import { Sheet, SheetHeader, SheetTitle, SheetContent, SheetFooter } from "@/components/ui/sheet.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { CircleAlert as IconAlert, Check as IconCheck } from "lucide-react";
+import { CircleAlert as IconAlert, Check as IconCheck, Copy, Mail } from "lucide-react";
+import ProofList from "@/components/app/proof.tsx";
 import { changed } from "./use-dash.ts";
 import type { DashData } from "./types.ts";
 import type { ActResult, MessageView } from "@/lib/act.ts";
+import { composeLink, fullText, type MailApp } from "@/lib/compose.ts";
 
-// "Send message": review the email, change it in place or have it rewritten, then send it. It runs
-// the same commands as a text ("pitch 3", "edit 3 shorter", "email 3") through /api/app/act.
+// "Write message": review the email, change it in place or have it rewritten, then open it in your own
+// email app or copy it. StaffScout never sends it, and opening or copying changes nothing: only
+// "I've sent it" marks the venue contacted.
 
 export type Target = { id: string; company: string };
-type Step = "names" | "loading" | "failed" | "ready" | "confirm" | "sending" | "sent";
+type Step = "names" | "loading" | "failed" | "ready" | "saving" | "sent";
 
 const post = (body: object): Promise<ActResult> =>
   fetch("/api/app/act", {
@@ -26,6 +29,12 @@ const post = (body: object): Promise<ActResult> =>
   })
     .then((r) => r.json())
     .catch(() => ({ ok: false, reply: "" }));
+
+const APPS: [MailApp, string][] = [
+  ["default", "Open in my email app"],
+  ["gmail", "Gmail"],
+  ["outlook", "Outlook"],
+];
 
 const REWRITES = [
   ["shorter", "Make it shorter"],
@@ -49,7 +58,8 @@ export default function MessageSheet({
   const [rewriting, setRewriting] = useState("");
   const [note, setNote] = useState("");
   const [names, setNames] = useState({ name: "", senderName: "" });
-  const confirmRef = useRef<HTMLParagraphElement>(null);
+  const [copied, setCopied] = useState("");
+  const [opened, setOpened] = useState(false);
   const id = target?.id ?? "";
   // Keeps the name in the title while the sheet slides away.
   const [held, setHeld] = useState(target);
@@ -75,6 +85,7 @@ export default function MessageSheet({
   useEffect(() => {
     if (!target) return;
     setMsg(null);
+    setOpened(false);
     if (profile && !profile.ready) {
       const placeholder = /^(test|demo)$/i.test(profile.name.trim());
       setNames({ name: placeholder ? "" : profile.name, senderName: profile.senderName });
@@ -83,10 +94,6 @@ export default function MessageSheet({
     // A new venue starts the sheet again; the profile only matters on opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target?.id]);
-
-  useEffect(() => {
-    if (step === "confirm") confirmRef.current?.focus();
-  }, [step]);
 
   async function saveNames(e: React.FormEvent) {
     e.preventDefault();
@@ -113,48 +120,52 @@ export default function MessageSheet({
     else setNote(r.reply || "We couldn't rewrite it just now. Your message hasn't changed.");
   }
 
-  async function sendIt() {
-    setStep("sending");
-    const r = await post({ id, verb: "send", subject, draft: text });
+  // Keep the edits in case they don't come back to this page; nothing is marked as sent.
+  const save = () => void post({ id, verb: "save", subject, draft: text });
+
+  async function copy(what: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(what);
+      if (what === "message") setOpened(true);
+      setNote("");
+      setTimeout(() => setCopied(""), 2500);
+    } catch {
+      setNote("Your browser wouldn't copy that. Select the text and copy it yourself.");
+    }
+    save();
+  }
+
+  async function markSent() {
+    setStep("saving");
+    const r = await post({ id, verb: "sent", subject, draft: text });
     changed();
-    if (r.sent) return setStep("sent");
-    setNote(r.reply || "We couldn't send it. Check your internet and try again.");
+    if (r.ok) return setStep("sent");
+    setNote(r.reply || "We couldn't save that. Check your internet and try again.");
     setStep("ready");
   }
 
   const company = (target ?? held)?.company ?? "";
-  const busy = !!rewriting || step === "sending";
+  const busy = !!rewriting || step === "saving";
+  const body = msg ? fullText(text, msg.signOff, msg.optOut) : "";
   const canSend = !!msg?.email && text.trim().length > 0;
+  const link = (app: MailApp) => (msg?.email ? composeLink(app, { to: msg.email, subject, body }) : null);
+  // Each app gets its own link, and some links run out of room before others.
+  const apps = APPS.filter(([app]) => link(app));
 
   let footer: React.ReactNode = null;
-  if (step === "ready" || step === "sending") {
+  if (step === "ready" || step === "saving") {
     footer = (
       <>
         <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
+          Close
         </Button>
         {canSend && (
-          <Button type="button" disabled={busy} aria-busy={step === "sending"} onClick={() => setStep("confirm")}>
-            {step === "sending" ? "Sending…" : "Send email"}
+          <Button type="button" variant={opened ? "default" : "outline"} disabled={busy} aria-busy={step === "saving"} onClick={markSent}>
+            <IconCheck /> {step === "saving" ? "Saving…" : "I’ve sent it"}
           </Button>
         )}
       </>
-    );
-  } else if (step === "confirm") {
-    footer = (
-      <div className="space-y-3">
-        <p ref={confirmRef} tabIndex={-1} className="font-semibold">
-          Send this message to {company}?
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={() => setStep("ready")}>
-            Go back
-          </Button>
-          <Button type="button" onClick={sendIt}>
-            Yes, send it
-          </Button>
-        </div>
-      </div>
     );
   } else if (step === "sent") {
     footer = (
@@ -171,8 +182,8 @@ export default function MessageSheet({
         if (!v) onClose();
       }}
     >
-      <SheetContent aria-describedby={undefined} className="w-full sm:max-w-lg">
-        <SheetHeader className="border-b">
+      <SheetContent aria-describedby={undefined} className="data-[side=right]:w-full sm:max-w-lg">
+        <SheetHeader className="border-b pr-14">
           <SheetTitle>Message to {company}</SheetTitle>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 text-sm">
@@ -245,19 +256,31 @@ export default function MessageSheet({
             </div>
           )}
 
-          {(step === "ready" || step === "confirm" || step === "sending") && msg && (
+          {(step === "ready" || step === "saving") && msg && (
             <div className="space-y-5">
               <dl className="rounded-lg bg-muted p-3">
                 <dt>To</dt>
                 <dd>
                   {msg.company}
                   {msg.email ? (
-                    <span className="block wrap-anywhere">{msg.email}</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="wrap-anywhere">{msg.email}</span>
+                      <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={() => copy("address", msg.email!)}>
+                        <Copy /> {copied === "address" ? "Copied" : "Copy address"}
+                      </Button>
+                    </span>
                   ) : (
-                    <span className="block wrap-anywhere">No email found for this venue. Calling is best.</span>
+                    <span className="block wrap-anywhere">We have no email address you can use for this venue. Calling is best.</span>
                   )}
                 </dd>
               </dl>
+              {msg.email && msg.warning && <p className="rounded-lg border p-3 text-muted-foreground">{msg.warning}</p>}
+              {msg.proof?.length > 0 && (
+                <section aria-labelledby="sheet-why" className="space-y-1 rounded-lg border p-3">
+                  <h3 id="sheet-why" className="font-semibold">Why now</h3>
+                  <ProofList proof={msg.proof} />
+                </section>
+              )}
               <div className="grid gap-2">
                 <Label htmlFor="sheet-subject">Subject</Label>
                 <Input
@@ -281,7 +304,7 @@ export default function MessageSheet({
                   onChange={(e) => setText(e.target.value)}
                 />
                 <p className="block text-sm text-muted-foreground">
-                  We add your name, your agency and a line letting them opt out under every email.
+                  We add your name, your agency and a line letting them opt out underneath.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2" role="group" aria-label="Rewrite the message">
@@ -303,11 +326,47 @@ export default function MessageSheet({
                   {note}
                 </p>
               )}
-              {msg.test && (
-                <p className="block text-sm text-muted-foreground">
-                  Test mode is on, so this goes to your own inbox, not to {msg.company}. You can
-                  forward it to them yourself.
-                </p>
+              {canSend && (
+                <section className="space-y-3 rounded-lg border p-4" aria-labelledby="sheet-send">
+                  <h3 id="sheet-send" className="font-semibold">Send it from your own email</h3>
+                  {!apps.length ? (
+                    <p className="text-muted-foreground">This message is too long to open in an email app. Copy it instead, or make it shorter.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {apps.map(([app, label]) => (
+                        <Button key={app} asChild variant={app === "default" ? "default" : "outline"}>
+                          <a
+                            href={link(app)!}
+                            {...(app === "default" ? {} : { target: "_blank", rel: "noreferrer" })}
+                            onClick={() => {
+                              save();
+                              setOpened(true);
+                            }}
+                          >
+                            {app === "default" && <Mail />} {label}
+                          </a>
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" onClick={() => copy("subject", subject)}>
+                      <Copy /> {copied === "subject" ? "Copied" : "Copy subject"}
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => copy("message", body)}>
+                      <Copy /> {copied === "message" ? "Copied" : "Copy message"}
+                    </Button>
+                  </div>
+                  <span className="sr-only" role="status">{copied && `Copied the ${copied}`}</span>
+                  {msg.followUp > 0 && (
+                    <p className="text-muted-foreground">
+                      This is a follow-up. If you can, copy it into a reply to your last email, so they see both.
+                    </p>
+                  )}
+                  <p className="text-muted-foreground">
+                    Then tap &ldquo;I&rsquo;ve sent it&rdquo; so we can track it and remind you to follow up.
+                  </p>
+                </section>
               )}
             </div>
           )}
@@ -315,11 +374,8 @@ export default function MessageSheet({
           {step === "sent" && (
             <div className="grid justify-items-center gap-3" role="status">
               <IconCheck className="text-primary" />
-              <h3>Sent.</h3>
-              <p>
-                We&rsquo;ve moved {company} to Contacted.
-                {msg?.test ? " Test mode is on, so it went to your own inbox." : ""}
-              </p>
+              <h3>Logged.</h3>
+              <p>{(msg?.followUp ?? 0) < 2 ? <>We&rsquo;ll remind you when it&rsquo;s time to follow up with {company}.</> : <>That&rsquo;s the last one we suggest. If {company} replies, tap &ldquo;They replied&rdquo;.</>}</p>
             </div>
           )}
         </div>

@@ -1,5 +1,6 @@
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { db } from "./db.ts";
+import { newAgency } from "./new-agency.ts";
 import type { Org } from "./types.ts";
 
 export type Session = { userId: string; org: Org; isAdmin: boolean };
@@ -14,12 +15,12 @@ export async function session(): Promise<Session | null> {
   const role = orgRole ?? "org:member";
   let org = await store.memberOrg(userId, orgId, role);
   if (!org || !org.name) {
-    const name = await clerkClient()
+    const found = await clerkClient()
       .then((c) => c.organizations.getOrganization({ organizationId: orgId }))
-      .then((o) => o.name)
-      .catch(() => "");
-    org = await store.ensureOrg(orgId, name);
+      .catch(() => null);
+    await newAgency(orgId, found?.name ?? "", found?.createdBy);
     await store.upsertMember(userId, orgId, role);
+    org = (await store.getOrg(orgId))!;
   }
   return { userId, org, isAdmin: orgRole === "org:admin" };
 }

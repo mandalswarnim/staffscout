@@ -3,10 +3,11 @@ import type { Found } from "./sources.ts";
 import { fitsRole, normaliseRole, ROLE_ALIASES } from "./jobs.ts";
 import { chainOf, notAClient, slug } from "./score.ts";
 import { whoToAsk } from "./people.ts";
-import { ukPhone } from "./contacts.ts";
+import { eventPriority, routineEvent, venueEmail, safeUrl } from "./contacts.ts";
 import { businessOf } from "./rivals.ts";
 import { AREAS, km, LONDON, type Point } from "./geo.ts";
 import { signalOf, type Kind } from "./overview.ts";
+import { licensedKey, signalsOf } from "./licensed.ts";
 
 // The venue store: one record per real venue, merged from every source, scored on what it shows.
 
@@ -27,6 +28,10 @@ const has = (p: { lat?: number; lon?: number }): p is Point => p.lat != null && 
 /** The stored venue a find belongs to, among venues with the same name key; null for a new venue. */
 export function match(f: Found, candidates: Venue[], outcode?: string): Venue | null {
   if (!candidates.length) return null;
+  const exact = candidates.find(v => v.signals.some(s => s.source === f.signal.source && s.ref === f.signal.ref));
+  if (exact) return exact;
+  if (f.placeFrom === "premises") candidates = candidates.filter(v => v.placeFrom !== "premises" ||
+    (v.postcode && f.postcode ? v.postcode === f.postcode : !has(v) || !has(f) || km(v, f) < 0.1));
   if (outcode) {
     const same = candidates.find((v) => v.outcode === outcode);
     if (same) return same;
@@ -50,7 +55,9 @@ export function match(f: Found, candidates: Venue[], outcode?: string): Venue | 
 
 export function newVenue(f: Found, taken: Set<string>, now: Date): Venue {
   const base = `${slug(f.name).slice(0, 32)}-${(f.postcode?.split(" ")[0] ?? "ldn").toLowerCase()}`;
-  let id = base;
+  // Two unrelated names can share a truncated slug and district across import batches.
+  const mapId = f.signal.source === "osm" ? "-" + f.signal.ref.replace(/[^a-z0-9]/gi, "-") : "";
+  let id = base + mapId;
   for (let i = 2; taken.has(id); i++) id = `${base}-${i}`;
   taken.add(id);
   return { id, name: f.name, nameKey: nameKey(f.name), sector: f.sector ?? "other", signals: [], firstSeen: now.toISOString(), updatedAt: now.toISOString() };
@@ -58,17 +65,35 @@ export function newVenue(f: Found, taken: Set<string>, now: Date): Venue {
 
 /** Adds a find to a venue: new signals, a better place, missing contact details and people. */
 export function merge(v: Venue, f: Found, outcode: string | undefined, now: Date): Venue {
+  if (f.signal.source === "fsa") {
+    const seen = v.firstObserved ??= {};
+    const key = "fsa:" + f.signal.ref;
+    seen[key] ??= v.signals.find(s => s.source === "fsa" && s.ref === f.signal.ref)?.at ?? f.signal.at;
+    // Once old, keep the listing only as research context while it is still present.
+    if (Date.parse(seen[key]) + 120 * DAY <= now.getTime()) {
+      f = { ...f, signal: { ...f.signal, kind: "venue", title: "Food hygiene register listing" } };
+    } else f = { ...f, signal: { ...f.signal, at: seen[key] } };
+  }
   const known = v.signals.find((s) => s.source === f.signal.source && s.ref === f.signal.ref);
-  if (known) Object.assign(known, { title: f.signal.title, url: f.signal.url ?? known.url }, known.kind === "venue" ? { at: f.signal.at } : {}); // keep the first-seen date; a standing venue is refreshed
+  if (known && f.signal.kind === "venue") Object.assign(known, { ...f.signal, at: f.signal.source === "osm" ? known.at : f.signal.at });
+  else if (known) Object.assign(known, { ...(f.signal.observed ? { observed: true } : {}), title: f.signal.title, url: f.signal.url ?? known.url });
   else v.signals.push(f.signal);
   if (placeRank(f.placeFrom) > placeRank(v.placeFrom) && (has(f) || f.postcode)) {
     Object.assign(v, { address: f.address, postcode: f.postcode, lat: f.lat, lon: f.lon, placeFrom: f.placeFrom, outcode });
   } else {
     v.outcode ??= outcode;
-    v.postcode ??= f.postcode;
-    v.address ??= f.address;
+    if (placeRank(f.placeFrom) >= placeRank(v.placeFrom)) {
+      v.postcode ??= f.postcode;
+      v.address ??= f.address;
+    }
   }
-  if (f.contact) v.contact = { ...f.contact, ...v.contact };
+  v.capacity ??= f.capacity;
+  if (f.contact && f.signal.source === "osm") {
+    const { email, ...rest } = f.contact;
+    v.mapWebsite = rest.website;
+    v.mapEmail = email;
+    v.contact = { ...rest, ...v.contact };
+  } else if (f.contact) v.contact = { ...f.contact, ...v.contact };
   for (const p of f.people ?? []) {
     v.people ??= [];
     if (!v.people.some((q) => q.name === p.name)) v.people.push(p);
@@ -89,17 +114,18 @@ const DAY = 864e5;
 export function prune(v: Venue, now = Date.now()): Venue | null {
   const keep = (s: Signal) => {
     const age = (now - Date.parse(s.at)) / DAY;
-    // A standing event venue is seen again each week; one gone from the map for 45 days is dropped.
-    return s.kind === "hiring" ? age <= 30 : s.kind === "new" ? age <= 120 : s.kind === "venue" ? age <= 45 : age <= 1;
+    // Map absence following a timeout or a missed tile is not evidence of closure.
+    if (s.source === "osm") return true;
+    return s.kind === "venue" ? age <= 45 : expires(s) > now;
   };
   const signals = v.signals.filter(keep);
   return signals.length ? { ...v, signals } : null;
 }
 
-const hiring = (v: Venue) => v.signals.filter((s) => s.kind === "hiring");
-const upcoming = (v: Venue, now: number) => v.signals.filter((s) => s.kind === "event" && Date.parse(s.at) >= now - DAY);
-const opened = (v: Venue) => v.signals.filter((s) => s.kind === "new");
-const places = (v: Venue) => v.signals.filter((s) => s.kind === "venue");
+const hiring = (v: Venue) => signalsOf(v).filter((s) => s.kind === "hiring");
+const upcoming = (v: Venue, now: number) => signalsOf(v).filter((s) => s.kind === "event" && !routineEvent(s.title) && Date.parse(s.at) >= now - DAY);
+const opened = (v: Venue) => signalsOf(v).filter((s) => s.kind === "new");
+const places = (v: Venue) => signalsOf(v).filter((s) => s.kind === "venue");
 
 /**
  * Is this a workplace to offer staff to?
@@ -112,22 +138,50 @@ export function isLead(v: Venue): boolean {
   if (v.rival) return false;
   if (v.subcontract) return hiring(v).length > 0;
   if (notAClient(v.name) || v.business === "agency") return false;
-  return v.signals.some((s) => s.source !== "companies-house") || v.placeFrom === "premises";
+  const signals = signalsOf(v);
+  const reasons = signals.filter(s => s.kind !== "venue");
+  return reasons.some(s => s.source !== "companies-house") || (reasons.length > 0 && v.placeFrom === "premises");
 }
 
-/** Ready to pitch: research found an email for it. Only these are offered on the dashboard and in the morning. */
-/**
- * Ready to work: a lead with what an agency needs to act today. By default an email, a UK phone
- * number and the venue's own address (not a job board's area or a registered office).
- * LEAD_NEEDS (e.g. "email" or "email,phone") lowers the bar.
- */
+/** Include new companies even before we find their trading address. */
+export function researchSource(v: Venue): string | undefined {
+  if (v.rival || notAClient(v.name) || (v.business === "agency" && !v.subcontract)) return;
+  const sources = signalsOf(v).map(s => s.source);
+  return sources.includes("fsa") ? "fsa" : sources.includes("companies-house") ? "companies-house" : sources[0];
+}
+
+export function evidence(v: Venue, now = Date.now()) {
+  return signalsOf(v).filter(s => s.kind !== "venue" && (s.kind !== "event" || !routineEvent(s.title)) && s.url && safeUrl(s.url) && s.title.trim() &&
+    Date.parse(s.at) <= now + (s.kind === "event" ? 31 * DAY : 0) && expires(s) > now);
+}
+
+const expires = (s: Signal) => s.kind === "event"
+  ? Math.floor(Date.parse(s.at) / DAY) * DAY + DAY
+  : Date.parse(s.at) + (s.kind === "new" ? 120 : 30) * DAY;
+
+export function pruneAt(v: Venue) {
+  const times = v.signals.filter(s => s.source !== "osm").map(s => s.kind === "venue" ? Date.parse(s.at) + 45 * DAY : expires(s));
+  if (!times.length && v.signals.length) return "9999-12-31T00:00:00.000Z";
+  return new Date(times.length && times.every(Number.isFinite) ? Math.min(...times) : 0).toISOString();
+}
+
+export function checkedEmail(v: Venue, now = Date.now()) {
+  const c = v.contact;
+  if (!c?.email || c.mailDomain !== c.email.split("@")[1] || !c.website || !safeUrl(c.website) ||
+      !c.checkedAt || !(Date.parse(c.checkedAt) <= now && Date.parse(c.checkedAt) + 21 * DAY > now)) return false;
+  const host = new URL(c.website).hostname.replace(/^www\./, "");
+  const domain = c.email.split("@")[1];
+  return venueEmail(c.email, host) && (domain === host || host.endsWith("." + domain) || domain.endsWith("." + host));
+}
+
+export function readyUntil(v: Venue, now = Date.now()) {
+  if (!isLead(v) || v.placeFrom !== "premises" || !v.address?.trim() || !checkedEmail(v, now)) return null;
+  const until = Math.min(Date.parse(v.contact!.checkedAt!) + 21 * DAY, Math.max(...evidence(v, now).map(expires)));
+  return until > now ? new Date(until).toISOString() : null;
+}
+
 export function reachable(v: Venue): boolean {
-  if (!isLead(v)) return false;
-  const needs = (process.env.LEAD_NEEDS ?? "email,phone,address").split(",").map((n) => n.trim());
-  if (needs.includes("email") && !v.contact?.email) return false;
-  if (needs.includes("phone") && !ukPhone(v.contact?.phone)) return false;
-  if (needs.includes("address") && !(v.placeFrom === "premises" && (v.address || v.postcode))) return false;
-  return true;
+  return !!readyUntil(v);
 }
 
 // Roles a venue type usually needs, for venues with no ads (new, or busy with events).
@@ -148,9 +202,9 @@ export function fitsVenue(v: Venue, role: string): boolean {
 // ---------- What the store keeps beside each venue, so lists and counts never read every record ----------
 
 /** Raise when isLead, reachable, fitsVenue or signalOf change: stored rows are then worked out again. */
-const FACTS_VERSION = 1;
+const FACTS_VERSION = 4;
 /** Rows saved under other rules (or before these columns existed) no longer match this key. */
-export const factsKey = () => `${FACTS_VERSION}:${process.env.LEAD_NEEDS ?? ""}`;
+export const factsKey = () => `${FACTS_VERSION}:${process.env.LEAD_NEEDS ?? ""}:${licensedKey()}`;
 
 export type VenueFacts = {
   lead: boolean;
@@ -183,10 +237,13 @@ export function scoreVenue(v: Venue, now = Date.now()): number {
   const newest = Math.max(0, ...ads.map((s) => Date.parse(s.at)));
   const age = (now - newest) / DAY;
   if (ads.length) score += age < 2 ? 12 : age < 7 ? 6 : 0;
-  if (opened(v).some((s) => s.source === "fsa")) score += 18; // just opened or about to
+  if (opened(v).some((s) => s.source === "fsa")) score += 18; // opening, or under a new owner
   else if (opened(v).length) score += 8;
   score += Math.min(events.length, 5) * 3;
-  if (places(v).length) score += 4; // a conference centre, wedding or music venue: always books event staff
+  if (places(v).some(s => /Café|Takeaway/i.test(s.title)) || /\b(caf[eé]|takeaway|sandwich|coffee shop)\b/i.test(v.name)) score -= 15;
+  if (places(v).some(s => /Pub|Bar/i.test(s.title))) score += 4;
+  if (v.capacity) score += Math.min(15, Math.floor(v.capacity / 20));
+  if (events.length) score += 10 + (events.some(s => eventPriority(s.title) > 1) ? 6 : 0);
   score += v.sector === "hotel" || v.sector === "events" ? 8 : v.sector === "security" ? 6 : 0;
   if (v.contact?.phone || v.contact?.email) score += 4;
   // A named GM or hiring manager with their own address: the agency can go straight to them.
@@ -204,12 +261,12 @@ export function whyOf(v: Venue, now = Date.now()): string {
   const titles = [...new Set(ads.map((s) => s.title))];
   const parts: string[] = [];
   if (ads.length) {
-    const fresh = ads.some((s) => now - Date.parse(s.at) < 2 * DAY);
+    const fresh = ads.some((s) => !s.observed && now - Date.parse(s.at) < 2 * DAY);
     parts.push(`${ads.length} open role${ads.length > 1 ? "s" : ""} (${titles.slice(0, 3).join(", ")})${fresh ? ", posted in the last 48h" : ""}`);
   }
   if (v.subcontract) parts.unshift("event staffing firm hiring now: supply them as a subcontractor");
-  if (opened(v).some((s) => s.source === "fsa")) parts.push("newly opened, awaiting its first hygiene inspection");
-  else if (opened(v).length) parts.push("new company registered");
+  if (opened(v).some((s) => s.source === "fsa")) parts.push("new on the food hygiene register, awaiting its first inspection");
+  else if (opened(v).length) parts.push(opened(v).find(s => s.source === "website")?.title ?? "new company registered");
   const events = upcoming(v, now);
   if (events.length) parts.push(`${events.length} event${events.length > 1 ? "s" : ""} in the next month`);
   const place = places(v)[0];
@@ -231,7 +288,7 @@ function areaLabel(v: Venue): string {
 
 export function venueToLead(v: Venue, now = Date.now()): Lead {
   const ads = hiring(v);
-  const newest = [...v.signals].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const newest = signalsOf(v).filter(s => s.kind !== "venue").sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   return {
     id: v.id,
     venueId: v.id,
@@ -243,12 +300,12 @@ export function venueToLead(v: Venue, now = Date.now()): Lead {
     sector: v.sector,
     score: scoreVenue(v, now),
     why: whyOf(v, now),
-    url: ads.find((s) => s.url)?.url,
+    url: ads.find((s) => s.url)?.url ?? newest?.url,
     status: "new",
     postcode: v.postcode,
     lat: v.lat,
     lon: v.lon,
-    signals: v.signals.slice(-10),
+    signals: signalsOf(v).slice(-10).map(s => s.source === "fsa" ? { ...s, observed: true as const } : s),
     people: whoToAsk(v.people),
     known: v.contact,
     limitedCompany: v.limitedCompany,

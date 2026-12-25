@@ -68,7 +68,7 @@ test("the same venue from the hygiene register, a job board and Companies House 
 
   const lead = venueToLead(v, now.getTime());
   assert.equal(lead.adCount, 2);
-  assert.match(lead.why, /2 open roles.*newly opened/);
+  assert.match(lead.why, /2 open roles.*new on the food hygiene register/);
   assert.equal(lead.location, "Soho, London");
 });
 
@@ -115,7 +115,7 @@ test("a text search uses the venue store, and the pitch asks for the GM, never a
 
   const u = await ctx("user_store", "org_store");
   const reply = await handle(u, "restaurants hiring chefs in soho");
-  assert.match(reply, /newly opened/);
+  assert.match(reply, /new on the food hygiene register/);
   const i = (await db().getSearch("org_store", "user_store")).leads.findIndex((l) => l.company === "Saffron Rooms");
   const pitch = await handle(u, `pitch ${i + 1}`);
   assert.match(pitch, /Ask for the General Manager/);

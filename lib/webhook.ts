@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-// Standard Webhooks signature (used by Linq, and by Resend through Svix):
+// Standard Webhooks signature (used by Resend, through Svix):
 // HMAC-SHA256 over "{id}.{timestamp}.{body}", keyed with the base64-decoded whsec_ secret, sent as
 // one or more space-separated "v1,<base64>" values. Older than five minutes is refused (replays).
 export function signedBy(

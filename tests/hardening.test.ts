@@ -54,7 +54,7 @@ test("demo: each tab keeps its own signed state, with no database, AI or shared 
   assert.match((await demoReply("undo", a2.state)).reply, /^Done/, "undo works in the demo");
   const empty = (await demoReply("pipeline")).reply;
   assert.match(empty, /Nothing on your list yet/, "another tab starts afresh");
-  assert.match((await demoReply("email 1", a2.state)).reply, /not the demo/);
+  assert.match((await demoReply("email 1", a2.state)).reply, /your own account/);
 
   const [mac, body] = a2.state.split(".");
   const forged = Buffer.from(Buffer.from(body, "base64url").toString().replaceAll("Hotel", "Forged")).toString("base64url");

@@ -1,6 +1,6 @@
 import type { Org } from "./types.ts";
 
-// Who may use StaffScout right now. One rule, used by the dashboard, the web chat and iMessage.
+// Who may use StaffScout right now. One rule, used by the dashboard and the chat.
 export type Access =
   | { ok: true; state: "active" }
   | { ok: true; state: "trial"; daysLeft: number }
@@ -28,6 +28,9 @@ export function access(org: Org, now = Date.now()): Access {
 
 /** Whether the agency has a subscription (paid, or carded and trialling in Stripe, or in its grace week). */
 export const paying = (org: Pick<Org, "subStatus">) => ["active", "trialing", "past_due", "unpaid"].includes(org.subStatus ?? "");
+
+/** Subscribing now charges only when the trial ends. Stripe needs at least 48 hours' notice for that. */
+export const keepsTrial = (org: Pick<Org, "trialEndsAt">, now = Date.now()) => Date.parse(org.trialEndsAt) - now > 48 * 3600_000 + 60_000;
 
 /** New subscriptions need SUBSCRIPTIONS_OPEN=true and the £29 price. Trials and existing subscriptions carry on. */
 export const subscriptionsOpen = () => process.env.SUBSCRIPTIONS_OPEN === "true" && !!process.env.STRIPE_PRICE_STARTER;

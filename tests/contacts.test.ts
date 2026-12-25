@@ -84,11 +84,13 @@ test("sports, youth and members' clubs are not leads; only real nightclubs count
 
 test("a web search finds the venue's own site, never a listing site", async (t) => {
   const { searchWebsite } = await import("../lib/contacts.ts");
+  process.env.BRAVE_STORAGE_RIGHTS = "yes";
   process.env.BRAVE_SEARCH_API_KEY = "test";
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({ web: { results: [{ url: "https://www.tripadvisor.co.uk/x" }, { url: "https://www.opentable.co.uk/y" }, { url: "https://www.lumen.london/menu" }] } }),
   );
   assert.deepEqual(await searchWebsite("Lumen"), ["https://www.lumen.london/menu"], "the venue's own page, listings skipped");
+  delete process.env.BRAVE_STORAGE_RIGHTS;
   delete process.env.BRAVE_SEARCH_API_KEY;
   assert.deepEqual(await searchWebsite("Lumen"), [], "off without a key");
 });
@@ -130,7 +132,7 @@ test("a namesake outside London is not the venue", async (t) => {
   const site = (body: string) => new Response(`<html><head><title>Lumen Rooms</title></head><body>${body}</body></html>`, { headers: { "content-type": "text/html" } });
   t.mock.method(globalThis, "fetch", async (url: string) => {
     const u = String(url);
-    if (u.includes("dns-query")) return Response.json({ Status: u.includes("lumenrooms.com") || u.includes("lumenrooms.co.uk") ? 0 : 3, Answer: [{}] });
+    if (u.includes("dns-query")) return Response.json({ Status: u.includes("lumenrooms.com") || u.includes("lumenrooms.co.uk") ? 0 : 3, Answer: [{ type: 15, data: "10 mx.example." }] });
     if (u.startsWith("https://www.lumenrooms.co.uk")) return site("Lumen Rooms, The Promenade, Llandudno LL30 1AP. 01492 877466. hello@lumenrooms.co.uk");
     if (u.startsWith("https://www.lumenrooms.com")) return site(`Lumen Rooms, 12 Greek St, London W1D 4DH. <a href="/careers">Jobs</a> ${u.endsWith("/careers") ? "jobs@lumenrooms.com" : "info@lumenrooms.com"}`);
     return new Response("", { status: 404 });
@@ -165,7 +167,7 @@ test("venues researched by an older version are researched again, best first", a
   assert.ok(ids.includes("ver-old"), "older research is redone");
   assert.ok(!ids.includes("ver-new"), "this version's research is kept for a month");
 
-  assert.ok(!ids.includes("ver-office"), "a registered office that can't be offered doesn't hold up the queue");
+  assert.ok(ids.includes("ver-office"), "companies get research before they have premises");
 
   const redone = applyResearch(mk("ver-old", 98, { checkedAt: at, email: "info@namesake.in", phone: "+911139555055" }), { contact: {}, people: [] }, null, now);
   assert.equal(redone.contact?.email, undefined, "a namesake's email from older research is dropped");
@@ -207,6 +209,7 @@ test("an American namesake is not the venue, and investor or press inboxes are n
 
 test("Google Maps gives the venue's own site and London address; a namesake elsewhere is skipped", async (t) => {
   const { findPlace } = await import("../lib/contacts.ts");
+  process.env.PLACES_STORAGE_RIGHTS = "yes";
   process.env.GOOGLE_PLACES_API_KEY = "test";
   let body: any;
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
@@ -228,6 +231,7 @@ test("Google Maps gives the venue's own site and London address; a namesake else
   const v: Venue = { id: "cl", name: "The Clermont Victoria", nameKey: "clermontvictoria", sector: "hotel", signals: [], firstSeen: "", updatedAt: "", placeFrom: "area" };
   applyResearch(v, { contact: { email: "victoria@theclermont.co.uk" }, people: [], place: p }, null, new Date());
   assert.deepEqual([v.postcode, v.outcode, v.placeFrom], ["SW1V 1JR", "SW1V", "premises"], "Maps' address replaces the job board's area");
+  delete process.env.PLACES_STORAGE_RIGHTS;
   delete process.env.GOOGLE_PLACES_API_KEY;
   assert.equal(await findPlace("The Clermont Victoria"), undefined, "off without a key");
 });

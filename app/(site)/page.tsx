@@ -20,53 +20,57 @@ export const dynamic = "force-dynamic";
 
 const STEPS = [
   {
-    you: "hotels hiring chefs",
-    what: "Tell it what you staff and where.",
-    then: "It looks at every London job ad from the last 14 days, drops the ones posted by recruiters and agencies, and groups the rest by venue. Then it ranks the venues by how short-staffed they look: how many roles are open, how many departments are hiring, and how recent the ads are.",
+    you: "hotels in Soho",
+    what: "Say what you staff and where.",
+    then: "StaffScout looks through the London venues it checks every night: newly registered places, and venues whose own websites show jobs, events, openings or refurbishments. It ranks them by how likely they are to need staff, and tells you why each one is on the list.",
   },
   {
     you: "pitch 1",
-    what: "Ask it to write to the venue at the top.",
-    then: "It writes a message of under 70 words about that venue’s actual vacancies, in your agency’s name, and finds the venue’s email address and phone number. Ask for it shorter, warmer or as a call script.",
+    what: "Ask it to write to the venue you like.",
+    then: "It drafts a short message in your agency’s name about why you’re getting in touch, and shows the email address, phone number and manager’s name if the venue publishes them. Change any word yourself, or ask for it shorter, warmer or as a call script.",
   },
   {
     you: "email 1",
-    what: "Send it yourself, or don’t.",
-    then: "It emails the finished message to your own inbox. Read it, then forward it to the venue from your own address, so replies come straight back to you.",
+    what: "Send it from your own email.",
+    then: "Open the finished message in your email app, Gmail or Outlook, or copy it. You check it and press send, so replies come straight to you. StaffScout never emails a venue itself.",
   },
   {
-    you: "won 1",
+    you: "sent",
     what: "Keep track as things move.",
-    then: "Every venue you’ve contacted, met or won goes into one pipeline. You can see it by texting “pipeline”, or in the web dashboard.",
+    then: "Tell StaffScout it’s gone and it keeps a copy, then reminds you after 3 days if there’s no reply. Mark venues as replied, meeting or won, and see them all on one page.",
   },
 ];
 
 const FAQ = [
   {
     q: "Where do the venues come from?",
-    a: "Job ads for London from the last 14 days. We filter out recruiters, staffing agencies and guarding firms, so every venue on your list is an employer with roles open right now.",
+    a: "Public sources: the Food Standards Agency’s hygiene register, Companies House, OpenStreetMap’s map of hospitality and event venues, and venues’ own websites, including the jobs, events, openings and refurbishments they announce there. Every venue shows its source and the date, so you can check it before you call.",
   },
   {
-    q: "Will it email venues without me knowing?",
-    a: "No. Messages go to your own inbox, and you decide whether to forward them to the venue.",
+    q: "Is every venue definitely hiring?",
+    a: "No. A venue is listed because something suggests it may need staff, such as registering recently or advertising a job. The reason is always shown. Details are gathered automatically and can be out of date, so check before you rely on them.",
+  },
+  {
+    q: "Will it email venues for me?",
+    a: "No. It writes the message and you send it from your own email. If a venue asks you to stop, mark it and StaffScout won’t show you that address again.",
   },
   {
     q: "Do I need to install anything?",
-    a: "No. You text it from the iPhone you already use. There’s also a web dashboard with your venues, pipeline and drafts.",
+    a: "No. It works in the browser on your phone or computer.",
   },
   {
-    q: "Can my team use it?",
-    a: "The plan covers one person for now.",
+    q: "How many people can use it?",
+    a: "The plan covers one person.",
   },
   {
     q: "What happens when the trial ends?",
     a: subscriptionsOpen()
-      ? `We don’t take a card for the trial. After ${PLAN.trialDays} days, choose the plan to keep going. If you don’t, StaffScout stops replying, and your pipeline is kept in case you come back.`
-      : `We don’t take a card for the trial. New subscriptions are paused at the moment, so after ${PLAN.trialDays} days StaffScout stops replying, and your pipeline is kept.`,
+      ? `We don’t take a card for the trial. After ${PLAN.trialDays} days, subscribe to keep going. If you don’t, StaffScout pauses, and your venues and notes are kept in case you come back.`
+      : `We don’t take a card for the trial. New subscriptions are paused at the moment, so after ${PLAN.trialDays} days StaffScout pauses, and your venues and notes are kept.`,
   },
   {
     q: "What do you do with our data?",
-    a: "Phone numbers are stored only as a one-way hash, never as numbers. Each agency’s pipeline is visible only to its own team. The details are in our privacy policy.",
+    a: "Your venues, messages and progress are visible only to your agency. The details are in our privacy policy.",
   },
 ];
 
@@ -101,11 +105,11 @@ export default async function Home() {
           <div className="hero__copy">
             <div className="hero__title">
               <p className="hero__eyebrow">For London hospitality and security staffing agencies</p>
-              <h1>Find the London venues that need staff this week.</h1>
+              <h1>Find the London venues worth calling this week.</h1>
             </div>
             <div className="hero__side">
               <p className="hero__lead">
-                StaffScout reads every new hospitality and security job ad in London, works out which venues are the most short-staffed, and writes your first message to them. You run it by text, from the phone you already have.
+                StaffScout checks public registers and venues&rsquo; own websites every night, ranks the London venues most likely to need staff, and drafts your first message. You send it from your own email.
               </p>
               <p className="hero__act">
                 <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
@@ -130,7 +134,7 @@ export default async function Home() {
               {STEPS.map((s) => (
                 <li key={s.you}>
                   <h3>{s.what}</h3>
-                  <p className="steps__you"><span className="visually-hidden">You text: </span><code>{s.you}</code></p>
+                  <p className="steps__you"><span className="visually-hidden">You type: </span><code>{s.you}</code></p>
                   <p>{s.then}</p>
                 </li>
               ))}
@@ -145,7 +149,7 @@ export default async function Home() {
               Small staffing agencies mostly win clients by ringing round venues to find out who&rsquo;s short. It works, but it eats the morning, and by the time you get through to a venue that was short last week, it may already have filled the roles.
             </p>
             <p>
-              Bigger agencies pay for a lead database, an email tool and a CRM, and someone still has to join them up. StaffScout does the finding, the first message and the record-keeping in one text thread.
+              Bigger agencies pay for a database, an email tool and somewhere to keep notes, and someone still has to join them up. StaffScout does the finding, the first draft and the record-keeping in one place.
             </p>
           </div>
         </section>
@@ -155,7 +159,7 @@ export default async function Home() {
           <div className="sec__body try">
             <div className="prose">
               <p>
-                This is the same agent your account gets, running on sample venues. Type a role and an area, like <code>security in Shoreditch</code>, then <code>pitch 1</code>.
+                This runs the same commands as your account, on made-up sample venues. Type a role and an area, like <code>security in Shoreditch</code>, then <code>pitch 1</code>.
               </p>
             </div>
             <div className="phone phone--live">
@@ -179,7 +183,7 @@ export default async function Home() {
               <b className="fig">£{PLAN.price}</b> a month for one person.
             </p>
             <p>
-              That covers everything StaffScout does: live London venues, rankings, pitches, venue contact details, the text agent and the dashboard. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
+              That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
             </p>
             {!open && <p>New subscriptions are paused at the moment. You can still start a free trial.</p>}
             <Roi />
@@ -204,13 +208,16 @@ export default async function Home() {
 
       <footer className="foot2">
         <div className="wrap foot2__in">
-          <p>StaffScout. Business development for staffing agencies, by text. Made in London.</p>
+          <p>StaffScout. Business development for staffing agencies. Made in London.</p>
           <nav aria-label="Footer">
             {userId ? <a href="/dashboard">Open dashboard</a> : <a href="/sign-in">Sign in</a>}
             <a href="/terms">Terms</a>
             <a href="/privacy">Privacy</a>
             {COMPANY.email && <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>}
           </nav>
+          <p className="foot2__legal">
+            Contains public sector information licensed under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
+          </p>
           <p className="foot2__legal">{[COMPANY.legalName, COMPANY.number && `Company no. ${COMPANY.number}`, COMPANY.address].filter(Boolean).join(" · ")}</p>
         </div>
       </footer>

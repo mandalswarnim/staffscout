@@ -1,10 +1,21 @@
 import { headers } from "next/headers";
 import { ClerkProvider } from "@clerk/nextjs";
+import { appUrl } from "@/lib/billing.ts";
 import "../globals.css";
 
+const DESCRIPTION = "For London hospitality and security staffing agencies: venues that may need staff, why they are listed, and a first message drafted for you to send from your own email.";
+
 export const metadata = {
-  title: "StaffScout: find venues hiring now, over iMessage",
-  description: "An AI business development agent for hospitality and security staffing agencies.",
+  metadataBase: new URL(appUrl()),
+  title: "StaffScout: find London venues that may need staff",
+  description: DESCRIPTION,
+  openGraph: {
+    type: "website",
+    locale: "en_GB",
+    siteName: "StaffScout",
+    title: "Find the London venues worth calling this week",
+    description: DESCRIPTION,
+  },
 };
 // Clerk's Frontend API host is in the publishable key. Connecting to it early saves a round trip
 // before the sign-in form can appear, which matters on a phone connection.

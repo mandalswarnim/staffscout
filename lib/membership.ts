@@ -1,8 +1,8 @@
 import { db } from "./db.ts";
 
-// The Clerk webhook removes a member who leaves an agency, which also cuts off their iMessage. If that
-// webhook is lost, the member row (and their linked phone) would outlive the membership, so the
-// iMessage webhook and the morning message ask Clerk before acting for a member.
+// The Clerk webhook removes a member who leaves an agency. If that webhook is lost, the member row (and
+// their notifications) would outlive the membership, so the morning job asks Clerk before writing to
+// someone about an agency.
 // Returns the ids of the user's organizations, or null when Clerk isn't configured (dev and tests).
 export type OrgLister = (userId: string) => Promise<string[] | null>;
 
@@ -15,8 +15,7 @@ async function clerkOrgs(userId: string): Promise<string[] | null> {
 }
 
 /**
- * Whether the user still belongs to the agency in Clerk. If not, their member row is removed, so their
- * phone is unlinked. A deleted user (404) counts as gone; any other Clerk error lets the message through,
+ * Whether the user still belongs to the agency in Clerk. If not, their member row is removed. A deleted user (404) counts as gone; any other Clerk error lets the message through,
  * so a Clerk outage doesn't silence every agency.
  */
 export async function stillMember(userId: string, orgId: string, list: OrgLister = clerkOrgs): Promise<boolean> {

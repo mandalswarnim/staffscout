@@ -3,7 +3,7 @@ import { publicTurn } from "@/lib/privacy.ts";
 import { session, unauthorized } from "@/lib/session.ts";
 export const dynamic = "force-dynamic";
 
-// The agency's own recent conversation, from iMessage and the dashboard.
+// The agency's own recent conversation, from the dashboard chat.
 export async function GET() {
   const me = await session();
   if (!me) return unauthorized();

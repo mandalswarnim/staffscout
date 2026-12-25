@@ -61,8 +61,8 @@ test("the demo uses sample data and cannot send email or block addresses", async
   t.mock.method(globalThis, "fetch", async (url: string) => (calls.push(String(url)), new Response("{}")));
   const d = await ctx("demo", "demo", {}, true);
   assert.match(await handle(d, "hotels hiring chefs"), /\(sample data\)/);
-  assert.match(await handle(d, "email 1"), /not the demo/);
-  assert.match(await handle(d, "block a@b.com"), /not the demo/);
+  assert.match(await handle(d, "email 1"), /your own account/);
+  assert.match(await handle(d, "block a@b.com"), /your own account/);
   delete process.env.ADZUNA_APP_ID;
   delete process.env.ADZUNA_APP_KEY;
   assert.ok(!calls.some((u) => u.includes("adzuna")));

@@ -19,7 +19,7 @@ export const HUNTER_MIN_SCORE = () => Number(process.env.HUNTER_MIN_SCORE ?? 60)
 
 export type Allowance = { searches: number; verifications: number };
 
-const key = () => process.env.HUNTER_API_KEY;
+const key = () => process.env.HUNTER_REDISTRIBUTION_RIGHTS === "yes" ? process.env.HUNTER_API_KEY : undefined;
 
 async function call(path: string, params: Record<string, string>, timeoutMs = 8000): Promise<{ status: number; json: any }> {
   try {
@@ -147,36 +147,6 @@ export async function hunt(v: Venue, budget: Allowance, skip = new Set<string>()
     if (check.json?.data?.status === "valid") return { email: guess, via: "verified-guess", people };
   }
   return { people };
-}
-
-const FRESH_DAYS = 90;
-
-/** Hunter's verifier for one address: valid, invalid, or unsure (catch-all, unknown...). Null when not checked. */
-export async function verifyEmail(email: string, timeoutMs = 8000): Promise<"valid" | "invalid" | "unsure" | null> {
-  if (!key()) return null;
-  const { json } = await call("email-verifier", { email }, timeoutMs);
-  const status = json?.data?.status;
-  if (typeof status !== "string") return null; // refused (allowance used up), timed out or failed
-  return status === "valid" ? "valid" : status === "invalid" ? "invalid" : "unsure";
-}
-
-/**
- * Before a live email: is the address real? A check from the last 90 days (on the lead, or on the
- * venue, shared by every agency) is reused, so an address costs at most one credit a quarter.
- * "invalid" stops the send; anything else, including no answer at all, lets it go.
- * Returns the stored check to keep on the contact, or "invalid".
- */
-export async function verifyBeforeSend(
-  email: string,
-  known: Contact["verified"][],
-  now = new Date(),
-): Promise<Contact["verified"] | "invalid" | null> {
-  const e = email.trim().toLowerCase();
-  const fresh = known.find((k) => k && k.email === e && now.getTime() - Date.parse(k.at) < FRESH_DAYS * 864e5);
-  if (fresh) return fresh;
-  const status = await verifyEmail(e);
-  if (status === "invalid") return "invalid";
-  return status ? { email: e, status, at: now.toISOString() } : null;
 }
 
 /** Worth a Hunter search: a good score, a website, no email, and not asked about in the last 90 days. */

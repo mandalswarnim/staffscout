@@ -1,5 +1,6 @@
 import { LegalPage } from "../../legal.tsx";
 import { COMPANY, contact } from "@/lib/company.ts";
+import { TRIAL_DAYS } from "@/lib/plans.ts";
 
 export const metadata = { title: "Terms of Service: StaffScout" };
 
@@ -10,25 +11,25 @@ export default function Terms() {
       <p>These terms are an agreement between {us} (&ldquo;we&rdquo;) and the business that signs up for StaffScout (&ldquo;you&rdquo;, the agency). StaffScout is for businesses only; by creating an account you confirm you act for a business and may bind it to these terms.</p>
 
       <h2>1. The service</h2>
-      <p>StaffScout finds venues advertising jobs, ranks them, drafts outreach, looks up publicly listed contact details, sends email on your behalf when you ask it to, and keeps your sales pipeline. You use it on the web and over iMessage. Rankings, drafts and contact details are generated automatically and may be wrong: check them before you rely on them.</p>
+      <p>StaffScout finds London venues that may need staff, ranks them, looks up publicly listed contact details, drafts messages for you to send, and keeps track of your progress with each venue. You use it on the web. It does not send messages to venues: you send them from your own email account. Rankings, drafts and contact details are generated automatically and may be wrong or out of date, and a listing does not mean a venue is hiring: check before you rely on them.</p>
 
       <h2>2. Your account and team</h2>
-      <p>Your agency is one account, for one person, unless we have agreed more with you. Account admins manage the agency profile, team and billing. You are responsible for what your team does in StaffScout and for keeping sign-in details secure. Tell us ({contact()}) if you think an account has been misused.</p>
+      <p>Your agency is one account, for the number of people your plan covers, shown at checkout and in Settings. Account admins manage the agency profile, team and billing. You are responsible for what your team does in StaffScout and for keeping sign-in details secure. Tell us ({contact()}) if you think an account has been misused.</p>
 
       <h2>3. Trial, fees and cancellation</h2>
-      <p>New agencies get a 14-day free trial with no card. After that, StaffScout is a monthly subscription at the price shown at checkout, billed in advance through Stripe, plus VAT where it applies. The subscription renews each month until cancelled. You can cancel any time in Settings; it then stops at the end of the period already paid, and we do not refund part-months. If a payment fails, the service keeps working for 7 days while the card is retried, then pauses until payment is made. We may change prices with at least 30 days&rsquo; notice by email; the change applies from your next renewal.</p>
+      <p>New agencies get a {TRIAL_DAYS}-day free trial with no card, once per agency owner. After that, StaffScout is a monthly subscription at the price shown at checkout, billed in advance through Stripe, plus VAT where it applies. The subscription renews each month until cancelled. You can cancel any time in Settings; it then stops at the end of the period already paid, and we do not refund part-months. If a payment fails, the service keeps working for 7 days while the card is retried, then pauses until payment is made. We may change prices with at least 30 days&rsquo; notice by email; the change applies from your next renewal.</p>
 
       <h2>4. Fair use</h2>
-      <p>Each plan includes generous monthly limits on searches and drafts and a daily limit on emails, shown in the app when reached. Do not use StaffScout to send bulk or unsolicited marketing beyond individual, relevant business-to-business outreach, to harass anyone, or to break any law.</p>
+      <p>Each plan includes generous monthly limits on searches, drafts and chat messages, with lower limits during the free trial, shown in the app when reached. Do not use StaffScout to send bulk or unsolicited marketing beyond individual, relevant business-to-business outreach, to harass anyone, or to break any law.</p>
 
       <h2>5. Your outreach and the law</h2>
-      <p>You decide who to contact and what is sent, and you are the sender of every message. You are responsible for complying with UK GDPR and the Privacy and Electronic Communications Regulations (PECR) when you contact venues, including honouring opt-out requests. StaffScout helps by naming your agency in each email, adding an opt-out line, and keeping a do-not-email list; when someone opts out, add them with &ldquo;block their@email.com&rdquo;. Emails go to the venues you choose; in test mode they go to your own inbox only.</p>
+      <p>You decide who to contact and what is sent, and you are the sender of every message. You are responsible for complying with UK GDPR and the Privacy and Electronic Communications Regulations (PECR) when you contact venues, including honouring opt-out requests. StaffScout helps by naming your agency in each draft, adding an opt-out line, and keeping a do-not-email list. When someone opts out, choose &ldquo;They asked us not to email&rdquo; on the venue, or type &ldquo;block their@email.com&rdquo;, and StaffScout will not show you that address again. These tools do not make you compliant by themselves.</p>
 
       <h2>6. Your data</h2>
       <p>Your pipeline, agency profile and conversations belong to you. We use them only to provide StaffScout, as described in our <a href="/privacy" className="textlink">Privacy Policy</a>. For venue contact data you store or use through StaffScout, you are the controller and we act as your processor under the data processing terms in section 11. When you close your account we delete your agency&rsquo;s data within 30 days, except billing records we must keep by law.</p>
 
       <h2>7. Third-party services</h2>
-      <p>StaffScout relies on other providers, including job ad data, AI text generation, messaging, email delivery, hosting and payments. We are not responsible for their outages, but we will choose them with care and tell you about significant changes.</p>
+      <p>StaffScout relies on other providers, including public data, AI text generation, hosting and payments. We are not responsible for their outages, but we will choose them with care and tell you about significant changes.</p>
 
       <h2>8. Availability and changes</h2>
       <p>We aim to keep StaffScout available and working well but do not promise it will be uninterrupted or error-free. We may improve or change features; if we remove something material to your use, we will give reasonable notice and you may cancel.</p>

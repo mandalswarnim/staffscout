@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../lib/db.ts";
-import { act, findLead, keepEdits, message, send, setStage } from "../lib/act.ts";
+import { act, findLead, keepEdits, message, remind, sent, setStage, stopEmailing } from "../lib/act.ts";
 import { dashboard } from "../lib/dashboard.ts";
 import { handle } from "../lib/brain.ts";
 import { ctx } from "./helpers.ts";
@@ -38,7 +38,9 @@ test("tenancy: another agency can't read, edit, move or send a lead by its id", 
   assert.equal(JSON.stringify(m).includes("privatepipelinebar"), false);
   assert.equal(await keepEdits(b, "lead_ten_1", { draft: "overwritten" }), false);
   assert.equal(await setStage(b, "lead_ten_1", "lost"), false);
-  assert.equal((await send(b, "lead_ten_1", {})).ok, false);
+  assert.equal((await sent(b, "lead_ten_1", { draft: "overwritten" })).ok, false);
+  assert.equal((await remind(b, "lead_ten_1", 3)).ok, false);
+  assert.equal((await stopEmailing(b, "lead_ten_1", "asked")).ok, false);
   assert.equal((await act(b, "lead_ten_1", "pitch")).ok, false);
 
   const still = await db().getLead(a.org.id, "lead_ten_1");
@@ -90,7 +92,6 @@ test("tenancy: the AI layer only sees and changes the member's own agency", asyn
   await chat(b, "go ahead and send the private pipeline bar one");
   assert.equal((await db().getLead(a.org.id, "lead_ten_ai"))?.status, "drafted", "org A's venue untouched");
   assert.equal((await db().getLead(a.org.id, "lead_ten_ai"))?.draft, "Org A's private draft.");
-  assert.equal((await db().getSearch(b.org.id, b.userId)).pending, undefined, "no send queued for another agency's venue");
   assert.equal(prompts.some((p) => p.includes("Private Pipeline Bar") && p.includes("private draft")), false);
   assert.equal(prompts.some((p) => /THEIR VENUES: <data>\[[^\]]*Private Pipeline Bar/.test(p)), false, "org A's venues aren't in org B's prompt");
 });

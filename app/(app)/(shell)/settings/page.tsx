@@ -3,10 +3,12 @@ import PageHeader from "@/components/app/page-header.tsx";
 import { Card } from "@/components/ui/card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import Profile from "./profile.tsx";
-import LinkPhone from "./link.tsx";
-import { PLAN } from "@/app/_landing/plan.ts";
-import { access, subscriptionsOpen } from "@/lib/billing.ts";
+import { access, keepsTrial, subscriptionsOpen } from "@/lib/billing.ts";
 import { db } from "@/lib/db.ts";
+import { email } from "@/lib/notify/email.ts";
+import { push, pushKey } from "@/lib/notify/push.ts";
+import Reminders from "./reminders.tsx";
+import { PLANS, planOf, planOfPrice, seatsOf } from "@/lib/plans.ts";
 import { session } from "@/lib/session.ts";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +16,6 @@ export const metadata = { title: "Settings: StaffScout" };
 
 const NOTICES: Record<string, string> = {
   saved: "Saved.",
-  welcome: "Your 14-day free trial has started. Fill in your agency details, then connect your iMessage.",
   success: "Thanks: your subscription is set up. It can take a few seconds to show here.",
   cancelled: "Checkout was cancelled. Nothing was charged.",
   paused: "New subscriptions are paused at the moment. Nothing was charged.",
@@ -30,13 +31,19 @@ export default async function Settings({
   const me = await session();
   if (!me) redirect("/onboarding");
   const q = await searchParams;
-  const notice = [q.saved && "saved", q.welcome && "welcome", q.billing, q.error].find((k) => k && NOTICES[k]);
+  const notice = [q.saved && "saved", q.billing, q.error].find((k) => k && NOTICES[k]);
   const { org, isAdmin } = me;
   const a = access(org);
-  const linked = await db().isLinked(me.userId, org.id);
   const subscribed = !!org.subStatus && !["canceled", "incomplete_expired"].includes(org.subStatus);
   const open = subscriptionsOpen();
   const ro = !isAdmin;
+  const seats = seatsOf(org);
+  const plan = PLANS[subscribed ? planOf(org) : "starter"];
+  // Only quote a price we know is theirs.
+  const price = !subscribed || (org.priceId && planOfPrice(org.priceId)) ? `£${plan.price} a month for ${plan.seats === 1 ? "one person" : `up to ${plan.seats} people`}. ` : "";
+
+  const key = push.ready() ? pushKey() : "";
+  const [mine] = key || email.ready() ? await db().reachable({ userId: me.userId, orgId: org.id }) : [];
 
   return (
     <div className="max-w-5xl space-y-5">
@@ -48,21 +55,6 @@ export default async function Settings({
       )}
 
       <div className="grid items-start gap-5 text-sm lg:grid-cols-2 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:scroll-mt-20">
-        <Card className="gap-3 px-5 shadow-xs" aria-labelledby="imsg-h">
-          <h2 id="imsg-h">Your iMessage</h2>
-          <p className="block text-sm text-muted-foreground">
-            Connect your iPhone to use StaffScout by text, and get the best new venues each morning.
-          </p>
-          <LinkPhone linked={linked} />
-          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-            <li>Text &ldquo;hotels hiring chefs in Soho&rdquo; to find venues from anywhere.</li>
-            <li>Text &ldquo;pitch 1&rdquo; and the message lands in your texts.</li>
-            <li>
-              Text &ldquo;morning off&rdquo; to stop the morning message or &ldquo;morning on&rdquo; to restart it.
-            </li>
-          </ul>
-        </Card>
-
         <Card className="gap-3 px-5 shadow-xs" aria-labelledby="reports-h">
           <h2 id="reports-h">Reports</h2>
           <p className="block text-sm text-muted-foreground">New venues by day, your week and your wins.</p>
@@ -73,29 +65,39 @@ export default async function Settings({
           </div>
         </Card>
 
-        <Card className="gap-3 px-5 shadow-xs" aria-labelledby="profile-h">
+        <Card className="gap-3 px-5 shadow-xs lg:col-start-2 lg:row-span-4 lg:row-start-1" aria-labelledby="profile-h">
           <h2 id="profile-h">Agency profile</h2>
           <p className="block text-sm text-muted-foreground">
-            Used in every pitch, email and call script your team sends.{ro && " Only an admin can change it."}
+            Used in every message and call script we write for you.{ro && " Only an admin can change it."}
           </p>
           <Profile
             ro={ro}
-            sendingOff={process.env.OUTREACH_TEST_MODE === "true"}
             initial={{
               name: org.name,
               senderName: org.senderName,
               pitch: org.pitch,
               proof: org.proof,
               replyTo: org.replyTo,
-              outreachLive: org.outreachLive,
             }}
           />
         </Card>
 
+        {(key || email.ready()) && (
+          <Card className="gap-3 px-5 shadow-xs" aria-labelledby="remind-h">
+            <h2 id="remind-h">Reminders</h2>
+            <p className="block text-sm text-muted-foreground">
+              On weekday mornings, how many new venues there are and how many follow-ups are due. Only numbers are shown on your lock screen, never names.
+            </p>
+            <Reminders pushKey={key} emailReady={email.ready()} dailyEmail={!!mine?.dailyEmail} devices={mine?.pushes.map((p) => p.endpoint) ?? []} />
+          </Card>
+        )}
+
         <Card className="gap-3 px-5 shadow-xs" aria-labelledby="team-h">
           <h2 id="team-h">Team</h2>
           <p className="block text-sm text-muted-foreground">
-            Everyone in your agency shares one pipeline. Invite colleagues, then each connects their own iMessage.
+            {seats > 1
+              ? `Everyone in your agency shares the same venues and progress. Your plan covers up to ${seats} people.`
+              : "Your plan covers one person."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline">
@@ -107,10 +109,11 @@ export default async function Settings({
         <Card className="gap-3 px-5 shadow-xs" aria-labelledby="billing-h" id="billing">
           <h2 id="billing-h">Plan and billing</h2>
           <p className="block text-sm text-muted-foreground">
+            {price}
             {subscribed
               ? `Subscription: ${org.subStatus?.replace("_", " ")}${org.periodEnd ? `, renews or ends ${new Date(org.periodEnd).toLocaleDateString("en-GB")}` : ""}.`
               : a.state === "trial"
-                ? `£${PLAN.price} a month for one person. Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. ${open ? "Subscribe any time; you won’t be charged until the trial ends." : "New subscriptions are paused at the moment, so there’s nothing to pay."}`
+                ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. ${!open ? "New subscriptions are paused at the moment, so there’s nothing to pay." : keepsTrial(org) ? "Subscribe any time; you won’t be charged until the trial ends." : "If you subscribe now, your first month starts today."}`
                 : open
                   ? "No active subscription."
                   : "No active subscription. New subscriptions are paused at the moment. Your venues and progress are kept."}

@@ -10,11 +10,9 @@ import type { Org } from "@/lib/types.ts";
 export default function Profile({
   initial,
   ro,
-  sendingOff,
 }: {
-  initial: Pick<Org, "name" | "senderName" | "pitch" | "proof" | "replyTo" | "outreachLive">;
+  initial: Pick<Org, "name" | "senderName" | "pitch" | "proof" | "replyTo">;
   ro: boolean;
-  sendingOff: boolean;
 }) {
   const [org, update] = useState(initial);
   return (
@@ -33,7 +31,7 @@ export default function Profile({
           />
         </Field>
         <Field>
-          <Label htmlFor="senderName">Name to sign pitches with</Label>
+          <Label htmlFor="senderName">Name to sign messages with</Label>
           <Input
             type="text"
             id="senderName"
@@ -65,7 +63,7 @@ export default function Profile({
             onChange={(e) => update({ ...org, proof: e.target.value })}
             maxLength={200}
           />
-          <small>Added to every pitch word for word. Only name clients you’re allowed to name.</small>
+          <small>Added to every message word for word. Only name clients you’re allowed to name.</small>
         </Field>
         <Field>
           <Label htmlFor="replyTo">Agency email</Label>
@@ -77,28 +75,8 @@ export default function Profile({
             onChange={(e) => update({ ...org, replyTo: e.target.value })}
             maxLength={200}
           />
-          <small>Venue replies come here. Needed before any email goes to a venue.</small>
+          <small>So we can reach you about your account. You send to venues from your own email, so their replies go there.</small>
         </Field>
-        <Label className="items-start leading-relaxed">
-          <input
-            type="checkbox"
-            className="size-5 shrink-0 accent-primary"
-            name="outreachLive"
-            checked={org.outreachLive}
-            onChange={(e) => update({ ...org, outreachLive: e.target.checked })}
-          />
-          <span>
-            Send emails to venues. Every email says who it’s from and offers an opt-out. When someone replies
-            “unsubscribe”, text “block their@email.com”. Untick for test mode: every email comes to your own inbox
-            instead.
-          </span>
-        </Label>
-        {sendingOff && (
-          <p className="text-muted-foreground">
-            Sending to venues is switched off for everyone at the moment, so every email comes to your own inbox, ticked
-            or not. You can forward it to the venue yourself.
-          </p>
-        )}
         <div className="flex">
           <Button type="submit">Save</Button>
         </div>

@@ -1,3 +1,6 @@
+import type { ReasonKind } from "./reason.ts";
+import type { Outcome } from "./replies.ts";
+
 export type JobAd = {
   id: string;
   title: string;
@@ -41,17 +44,37 @@ export type Lead = {
   verified?: boolean;
   /** An event staffing firm that is hiring: the agency would supply it as a subcontractor. */
   subcontract?: boolean;
-  contactedAt?: string; // ISO: when it was last marked contacted, for follow-up reminders
-  followUps?: number; // reminders sent since then (one at 3 days, one at 7)
+  contactedAt?: string; // ISO: when it was last contacted, for follow-ups (lib/followup.ts)
+  followUps?: number; // follow-ups sent since the first message
+  followUpAt?: string | null; // the member's own choice of when to follow up; null for never
+  /**
+   * Messages the member says they sent from their own email, newest last (at most 10). `reason` is why
+   * it said it was writing; `followUp` is 0 for a first message, 1 for the first follow-up...
+   */
+  sends?: { at: string; by: string; to?: string; subject: string; text: string; reason?: ReasonKind; followUp?: number }[];
+  /**
+   * What the venue said, newest last (at most 10): the outcome only, never its words. `sentAt` is the
+   * message it answered; `reason` and `followUp` are copied from that message.
+   */
+  replies?: { at: string; by: string; outcome: Outcome; sentAt?: string; reason?: ReasonKind; followUp?: number }[];
+  /** When to look at this venue again after a reply ("not now": in a month). Any stage move clears it. */
+  checkInAt?: string;
+  /** They asked this agency not to email them: no address is shown for this venue. */
+  doNotEmail?: { at: string; emails: string[] };
+  /** The venue pointed the member to this address, so the next message says so. */
+  referred?: boolean;
+  /** Why the current draft says it is writing. */
+  draftReason?: ReasonKind;
 };
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
 export type Signal = {
   kind: "hiring" | "new" | "event" | "venue"; // venue: a standing event place (conference centre, nightclub...)
-  source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle" | "osm" | "ticketmaster";
+  source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle" | "osm" | "ticketmaster" | "website"; // website: a job on the venue's own site
   ref: string;
   title: string; // job title, "Awaiting first hygiene inspection", event name...
   at: string; // ISO: when posted / registered / when the event happens
+  observed?: true;
   url?: string;
 };
 
@@ -61,6 +84,10 @@ export type Person = { name: string; role: string; source: string; email?: strin
 // One real venue, merged from every source that mentions it. Public business data shared by
 // all agencies (not tenant data): it only becomes an agency's lead when they pitch it.
 export type Venue = {
+  capacity?: number;
+  firstObserved?: Record<string, string>;
+  mapWebsite?: string;
+  mapEmail?: string; // unverified, never copied into a lead
   id: string;
   name: string;
   nameKey: string; // normalised name used to match the same venue across sources
@@ -92,6 +119,11 @@ export type Venue = {
 };
 
 export type Contact = {
+  failure?: "robots" | "refused" | "timeout" | "other";
+  central?: true; // explicitly applicable group inbox
+  mailDomain?: string; // only the domain, so suppression cannot leak an address
+  emailUrl?: string;
+  retryAt?: string;
   website?: string;
   email?: string; // the best address for offering staff
   /** Every usable address found, best first (hiring inbox, named managers, the venue's own inbox), at most 5. */
@@ -105,8 +137,7 @@ export type Contact = {
   /** Where the email came from when not the venue's own pages: published under its domain and found
    *  by Hunter, or a named manager's address that Hunter verified. */
   via?: "hunter" | "verified-guess";
-  /** Hunter's check of `email` before a live send (lib/hunter.ts verifyBeforeSend). "unsure": a
-   *  catch-all domain or an unknown answer, which is still sent. Rechecked after 90 days. */
+  /** Hunter's check of `email`. "unsure": a catch-all domain or an unknown answer. */
   verified?: { email: string; status: "valid" | "unsure"; at: string };
 };
 
@@ -124,16 +155,17 @@ export type Profile = {
   pitch: string;
   proof: string;
   replyTo: string;
-  outreachLive: boolean;
 };
 
 // One agency: a Clerk organization plus its billing state.
 export type Org = Profile & {
   id: string;
   trialEndsAt: string; // ISO date
+  createdAt?: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   subStatus?: string; // Stripe subscription status
+  priceId?: string; // the Stripe price they pay, which decides the plan (lib/plans.ts)
   periodStart?: string; // ISO date: start of the current billing period
   periodEnd?: string; // ISO date
 };

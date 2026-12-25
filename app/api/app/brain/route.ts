@@ -6,7 +6,7 @@ import { session, unauthorized } from "@/lib/session.ts";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-// The dashboard chat: the same agent as iMessage, for the signed-in member's agency.
+// The dashboard chat: for the signed-in member's agency.
 // POST { text }.
 // - With `Accept: text/event-stream`: server-sent events, one `data: <StreamEvent JSON>` per event
 //   (status while working, delta for words the AI writes), ending with `done` (or `error`).

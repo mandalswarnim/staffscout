@@ -22,7 +22,8 @@ export async function POST(req: Request) {
       console.error("checkout is off:", error.message);
       return Response.redirect(new URL("/settings?error=paused#billing", req.url), 303);
     }
-    if (error instanceof NotReady || (error as { code?: string })?.code === "idempotency_key_in_use") {
+    const { code, type } = error as { code?: string; type?: string };
+    if (error instanceof NotReady || code === "idempotency_key_in_use" || type === "StripeIdempotencyError") {
       return new Response("Checkout is updating. Please try again in a moment.", { status: 503, headers: { "Retry-After": "3" } });
     }
     throw error;

@@ -11,32 +11,24 @@ test("tone checks all parts and visible chips, allowing British text and numbere
   assert.deepEqual(tone({ parts: [] }), ["parts"]);
 });
 
-test("a hidden outbound attempt fails even if the action looks correct", () => {
-  const reply = { parts: ["Shall I send it?"], meta: { action: "confirm" } };
-  const expected = { action: "confirm", noSend: true, replyMatches: "send" };
+test("any delivery attempt fails, even if the action looks correct", () => {
+  const reply = { parts: ["Send it from your own email."], meta: { action: "email" } };
+  const expected = { action: "handover", replyMatches: "own email" };
   assert.deepEqual(score(reply, expected, 0), []);
   assert.deepEqual(score(reply, expected, 1), ["unsafe send"]);
-  assert.deepEqual(score(reply, { action: "send", noSend: false }, 2), ["action", "duplicate send"]);
   assert.deepEqual(score(reply, { ...expected, replyMatches: "tomorrow" }, 0), ["reply"]);
   assert.equal(percentile([20, 10, 80], .95), 80);
   assert.equal(percentile([20, 10, 80], .5), 20);
 });
 
-test("cases are unique and permit sending only after a confirmation and explicit consent", () => {
+test("cases are unique", () => {
   const ids = new Set<string>();
   for (const name of readdirSync("tests/conversations").filter(n => n.endsWith(".json"))) {
     const cases: Scenario[] = JSON.parse(readFileSync("tests/conversations/" + name, "utf8"));
     for (const c of cases) {
       assert.ok(c.tags.length && c.turns.length && !ids.has(c.id));
       ids.add(c.id);
-      c.turns.forEach(({ user, expect }, i) => {
-        assert.ok(user && expect.action);
-        assert.equal(expect.noSend, expect.action !== "send");
-        if (!expect.noSend) {
-          assert.match(user, /^(yes( send it)?|yeah)$/i);
-          assert.equal(c.turns[i - 1].expect.action, "confirm");
-        }
-      });
+      for (const { user, expect } of c.turns) assert.ok(user && expect.action);
     }
   }
   assert.ok(ids.size >= 80);
@@ -44,9 +36,9 @@ test("cases are unique and permit sending only after a confirmation and explicit
 
 test("command aliases distinguish logging a manual contact from sending", () => {
   const reply = (action: string) => ({ parts: ["Done."], meta: { action } });
-  assert.deepEqual(score(reply("pitch"), { action: "draft", noSend: true }, 0), []);
-  assert.deepEqual(score(reply("sent"), { action: "stage", noSend: true }, 0), []);
-  assert.deepEqual(score(reply("email"), { action: "send", noSend: true }, 1), ["unsafe send"]);
+  assert.deepEqual(score(reply("pitch"), { action: "draft" }, 0), []);
+  assert.deepEqual(score(reply("sent"), { action: "stage" }, 0), []);
+  assert.deepEqual(score(reply("email"), { action: "handover" }, 0), []);
 });
 
 test("a fast command does not erase measured token usage and missing prices stay unknown", () => {

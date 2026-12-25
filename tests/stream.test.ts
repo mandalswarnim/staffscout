@@ -4,11 +4,10 @@ import { chat } from "../lib/chat/index.ts";
 import { resetBudget } from "../lib/chat/budget.ts";
 import { sayStreamer } from "../lib/chat/ai.ts";
 import { eventStream } from "../lib/chat/sse.ts";
-import { sendBubbles } from "../lib/linq.ts";
 import type { StreamEvent } from "../lib/chat/types.ts";
 import { ctx } from "./helpers.ts";
 
-// Streaming to the app and bubbles to iMessage. No keys, no network.
+// Streaming to the app. No keys, no network.
 
 process.env.CONTACT_LOOKUP = "off";
 
@@ -73,22 +72,4 @@ test("eventStream: one data line per event, always ending with done or error", a
   const events = await read(failed);
   assert.deepEqual(events.map((e) => e.type), ["status", "error"]);
   assert.doesNotMatch(events[1].text, /boom/, "no internal detail to the browser");
-});
-
-test("sendBubbles: one message per bubble, typing between them, stopping at a refusal", async (t) => {
-  process.env.LINQ_API_KEY = "test";
-  t.after(() => delete process.env.LINQ_API_KEY);
-  const calls: string[] = [];
-  let refuse = false;
-  t.mock.method(globalThis, "fetch", async (url: string, init?: { method?: string; body?: string }) => {
-    const u = String(url);
-    calls.push(u.endsWith("/typing") ? `typing ${init?.method}` : `send ${JSON.parse(init!.body!).message.parts[0].value}`);
-    return new Response("{}", { status: refuse && u.endsWith("/messages") ? 500 : 200 });
-  });
-  assert.equal(await sendBubbles("chat_1", ["one", "two", "three"], 1), true);
-  assert.deepEqual(calls, ["send one", "typing POST", "send two", "typing POST", "send three", "typing DELETE"]);
-  calls.length = 0;
-  refuse = true;
-  assert.equal(await sendBubbles("chat_1", ["one", "two"], 1), false);
-  assert.deepEqual(calls, ["send one", "typing DELETE"]);
 });

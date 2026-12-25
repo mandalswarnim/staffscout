@@ -14,10 +14,10 @@ const SOHO = { lat: 51.5137, lon: -0.1362 };
 
 async function seed() {
   const found: Found[] = ["Dash Grill", "Dash Bar", "Dash Hotel"].map((name, i) => ({
-    name, sector: i === 2 ? "hotel" : "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises",
-    contact: i === 0 ? { phone: "020 7946 0001", email: "jobs@dashgrill.co.uk" } : i === 2 ? { email: "hr@dashhotel.co.uk" } : undefined,
+    name, sector: i === 2 ? "hotel" : "restaurant", postcode: "W1F 8JB", ...SOHO, placeFrom: "premises", address: "1 Example Road",
+    contact: i === 0 ? { phone: "020 7946 0001", mailDomain: "dashgrill.co.uk", checkedAt: new Date().toISOString(), website: "https://dashgrill.co.uk", email: "jobs@dashgrill.co.uk" } : i === 2 ? { email: "hr@dashhotel.co.uk" } : undefined,
     people: i === 0 ? [{ name: "Kim Park", role: "General Manager", source: "venue website" }] : undefined,
-    signal: { kind: "new", source: "fsa", ref: `d${i}`, title: "New premises", at: now.toISOString() },
+    signal: { kind: "new", url: "https://ratings.food.gov.uk/business/1", source: "fsa", ref: `d${i}`, title: "New premises", at: now.toISOString() },
   }));
   await absorb(found, found.map(() => "W1F"), now);
   return (await db().venuesByKeys(["dashgrill"]))[0];
@@ -81,29 +81,6 @@ test("dashboard buttons run the agent on that venue and move pipeline stages; a 
   assert.equal(blocked.ok, false);
   assert.match(blocked.reply, /trial has ended/);
   assert.equal(await setStage(lapsed, v.id, "won"), false);
-});
-
-test("the dashboard knows whether the member has iMessage connected, and buttons return the text command", async () => {
-  const { dashboard } = await import("../lib/dashboard.ts");
-  const { act } = await import("../lib/act.ts");
-  const { db } = await import("../lib/db.ts");
-  const { ctx } = await import("./helpers.ts");
-  const { absorb } = await import("../lib/collect.ts");
-  process.env.CONTACT_LOOKUP = "off";
-  process.env.LINQ_PHONE_NUMBER = "+447700900123";
-  const me = await ctx("user_imsg", "org_imsg");
-  const first = await dashboard(me);
-  assert.deepEqual(first.imessage, { linked: false, number: "+447700900123" });
-  await db().consumeLinkCode(await db().createLinkCode("user_imsg", "org_imsg"), "hash_imsg");
-  assert.equal((await dashboard(me)).imessage.linked, true);
-
-  const now = new Date();
-  await absorb([{ name: "Text Me Bar", sector: "restaurant", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", contact: { email: "hi@textmebar.co.uk", phone: "020 7946 0104" }, signal: { kind: "new", source: "fsa", ref: "imsg1", title: "New", at: now.toISOString() } }], ["W1F"], now);
-  const v = (await dashboard(me)).today.find((l) => l.company === "Text Me Bar")!;
-  const r = await act(me, v.id, "pitch");
-  assert.ok(r.ok);
-  assert.match(r.command ?? "", /^pitch \d+$/);
-  delete process.env.LINQ_PHONE_NUMBER;
 });
 
 test("dashboard: an unchanged one is not sent again, and the tag never matches another member, agency or a lapsed trial", async () => {

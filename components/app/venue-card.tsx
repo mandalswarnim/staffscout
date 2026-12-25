@@ -1,18 +1,19 @@
 "use client";
 import Link from "next/link";
-import { Mail, Phone, UserRound } from "lucide-react";
+import { Mail, MessageSquareReply, Phone, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { placeLine, telHref, whyNow } from "@/app/(app)/(shell)/dashboard/format.ts";
 import type { VenueRow } from "@/app/(app)/(shell)/dashboard/types.ts";
 import { whoToAsk } from "@/lib/people.ts";
+import { canReply, OUTCOMES } from "@/lib/replies.ts";
 import LeadActions, { notInterested } from "./lead-actions.tsx";
 import StageBadge from "./stage-badge.tsx";
 import { useOpenVenue, VenueName } from "./venue-name.tsx";
 import { cn } from "cn";
 
 // One venue worth contacting: what and where it is, why now, who to ask for, and one clear next
-// step (send a message when there's an email, otherwise call), with the rest in the More menu.
+// step (write a message when there's an email, otherwise call), with the rest in the More menu.
 // The score only sets the order; it is never shown.
 type Props = {
   lead: VenueRow;
@@ -20,13 +21,17 @@ type Props = {
   surface: "today" | "venues-cards";
   n?: number;
   onMessage: () => void;
+  onReply?: () => void;
   className?: string;
 };
 
-export default function VenueCard({ lead, surface, n, onMessage, className }: Props) {
+export default function VenueCard({ lead, surface, n, onMessage, onReply, className }: Props) {
   const openVenue = useOpenVenue();
   const c = lead.contact ?? {};
   const who = whoToAsk(lead.people)[0];
+  const done = lead.status === "lost" || lead.status === "won";
+  // They answered and that was that: don't push another message at them.
+  const said = lead.status === "lost" && lead.due == null ? lead.replies?.at(-1)?.outcome : undefined;
   const head = `venue-${lead.id}`;
   return (
     <Card aria-labelledby={head} className={cn("h-full gap-4 shadow-xs", className)}>
@@ -41,7 +46,7 @@ export default function VenueCard({ lead, surface, n, onMessage, className }: Pr
         </CardTitle>
         <CardDescription>{placeLine(lead)}</CardDescription>
         <CardAction>
-          <LeadActions lead={lead} onMessage={onMessage} />
+          <LeadActions lead={lead} onMessage={onMessage} onReply={onReply} />
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 text-sm">
@@ -53,17 +58,23 @@ export default function VenueCard({ lead, surface, n, onMessage, className }: Pr
         </p>
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
-        {c.email ? (
-          <Button type="button" className="flex-1" onClick={onMessage}><Mail /> Send message</Button>
+        {said ? (
+          <p className="w-full text-sm text-muted-foreground">They said: {OUTCOMES[said].label.toLowerCase()}.{lead.next ? " We’ll remind you when it’s time to check in." : ""}</p>
+        ) : c.email ? (
+          <Button type="button" className="flex-1" onClick={onMessage}><Mail /> {lead.status === "contacted" ? "Follow up" : "Write message"}</Button>
         ) : (
           <p className="w-full text-sm text-muted-foreground">No email found. Calling is best.</p>
         )}
         {c.phone && (
-          <Button asChild variant={c.email ? "outline" : "default"} className="flex-1">
+          <Button asChild variant={c.email || said ? "outline" : "default"} className="flex-1">
             <a href={telHref(c.phone)}><Phone /> Call</a>
           </Button>
         )}
-        <Button type="button" variant="ghost" className="w-full text-muted-foreground" onClick={() => notInterested(lead)}>Not interested</Button>
+        {onReply && lead.status !== "lost" && canReply(lead) ? (
+          <Button type="button" variant="secondary" className="w-full" onClick={onReply}><MessageSquareReply /> They replied</Button>
+        ) : (
+          !done && <Button type="button" variant="ghost" className="w-full text-muted-foreground" onClick={() => notInterested(lead)}>Not interested</Button>
+        )}
       </CardFooter>
     </Card>
   );

@@ -5,7 +5,7 @@ export const COMPANY = {
   number: process.env.COMPANY_NUMBER || "",
   address: process.env.COMPANY_ADDRESS || "197 Mcleod Road, London SE2 0BN",
   email: process.env.COMPANY_EMAIL || "",
-  updated: "16 December 2026",
+  updated: "24 December 2026",
 };
 
 // How to reach us, for sentences like "Questions: {contact}". Falls back to the postal address

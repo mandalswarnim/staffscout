@@ -1,14 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Turn } from "./types.ts";
 
-// Stable pseudonymous id for an iMessage handle (phone number or Apple ID email). Handles are
-// never stored; members are found by this hash. Production refuses to run without a real secret,
-// because a guessable key would let anyone reverse the hashes of phone numbers.
-export function hashUser(handle: string): string {
+// Stable pseudonymous id for a person, kept only to give each one a single free trial (lib/new-agency.ts).
+// Production refuses to run without a real secret, because a guessable key could be reversed.
+export function hashUser(id: string): string {
   const secret = process.env.HASH_SECRET;
   if (!secret && process.env.NODE_ENV === "production") throw new Error("HASH_SECRET is not set.");
-  const norm = handle.trim().toLowerCase().replace(/^(\+?\d[\d\s().-]+)$/, (h) => h.replace(/[\s().-]/g, ""));
-  return "u_" + createHmac("sha256", secret || "staffscout-dev").update(norm).digest("hex").slice(0, 24);
+  return "u_" + createHmac("sha256", secret || "staffscout-dev").update(id.trim().toLowerCase()).digest("hex").slice(0, 24);
 }
 
 /** Signs text we hand to a browser and expect back unchanged (the demo's sample state). */
