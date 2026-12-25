@@ -117,7 +117,7 @@ export function fromAds(ads: JobAd[], source: "adzuna" | "reed"): Found[] {
         lat: a.lat,
         lon: a.lon,
         ...(postcode ? { postcode, placeFrom: "premises" as const } : { placeFrom: "area" as const, area: a.location }),
-        signal: { kind: "hiring" as const, source, ref: a.id, title: a.title.trim(), at: a.created, url: a.url },
+        signal: { kind: "hiring" as const, source, ref: a.id, title: a.title.trim(), ...(!a.created ? { observed: true as const } : {}), at: a.created || new Date().toISOString(), url: a.url },
       };
     })
     .filter((f) => f.subcontract || !notAClient(f.name));
@@ -134,7 +134,7 @@ export async function collectAdzuna(): Promise<Found[] | null> {
 // Reed's dates are dd/mm/yyyy.
 const reedDate = (d?: string) => {
   const m = d?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  return m ? `${m[3]}-${m[2]}-${m[1]}T00:00:00.000Z` : new Date().toISOString();
+  return m ? `${m[3]}-${m[2]}-${m[1]}T00:00:00.000Z` : "";
 };
 
 export function parseReed(json: any): JobAd[] {
@@ -201,6 +201,7 @@ export function parseFsa(json: any, typeId: number): Found[] {
           source: "fsa",
           ref: String(e.FHRSID),
           title: "Awaiting its first hygiene inspection",
+          observed: true,
           at: new Date().toISOString(), // the register has no opening date; kept from the first night we see it
           url: `https://ratings.food.gov.uk/business/${e.FHRSID}`,
         },
@@ -278,6 +279,7 @@ export function parseCompanies(json: any): Found[] {
           source: "companies-house",
           ref: String(c.company_number),
           title: `New ${sic.label} company`,
+          ...(!c.date_of_creation ? { observed: true as const } : {}),
           at: new Date(c.date_of_creation ?? Date.now()).toISOString(),
           url: `https://find-and-update.company-information.service.gov.uk/company/${c.company_number}`,
         },
@@ -364,6 +366,7 @@ export function parseSkiddle(json: any): Found[] {
           source: "skiddle",
           ref: String(e.id),
           title: String(e.eventname ?? "Event"),
+          ...(!e.startdate && !e.date ? { observed: true as const } : {}),
           at: new Date(e.startdate ?? e.date ?? Date.now()).toISOString(),
           url: e.link,
         },
@@ -403,8 +406,7 @@ export async function collectSkiddle(now = new Date()): Promise<Found[] | null> 
 // ---------- London hospitality premises, © OpenStreetMap contributors (ODbL) ----------
 // https://www.openstreetmap.org/copyright
 // One of 36 small areas each night. Bulk loads use the Greater London extract.
-export function osmBox(now: Date) {
-  const tile = Math.floor(now.getTime() / 864e5) % 36;
+export function osmBox(now: Date, tile = Math.floor(now.getTime() / 864e5) % 36) {
   const south = 51.28 + Math.floor(tile / 6) * 0.07;
   const west = -0.51 + (tile % 6) * 0.14;
   return [south, west, south + 0.07, west + 0.14].map(n => n.toFixed(4)).join(",");
@@ -440,7 +442,10 @@ export function parseOsmVenues(json: any, now = new Date()): Found[] {
     if (!kind || !t.name?.trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || notAClient(t.name)) return [];
     const { title, sector } = OSM_PLACES[kind];
     const raw = t.website ?? t["contact:website"] ?? t.url;
-    const site = raw && !/^https?:/i.test(raw) ? "https://" + raw : raw;
+    // Some website tags contain an email pasted after the scheme. Rebuild a
+    // bare HTTPS origin from a valid domain only, never request userinfo.
+    const emailHost = raw?.match(/^https?:\/\/[a-z0-9._+-]+@([a-z0-9.-]+\.[a-z]{2,})\/?$/i)?.[1];
+    const site = emailHost ? "https://" + emailHost : raw && !/^https?:/i.test(raw) ? "https://" + raw : raw;
     const phone = t.phone ?? t["contact:phone"];
     const email = (t.email ?? t["contact:email"])?.split(/[;,\s]+/)[0]?.toLowerCase();
     const contact: Contact = {
@@ -460,13 +465,13 @@ export function parseOsmVenues(json: any, now = new Date()): Found[] {
         lon,
         placeFrom: "premises",
         ...(Object.keys(contact).length ? { contact } : {}),
-        signal: { kind: "venue", source: "osm", ref: `${e.type}/${e.id}`, title, at: now.toISOString(), url: `https://www.openstreetmap.org/${e.type}/${e.id}` },
+        signal: { kind: "venue", source: "osm", observed: true, ref: `${e.type}/${e.id}`, title, at: now.toISOString(), url: `https://www.openstreetmap.org/${e.type}/${e.id}` },
       },
     ];
   });
 }
 
-export async function collectOsmVenues(now = new Date()): Promise<Found[] | null> {
+export async function collectOsmVenues(now = new Date(), tile?: number): Promise<Found[] | null> {
   if (process.env.OSM_VENUES === "off") return null;
   const groups = new Map<string, string[]>();
   for (const tag of Object.keys(OSM_PLACES)) {
@@ -474,7 +479,7 @@ export async function collectOsmVenues(now = new Date()): Promise<Found[] | null
     groups.set(key, [...(groups.get(key) ?? []), value]);
   }
   const filters = [...groups].map(([key, values]) =>
-    `nwr(${osmBox(now)})["${key}"~"^(${values.join("|")})$"]["name"];`);
+    `nwr(${osmBox(now, tile)})["${key}"~"^(${values.join("|")})$"]["name"];`);
   const json = await getJson(process.env.OVERPASS_URL || "https://overpass-api.de/api/interpreter", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "venue-research/1.0" },
@@ -510,6 +515,7 @@ export function parseTicketmaster(json: any): Found[] {
           source: "ticketmaster",
           ref: String(e.id),
           title: String(e.name ?? "Event"),
+          ...(!e.dates?.start?.dateTime && !e.dates?.start?.localDate ? { observed: true as const } : {}),
           at: new Date(e.dates?.start?.dateTime ?? e.dates?.start?.localDate ?? Date.now()).toISOString(),
           url: e.url,
         },
@@ -544,13 +550,13 @@ export async function collectTicketmaster(now = new Date()): Promise<Found[] | n
   return ok ? found : null;
 }
 
-export const SOURCES: Record<SourceName, () => Promise<Found[] | null>> = {
+export const SOURCES: Record<SourceName, (now?: Date, tile?: number) => Promise<Found[] | null>> = {
   adzuna: collectAdzuna,
   reed: collectReed,
   fsa: () => collectFsa(),
   "companies-house": () => collectCompaniesHouse(),
   skiddle: () => collectSkiddle(),
-  osm: () => collectOsmVenues(),
+  osm: collectOsmVenues,
   ticketmaster: () => collectTicketmaster(),
 };
 

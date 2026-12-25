@@ -64,7 +64,7 @@ export async function adzuna(what: string, where: string, timeoutMs: number, pag
       title: r.title?.replace(/<[^>]+>/g, "") ?? "",
       company: r.company?.display_name ?? "Unknown",
       location: area ? `${where.split(",")[0]}, London` : (r.location?.display_name ?? where),
-      created: r.created ?? new Date().toISOString(),
+      created: r.created ?? "",
       url: r.redirect_url,
       salary: r.salary_min ? `£${Math.round(r.salary_min)}` : undefined,
       description: r.description,

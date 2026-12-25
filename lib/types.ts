@@ -50,6 +50,7 @@ export type Lead = {
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.
 export type Signal = {
+  observed?: true; // first observed by StaffScout, not a publication date
   kind: "hiring" | "new" | "event" | "venue"; // venue: a standing event place (conference centre, nightclub...)
   source: "adzuna" | "reed" | "fsa" | "companies-house" | "skiddle" | "osm" | "ticketmaster" | "website"; // website: a job on the venue's own site
   ref: string;
@@ -66,6 +67,7 @@ export type Person = { name: string; role: string; source: string; email?: strin
 export type Venue = {
   capacity?: number;
   firstObserved?: Record<string, string>;
+  mapWebsite?: string;
   mapEmail?: string; // unverified, never copied into a lead
   id: string;
   name: string;
@@ -98,6 +100,8 @@ export type Venue = {
 };
 
 export type Contact = {
+  failure?: "robots" | "refused" | "timeout" | "other";
+  central?: true; // explicitly applicable group inbox
   mailDomain?: string; // only the domain, so suppression cannot leak an address
   emailUrl?: string;
   retryAt?: string;

@@ -106,6 +106,13 @@ alter table processed_events add column if not exists pending jsonb;
 -- Venue store, filled nightly by /api/cron/collect from job boards, the food hygiene register,
 -- Companies House and event listings. Public business data shared by every agency, so no org_id;
 -- an agency's own copy of a venue lives in leads once they pitch it.
+-- A tile advances only after a complete fetch and merge. At most 36 rows.
+create table if not exists osm_schedule (
+  tile integer primary key check (tile >= 0 and tile < 36),
+  due integer not null,
+  failures integer not null default 0
+);
+
 create table if not exists venues (
   id text primary key,
   name_key text not null,                      -- normalised name, to match the same venue across sources

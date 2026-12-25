@@ -89,9 +89,11 @@ export function supplyReport(random = Math.random) {
   const excluded: Record<string, number> = {};
   const count = (map: Record<string, number>, k: string) => map[k] = (map[k] ?? 0) + 1;
   const sample: Venue[] = [];
-  const totals = { venues: 0, researched: 0, checkedEmail: 0, ready: 0, bySource, byReason, bySector, excluded };
+  const failures: Record<string, number> = {};
+  const totals = { venues: 0, central: 0, failures, researched: 0, checkedEmail: 0, ready: 0, bySource, byReason, bySector, excluded };
   function add(v: Venue) {
     totals.venues++;
+    if (v.contact?.failure) count(failures, v.contact.failure);
     if (v.contact?.checkedAt) totals.researched++;
     if (checkedEmail(v)) totals.checkedEmail++;
     if (v.lat == null || v.lon == null || km(LONDON, { lat: v.lat, lon: v.lon }) > 25) return count(excluded, "outside or unlocated");
@@ -103,6 +105,7 @@ export function supplyReport(random = Math.random) {
     for (const source of new Set(signalsOf(v).map(s => s.source))) count(bySource, source);
     for (const kind of new Set(evidence(v).map(s => s.kind))) count(byReason, kind);
     count(bySector, v.sector);
+    if (v.contact?.central) totals.central++;
     const n = ++totals.ready;
     const index = n <= 30 ? n - 1 : Math.floor(random() * n);
     if (index < 30) sample[index] = v;

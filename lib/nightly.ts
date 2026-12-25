@@ -12,6 +12,25 @@ import { SOURCES, startBudget, type SourceName } from "./sources.ts";
 // 4. Hunter for the best venues still without an email (optional, free plan),
 // 5. stale signals pruned.
 
+/** Retry tomorrow, then back off so a single broken area cannot block the rest. */
+export async function nextTile(now: Date) {
+  const day = Math.floor(now.getTime() / 864e5);
+  const schedule = await db().osmSchedule();
+  const retry = schedule.filter(t => t.failures && t.due <= day).sort((a,b) => a.due - b.due)[0];
+  const unseen = Array.from({ length: 36 }, (_, i) => (day + i) % 36)
+    .find(tile => !schedule.some(t => t.tile === tile));
+  const oldest = schedule.filter(t => !t.failures).sort((a,b) => a.due - b.due)[0];
+  const tile = retry?.tile ?? unseen ?? oldest?.tile;
+  if (tile == null) return;
+  return {
+    tile,
+    finish(ok: boolean) {
+      const failures = ok ? 0 : (retry?.failures ?? 0) + 1;
+      return db().scheduleOsm(tile, day + (ok ? 36 : Math.min(7, 2 ** (failures - 1))), failures);
+    },
+  };
+}
+
 export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 45_000 } = {}): Promise<Summary[]> {
   const start = Date.now();
   const left = () => totalMs - (Date.now() - start);
@@ -20,15 +39,20 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
   // Default to daily tiles. Weekly mode assumes regular extract imports.
   const week = `osm:${Math.floor(now.getTime() / (7 * 864e5))}`;
   const weekly = process.env.OSM_VENUES === "weekly";
+  const area = process.env.OSM_VENUES === "off" ? undefined : await nextTile(now);
   const fetched = await Promise.all(
     names.map(async (n) => {
       const t = Date.now();
       if (n === "osm" && weekly && !(await db().firstTime(week))) return { n, found: null, ms: 0, done: true };
-      const found = await SOURCES[n]().catch((e) => {
+      if (n === "osm" && !area) return { n, found: null, ms: 0, done: false };
+      const found = await SOURCES[n](now, n === "osm" ? area?.tile : undefined).catch((e) => {
         console.error("source failed", n, (e as Error).message);
         return null;
       });
-      if (n === "osm" && weekly && !found?.length) await db().forget(week);
+      if (n === "osm" && !found?.length) {
+        await area?.finish(false);
+        if (weekly) await db().forget(week);
+      }
       return { n, found, ms: Date.now() - t, done: false };
     }),
   );
@@ -41,6 +65,7 @@ export async function nightly(now = new Date(), { totalMs = 270_000, fetchMs = 4
     }
     const t = Date.now();
     const r = await absorb(found, await place(found), now);
+    if (n === "osm" && found.length) await area?.finish(true);
     out.push({ source: n, found: found.length, ...r, ms: ms + Date.now() - t });
   }
 

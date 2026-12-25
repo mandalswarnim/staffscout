@@ -26,6 +26,26 @@ export async function place(found: Found[]): Promise<(string | undefined)[]> {
   return out;
 }
 
+/** Keep branches of a chain together so we do not re-read every earlier branch
+ * once per batch. A single unusually large chain can fill a batch on its own. */
+export function* mapBatches(rows: Found[], size = 500) {
+  const groups = new Map<string, Found[]>();
+  for (const row of rows) {
+    const key = nameKey(row.name);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(row);
+  }
+  let batch: Found[] = [];
+  for (const group of groups.values()) {
+    if (batch.length && batch.length + group.length > size) {
+      yield batch;
+      batch = [];
+    }
+    batch.push(...group);
+  }
+  if (batch.length) yield batch;
+}
+
 /** Merges finds into the store: the same venue from any source, any night, becomes one record. */
 export async function absorb(found: Found[], outcodes: (string | undefined)[], now = new Date()): Promise<{ created: number; updated: number }> {
   // Venues and people who objected are never collected again.

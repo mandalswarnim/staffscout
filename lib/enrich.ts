@@ -14,7 +14,7 @@ import { allowance, hunt, wantsHunter } from "./hunter.ts";
 
 const RECHECK_DAYS = 14; // often enough to notice a new job on a venue's own site
 // Raise when research gets better: venues researched by an older version are redone first.
-export const RESEARCH_VERSION = 5;
+export const RESEARCH_VERSION = 6;
 
 /** Adds what research found to a venue. Website managers come before Companies House directors. */
 export function applyResearch(
@@ -68,14 +68,14 @@ export function applyResearch(
     const seen = v.firstObserved ??= {};
     const reasons = new Map<string, Venue["signals"][number]>();
     for (const s of r.reasons ?? []) {
-      const at = s.kind === "new" ? (seen[s.ref] ??= s.at) : s.at;
+      const at = s.observed ? (seen[s.ref] ??= s.at) : s.at;
       if (Date.parse(at) >= now.getTime() - 120 * 864e5) reasons.set(s.ref, { ...s, at });
     }
     for (const j of r.jobs ?? []) {
       const ref = "job:" + j.title.toLowerCase();
       const at = j.observed ? (seen[ref] ??= now.toISOString()) : j.at;
       if (Date.parse(at) >= now.getTime() - 30 * 864e5)
-        reasons.set(ref, { kind: "hiring", source: "website", ref, title: j.title, at, url: j.url });
+        reasons.set(ref, { kind: "hiring", source: "website", ref, title: j.title, ...(j.observed ? { observed: true } : {}), at, url: j.url });
     }
     v.signals.push(...[...reasons.values()].slice(0, 12));
   }
@@ -115,7 +115,7 @@ export async function enrichAll(now = new Date(), { limit = 40, budgetMs = 45_00
     if (Date.now() - start > budgetMs) return; // leave the rest for the next run
     const r = await research(v.name, {
         timeoutMs: 12_000,
-        website: v.contact?.website,
+        website: v.mapWebsite ?? v.contact?.website, mapped: !!v.mapWebsite, street: v.address,
         deep: true,
         near: v.placeFrom === "premises" ? v.postcode ?? "London" : "London",
         // Only the venue's own address is worth asking OpenStreetMap about, not a registered office.

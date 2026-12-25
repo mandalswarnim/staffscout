@@ -90,6 +90,8 @@ export interface Db {
 
   // The venue store: public business data collected nightly and shared by every agency (not
   // tenant data, so not scoped by org). An agency's own copy lives in `leads` once they pitch it.
+  osmSchedule(): Promise<{ tile: number; due: number; failures: number }[]>;
+  scheduleOsm(tile: number, due: number, failures: number): Promise<void>;
   venuesByKeys(nameKeys: string[]): Promise<Venue[]>;
   getVenue(id: string): Promise<Venue | null>;
   saveVenues(venues: Venue[]): Promise<void>;
@@ -165,6 +167,7 @@ export function memoryDb(): Db {
     for (const [id, p] of pushes) if (p.member === k) pushes.delete(id);
   };
   const seen = new Set<string>();
+  const tiles = new Map<number, { tile: number; due: number; failures: number }>();
   const venues = new Map<string, Venue>();
   const optouts = new Set<string>();
   const key = (a: string, b: string) => `${a}|${b}`;
@@ -328,6 +331,12 @@ export function memoryDb(): Db {
       seen.delete(eventId);
     },
 
+    async osmSchedule() {
+      return clone([...tiles.values()].sort((a, b) => a.tile - b.tile));
+    },
+    async scheduleOsm(tile, due, failures) {
+      tiles.set(tile, { tile, due, failures });
+    },
     async venuesByKeys(nameKeys) {
       const want = new Set(nameKeys);
       return clone([...venues.values()].filter((v) => want.has(v.nameKey)));
@@ -635,6 +644,14 @@ export function postgresDb(url: string): Db {
       await sql`delete from processed_events where id = ${eventId}`;
     },
 
+    async osmSchedule() {
+      return (await sql`select tile, due, failures from osm_schedule order by tile`)
+        .map(r => ({ tile: r.tile, due: r.due, failures: r.failures }));
+    },
+    async scheduleOsm(tile, due, failures) {
+      await sql`insert into osm_schedule (tile, due, failures) values (${tile}, ${due}, ${failures})
+        on conflict (tile) do update set due = excluded.due, failures = excluded.failures`;
+    },
     async venuesByKeys(nameKeys) {
       if (!nameKeys.length) return [];
       return (await sql`select data from venues where name_key = any(${nameKeys})`).map((r) => r.data);

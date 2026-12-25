@@ -38,7 +38,7 @@ test("Ticketmaster: each event becomes a signal on its venue", () => {
   assert.deepEqual([found[0].name, found[0].postcode, found[0].signal.kind, found[0].signal.at], ["O2 Academy Brixton", "SW9 9SL", "event", "2026-12-20T19:30:00.000Z"]);
 });
 
-test("a standing event venue is research only, refreshed each week and dropped once gone from the map", () => {
+test("a standing event venue is research only and survives missed map refreshes", () => {
   const f = parseOsmVenues({ elements: [{ type: "node", id: 9, lat: 51.51, lon: -0.12, tags: { name: "Lumen Hall", amenity: "events_venue" } }] }, now)[0];
   const v: Venue = { id: "lumen-hall", name: "Lumen Hall", nameKey: "lumenhall", sector: "events", signals: [], firstSeen: now.toISOString(), updatedAt: now.toISOString() };
   merge(v, f, "WC2", now);
@@ -48,7 +48,7 @@ test("a standing event venue is research only, refreshed each week and dropped o
   const later = new Date(now.getTime() + 7 * 864e5);
   merge(v, { ...f, signal: { ...f.signal, at: later.toISOString() } }, "WC2", later);
   assert.equal(v.signals.length, 1);
-  assert.equal(v.signals[0].at, later.toISOString(), "seen again: refreshed");
+  assert.equal(v.signals[0].at, now.toISOString(), "retain first observation");
   assert.ok(prune(v, later.getTime() + 44 * 864e5));
-  assert.equal(prune(v, later.getTime() + 46 * 864e5), null);
+  assert.ok(prune(v, later.getTime() + 90 * 864e5));
 });

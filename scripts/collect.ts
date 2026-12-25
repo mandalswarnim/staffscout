@@ -1,7 +1,7 @@
 // Runs the nightly collector by hand: `npm run collect -- fsa` (or adzuna, reed, companies-house,
 // skiddle, enrich, prune, all). Writes to DATABASE_URL when set; otherwise to a throwaway in-memory store,
 // which is handy to see what a source returns.
-import { collect, pruneAll } from "../lib/collect.ts";
+import { collect, pruneAll, mapBatches } from "../lib/collect.ts";
 import { enrichAll } from "../lib/enrich.ts";
 import { SOURCES, type SourceName } from "../lib/sources.ts";
 import { db } from "../lib/db.ts";
@@ -10,7 +10,7 @@ import { LONDON } from "../lib/geo.ts";
 const arg = process.argv[2] ?? "all";
 
 // Import one Overpass-style object per line. The database is the checkpoint for
-// research. A file offset avoids repeating a completed import after interruption.
+// research. A batch number avoids repeating a completed import after interruption.
 async function importMap(path: string) {
   const { createReadStream, existsSync, readFileSync, statSync, writeFileSync, mkdirSync } = await import("node:fs");
   const { createInterface } = await import("node:readline");
@@ -19,26 +19,22 @@ async function importMap(path: string) {
   const { outcodeOf } = await import("../lib/geo.ts");
   const { absorb } = await import("../lib/collect.ts");
   const stamp = statSync(path);
-  const key = createHash("sha256").update(JSON.stringify([path, stamp.size, stamp.mtimeMs, process.env.DATABASE_URL])).digest("hex");
+  const key = createHash("sha256").update(JSON.stringify(["grouped-v2", path, stamp.size, stamp.mtimeMs, process.env.DATABASE_URL])).digest("hex");
   mkdirSync("output", { recursive: true });
   const checkpoint = "output/osm-" + key + ".cursor";
   const skip = process.env.DATABASE_URL && existsSync(checkpoint) ? Number(readFileSync(checkpoint, "utf8")) : 0;
   const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
-  const elements: unknown[] = [];
-  let line = 0;
-  const flush = async () => {
-    const found = parseOsmVenues({ elements });
-    const result = await absorb(found, found.map(f => outcodeOf(f.postcode)));
-    if (process.env.DATABASE_URL) writeFileSync(checkpoint, String(line));
-    console.log({ line, ...result });
-    elements.length = 0;
-  };
+  const rows = [];
   for await (const raw of lines) {
-    if (++line <= skip || !raw.trim()) continue;
-    elements.push(JSON.parse(raw));
-    if (elements.length === 500) await flush();
+    if (raw.trim()) rows.push(...parseOsmVenues({ elements: [JSON.parse(raw)] }));
   }
-  if (elements.length) await flush();
+  let batch = 0;
+  for (const found of mapBatches(rows)) {
+    if (++batch <= skip) continue;
+    const result = await absorb(found, found.map(f => outcodeOf(f.postcode)));
+    if (process.env.DATABASE_URL) writeFileSync(checkpoint, String(batch));
+    console.log({ batch, ...result });
+  }
   console.log("© OpenStreetMap contributors, https://www.openstreetmap.org/copyright");
 }
 
@@ -73,7 +69,7 @@ async function pilot(path: string) {
   const queue = rows.filter(v => researchSource(v) && (v.contact?.website || researchSource(v) === "fsa"))
     .sort((a, b) => rank(b) - rank(a)).filter(v => {
       if (!v.contact?.website) return true;
-      const host = new URL(v.contact.website).hostname;
+      const host = new URL(v.contact.website).hostname.replace(/^www\./, "");
       if (seen.has(host)) return false;
       seen.add(host);
       return true;
@@ -89,7 +85,7 @@ async function pilot(path: string) {
     if (done.has(v.id)) return;
     const linkedOnly = i >= 1200;
     const result = await research(v.name, {
-      website: v.contact?.website, near: v.postcode, deep: true, linkedOnly, timeoutMs: linkedOnly ? 6500 : 10500,
+      website: v.mapWebsite ?? v.contact?.website, mapped: !!v.mapWebsite, street: v.address, near: v.postcode, deep: true, linkedOnly, timeoutMs: 12500,
     });
     const updated = applyResearch(v, result, null, new Date());
     appendFileSync(progress, JSON.stringify(updated) + "\n");
