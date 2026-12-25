@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { db } from "./db.ts";
-import { appUrl, keepsTrial } from "./billing.ts";
-import { seatsOf } from "./plans.ts";
+import { appUrl, keepsTrial, subscriptionsOpen } from "./billing.ts";
+import { PLANS, seatsOf } from "./plans.ts";
 import { syncSeats } from "./seats.ts";
 import type { Org } from "./types.ts";
 
@@ -23,12 +23,20 @@ async function customerFor(org: Org, email?: string): Promise<string> {
   return c.id;
 }
 
+/** Exactly the plan on the site: £29, every month, in pounds, still active. */
+export const isPlanPrice = (p: Pick<Stripe.Price, "active" | "currency" | "unit_amount" | "recurring">) =>
+  p.active && p.currency === "gbp" && p.unit_amount === PLANS.starter.price * 100 &&
+  p.recurring?.interval === "month" && p.recurring.interval_count === 1 && p.recurring.usage_type === "licensed";
+
 // Subscribing keeps whatever is left of the free trial: Stripe only charges when it ends.
 // (Stripe needs a trial end at least 48 hours away; closer than that, billing starts now.)
 export async function checkoutUrl(org: Org, email?: string): Promise<string | null> {
-  // Never falls back to another price: the page they came from shows the Starter one.
-  const price = process.env.STRIPE_PRICE_STARTER;
-  if (!price) throw new NotForSale("STRIPE_PRICE_STARTER is not set.");
+  if (!subscriptionsOpen()) throw new NotForSale("New subscriptions are paused");
+  // Never the earlier £49 price (STRIPE_PRICE_ID), and never an amount the site doesn't show.
+  const price = process.env.STRIPE_PRICE_STARTER!;
+  if (!isPlanPrice(await stripe().prices.retrieve(price))) {
+    throw new NotForSale(`STRIPE_PRICE_STARTER is not an active £${PLANS.starter.price} monthly price`);
+  }
   const customer = await customerFor(org, email);
   const sessions = stripe().checkout.sessions;
   // Stripe lists newest first. Snapshot the predecessor before checking subscriptions:
@@ -42,7 +50,7 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string | nu
   }
   if (await alreadySubscribed({ ...org, stripeCustomerId: customer })) return null;
   if (previous?.status === "open" && previous.metadata?.price !== price) {
-    // Started before the price changed: close it, so nobody pays a price the site no longer shows.
+    // Started at another price: close it, so nobody pays an amount the site no longer shows.
     previous = await sessions.expire(previous.id);
   }
   if (previous?.status === "open") {

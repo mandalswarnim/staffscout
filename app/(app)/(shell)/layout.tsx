@@ -8,7 +8,7 @@ import AccessNotice from "@/components/app/access-notice.tsx";
 import MobileTabs from "@/components/app/mobile-tabs.tsx";
 import { AskButton, AskProvider } from "@/components/app/ask.tsx";
 import { CrumbProvider, Crumbs } from "@/components/app/crumbs.tsx";
-import { access } from "@/lib/billing.ts";
+import { access, subscriptionsOpen } from "@/lib/billing.ts";
 import { session } from "@/lib/session.ts";
 
 // The frame of every signed-in page (Today, Venues, Progress, Reports, a venue, Settings), after
@@ -37,7 +37,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
                 <AskButton className="ml-auto" />
               </div>
             </header>
-            <AccessNotice access={access(me.org)} />
+            <AccessNotice access={access(me.org)} open={subscriptionsOpen()} />
             <main id="main" className="flex-1 px-4 pt-4 pb-24 md:px-6 md:pt-6 md:pb-10">
               <DashProvider org={me.org.id} user={me.userId}>{children}</DashProvider>
             </main>

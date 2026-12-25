@@ -1,5 +1,5 @@
 import { db } from "./db.ts";
-import { paying } from "./billing.ts";
+import { paying, subscriptionsOpen } from "./billing.ts";
 import type { Org } from "./types.ts";
 
 // Fair-use caps per agency and month. They keep AI and data costs predictable, and are far above
@@ -26,7 +26,7 @@ export const use = (org: Who, kind: UsageKind, now = new Date()): Promise<boolea
 
 export function overLimitMessage(kind: UsageKind, org: Pick<Org, "subStatus">): string {
   const used = `That's this month's ${cap(kind, org)} ${paying(org) ? "" : "trial "}${LIMITS[kind].what} used up.`;
-  return paying(org) ? `${used} They reset on the 1st; reply to your invoice email if you need more.` : `${used} Subscribe in Settings for more.`;
+  return paying(org) ? `${used} They reset on the 1st; reply to your invoice email if you need more.` : `${used} ${subscriptionsOpen() ? "Subscribe in Settings for more." : "They reset on the 1st."}`;
 }
 
 const seen = new Set<string>();

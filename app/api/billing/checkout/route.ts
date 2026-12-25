@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   } catch (error) {
     if (error instanceof NotForSale) {
       console.error("checkout is off:", error.message);
-      return Response.redirect(new URL("/settings?error=closed#billing", req.url), 303);
+      return Response.redirect(new URL("/settings?error=paused#billing", req.url), 303);
     }
     const { code, type } = error as { code?: string; type?: string };
     if (error instanceof NotReady || code === "idempotency_key_in_use" || type === "StripeIdempotencyError") {

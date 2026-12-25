@@ -44,7 +44,10 @@ test("a new agency gets 14 days; a second agency by the same person doesn't rest
   assert.ok(days(second.trialEndsAt) <= days((await store.getOrg("org_trial_1"))!.trialEndsAt) + 0.001);
 });
 
-test("a trial has smaller monthly caps than a subscriber, and says how to get more", async () => {
+test("a trial has smaller monthly caps than a subscriber, and says how to get more", async (t) => {
+  process.env.SUBSCRIPTIONS_OPEN = "true";
+  process.env.STRIPE_PRICE_STARTER = "price_test";
+  t.after(() => { delete process.env.SUBSCRIPTIONS_OPEN; delete process.env.STRIPE_PRICE_STARTER; });
   const trial = { id: "org_caps", subStatus: undefined };
   const paid = { id: "org_caps", subStatus: "active" };
   assert.ok(cap("draft", trial) < cap("draft", paid));
