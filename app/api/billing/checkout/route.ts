@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     if (error instanceof NotReady || code === "idempotency_key_in_use" || type === "StripeIdempotencyError") {
       return new Response("Checkout is updating. Please try again in a moment.", { status: 503, headers: { "Retry-After": "3" } });
     }
-    throw error;
+    console.error("checkout failed", me.org.id, (error as Error).message);
+    return Response.redirect(new URL("/settings/billing?error=unavailable", req.url), 303);
   }
 }
