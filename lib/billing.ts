@@ -48,5 +48,5 @@ export function blockedMessage(org: Org): string {
   if (!paying(org) && !subscriptionsOpen(org)) {
     return `${why}, so I can't search or write for now. New subscriptions are paused at the moment. Your venues and progress are kept.`;
   }
-  return `${why}, so I can't search or write for now. Subscribe or update your card at ${appUrl()}/settings and I'll pick up right where we left off.`;
+  return `${why}, so I can't search or write for now. Subscribe or update your card at ${appUrl()}/settings/billing and I'll pick up right where we left off.`;
 }

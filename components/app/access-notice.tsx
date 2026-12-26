@@ -23,7 +23,7 @@ export default function AccessNotice({ access, open }: { access: Access; open: b
       <div role="status" className="flex items-center gap-3 border-b bg-muted/50 px-4 py-0.5 text-sm md:py-1.5 lg:px-6">
         <p className="min-w-0 flex-1">
           Free trial: {days(access.daysLeft)} left.{" "}
-          {open && <Link href="/settings#billing" className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline md:min-h-0">Choose a plan</Link>}
+          {open && <Link href="/settings/billing" className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline md:min-h-0">Choose a plan</Link>}
         </p>
         <Button type="button" variant="ghost" size="sm" className="h-11 text-muted-foreground max-sm:w-11 md:h-8" onClick={() => { localStorage.setItem(KEY, today()); setHidden(true); }}>
           <X /> <span className="max-sm:sr-only">Hide for today</span>
@@ -39,7 +39,7 @@ export default function AccessNotice({ access, open }: { access: Access; open: b
         {access.state === "grace"
           ? `Your last payment didn't go through. StaffScout keeps working for ${days(access.daysLeft)} while you update your card.`
           : "Your trial has ended, so StaffScout is paused. Your venues and progress are kept."}{" "}
-        {access.state !== "grace" && !open ? "New subscriptions are paused at the moment." : <Link href="/settings#billing" className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline md:min-h-0">
+        {access.state !== "grace" && !open ? "New subscriptions are paused at the moment." : <Link href="/settings/billing" className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline md:min-h-0">
           {access.state === "grace" ? "Update your card" : "Choose a plan"}
         </Link>}
       </p>

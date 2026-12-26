@@ -94,8 +94,8 @@ export async function checkoutUrl(org: Org, email?: string, plan: Plan = "starte
     tax_id_collection: { enabled: true },
     customer_update: { address: "auto", name: "auto" },
     ...(process.env.STRIPE_AUTOMATIC_TAX === "true" ? { automatic_tax: { enabled: true } } : {}),
-    success_url: `${appUrl()}/settings?billing=success`,
-    cancel_url: `${appUrl()}/settings?billing=cancelled`,
+    success_url: `${appUrl()}/settings/billing?billing=success`,
+    cancel_url: `${appUrl()}/settings/billing?billing=cancelled`,
   }, { idempotencyKey: `checkout-${org.id}-${previous?.id ?? "first"}` });
   if (!session.url || session.status !== "open" || session.expires_at <= Date.now() / 1000) {
     throw new NotReady("Checkout unavailable");
@@ -141,8 +141,8 @@ export async function portalUrl(org: Org, step?: PortalStep): Promise<string> {
   }
   return (await stripe().billingPortal.sessions.create({ ...base, ...(flow ? { flow_data: flow } : {}) })).url;
 }
-const BACK = () => `${appUrl()}/settings#billing`;
-const DONE = () => ({ type: "redirect" as const, redirect: { return_url: `${appUrl()}/settings?billing=updated#billing` } });
+const BACK = () => `${appUrl()}/settings/billing`;
+const DONE = () => ({ type: "redirect" as const, redirect: { return_url: `${appUrl()}/settings/billing?billing=updated` } });
 
 /**
  * Moves a subscriber to the other plan. Stripe shows the amount and asks them to confirm: a dearer

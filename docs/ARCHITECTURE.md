@@ -35,7 +35,7 @@ Browser ──> Next.js on Vercel ──> Neon Postgres
 | Replies | `lib/replies.ts` (outcomes and counts), `lib/read-reply.ts` (reads a pasted reply), `reply-sheet.tsx` |
 | Venue collection | `lib/nightly.ts`, `lib/collect.ts`, `lib/sources.ts`, `lib/venues.ts` |
 | Contact research | `lib/enrich.ts`, `lib/contacts.ts`, `lib/people.ts`, `lib/rivals.ts`, `lib/hunter.ts` |
-| Billing and people | `lib/stripe.ts`, `lib/plans.ts`, `lib/seats.ts`, `lib/new-agency.ts` |
+| Billing and people | `lib/stripe.ts`, `lib/billing-view.ts` (what the Billing page shows), `lib/plans.ts`, `lib/seats.ts`, `lib/new-agency.ts` |
 | Reminders | `lib/notify/`; `public/sw.js`; `app/manifest.ts` |
 | Limits and AI budget | `lib/limits.ts`, `lib/ratelimit.ts`, `lib/chat/budget.ts` |
 | Public site and demo | `app/(site)/`, `app/_landing/`, `lib/demo.ts` (sample data, no AI, no database) |
