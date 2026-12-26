@@ -24,9 +24,9 @@ export const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFull
 export const use = (org: Who, kind: UsageKind, now = new Date()): Promise<boolean> =>
   db().reserveUsage(org.id, kind, monthStart(now), cap(kind, org));
 
-export function overLimitMessage(kind: UsageKind, org: Pick<Org, "subStatus">): string {
+export function overLimitMessage(kind: UsageKind, org: Pick<Org, "subStatus"> & { id?: string }): string {
   const used = `That's this month's ${cap(kind, org)} ${paying(org) ? "" : "trial "}${LIMITS[kind].what} used up.`;
-  return paying(org) ? `${used} They reset on the 1st; reply to your invoice email if you need more.` : `${used} ${subscriptionsOpen() ? "Subscribe in Settings for more." : "They reset on the 1st."}`;
+  return paying(org) ? `${used} They reset on the 1st; reply to your invoice email if you need more.` : `${used} ${subscriptionsOpen(org) ? "Subscribe in Settings for more." : "They reset on the 1st."}`;
 }
 
 const seen = new Set<string>();

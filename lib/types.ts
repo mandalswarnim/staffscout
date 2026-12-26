@@ -168,4 +168,6 @@ export type Org = Profile & {
   priceId?: string; // the Stripe price they pay, which decides the plan (lib/plans.ts)
   periodStart?: string; // ISO date: start of the current billing period
   periodEnd?: string; // ISO date
+  endsAt?: string; // ISO date: they cancelled, and it stops then
+  nextPriceId?: string; // the price they move to at the end of the period, when a cheaper plan is booked
 };

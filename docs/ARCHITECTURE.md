@@ -89,7 +89,7 @@ Write a `Channel` (`lib/notify/types.ts`): is it set up, did the member ask for 
 | `/api/app/act` | Member | One-tap actions |
 | `/api/app/notify` | Member | Their own reminders |
 | `/api/app/profile` | Admin | Agency details |
-| `/api/billing/checkout`, `/api/billing/portal` | Admin | Subscribe; card, invoices, cancelling |
+| `/api/billing/checkout`, `/api/billing/plan`, `/api/billing/portal` | Admin | Subscribe; change plan; card, invoices, cancelling |
 | `/api/stripe/webhook`, `/api/clerk/webhook`, `/api/resend/webhook` | Signed | Billing, people, late bounces from old emails |
 | `/api/cron/nightly`, `/api/cron/daily`, `/api/cron/collect?source=` | `CRON_SECRET` | Scheduled jobs; one source by hand |
 | `/api/email-off` | Signed link | Turns off the daily email without signing in |

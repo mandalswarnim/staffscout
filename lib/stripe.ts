@@ -1,8 +1,8 @@
 import Stripe from "stripe";
 import { db } from "./db.ts";
 import { appUrl, keepsTrial, subscriptionsOpen } from "./billing.ts";
-import { PLANS, seatsOf } from "./plans.ts";
-import { syncSeats } from "./seats.ts";
+import { inviteSeats, PLANS, planOfPrice, priceOf, type Plan } from "./plans.ts";
+import { headcount, syncSeats } from "./seats.ts";
 import type { Org } from "./types.ts";
 
 let client: Stripe | undefined;
@@ -23,20 +23,32 @@ async function customerFor(org: Org, email?: string): Promise<string> {
   return c.id;
 }
 
-/** Exactly the plan on the site: £29, every month, in pounds, still active. */
-export const isPlanPrice = (p: Pick<Stripe.Price, "active" | "currency" | "unit_amount" | "recurring">) =>
-  p.active && p.currency === "gbp" && p.unit_amount === PLANS.starter.price * 100 &&
+/** Exactly the plan on the site: £29 (or £49 for Team), every month, in pounds, still active. */
+export const isPlanPrice = (p: Pick<Stripe.Price, "active" | "currency" | "unit_amount" | "recurring">, plan: Plan = "starter") =>
+  p.active && p.currency === "gbp" && p.unit_amount === PLANS[plan].price * 100 &&
   p.recurring?.interval === "month" && p.recurring.interval_count === 1 && p.recurring.usage_type === "licensed";
+
+/** The Stripe price to sell a plan at. Never an amount the site doesn't show. */
+async function sellable(plan: Plan): Promise<string> {
+  const price = priceOf(plan);
+  if (!price || !isPlanPrice(await stripe().prices.retrieve(price), plan)) {
+    throw new NotForSale(`the ${plan} price is not an active £${PLANS[plan].price} monthly price`);
+  }
+  return price;
+}
+
+/** Nobody is removed from an agency, so it has to fit a smaller plan before moving to it. */
+async function mustFit(org: Org, plan: Plan): Promise<void> {
+  const people = await headcount(org.id);
+  if (people !== null && people > PLANS[plan].seats) throw new TooManyPeople(`${people} people, ${plan} covers ${PLANS[plan].seats}`);
+}
 
 // Subscribing keeps whatever is left of the free trial: Stripe only charges when it ends.
 // (Stripe needs a trial end at least 48 hours away; closer than that, billing starts now.)
-export async function checkoutUrl(org: Org, email?: string): Promise<string | null> {
-  if (!subscriptionsOpen()) throw new NotForSale("New subscriptions are paused");
-  // Never the earlier £49 price (STRIPE_PRICE_ID), and never an amount the site doesn't show.
-  const price = process.env.STRIPE_PRICE_STARTER!;
-  if (!isPlanPrice(await stripe().prices.retrieve(price))) {
-    throw new NotForSale(`STRIPE_PRICE_STARTER is not an active £${PLANS.starter.price} monthly price`);
-  }
+export async function checkoutUrl(org: Org, email?: string, plan: Plan = "starter"): Promise<string | null> {
+  if (!subscriptionsOpen(org)) throw new NotForSale("New subscriptions are paused");
+  const price = await sellable(plan);
+  await mustFit(org, plan); // an agency that left Team with five people can't come back on Starter
   const customer = await customerFor(org, email);
   const sessions = stripe().checkout.sessions;
   // Stripe lists newest first. Snapshot the predecessor before checking subscriptions:
@@ -50,7 +62,7 @@ export async function checkoutUrl(org: Org, email?: string): Promise<string | nu
   }
   if (await alreadySubscribed({ ...org, stripeCustomerId: customer })) return null;
   if (previous?.status === "open" && previous.metadata?.price !== price) {
-    // Started at another price: close it, so nobody pays an amount the site no longer shows.
+    // Started for the other plan, or at an earlier price: close it, so only the plan just chosen can be paid.
     previous = await sessions.expire(previous.id);
   }
   if (previous?.status === "open") {
@@ -109,17 +121,100 @@ export async function alreadySubscribed(org: Org): Promise<boolean> {
 
 // STRIPE_PORTAL_CONFIGURATION is the portal configuration (bpc_...) allowing card updates, invoice
 // history, billing details and cancel-at-period-end. Without it the account's default is used.
-export async function portalUrl(org: Org): Promise<string> {
-  const s = await stripe().billingPortal.sessions.create({
+// It must not offer plan changes: those go through changePlan, which checks them first.
+// Cancelling and changing the card open at that step, and work whether or not subscriptions are open.
+export type PortalStep = "cancel" | "card";
+export async function portalUrl(org: Org, step?: PortalStep): Promise<string> {
+  const base = {
     customer: org.stripeCustomerId!,
-    return_url: `${appUrl()}/settings`,
+    return_url: BACK(),
     ...(process.env.STRIPE_PORTAL_CONFIGURATION ? { configuration: process.env.STRIPE_PORTAL_CONFIGURATION } : {}),
+  };
+  let flow: Stripe.BillingPortal.SessionCreateParams.FlowData | undefined;
+  if (step === "card") flow = { type: "payment_method_update", after_completion: DONE() };
+  if (step === "cancel" && org.stripeSubscriptionId) {
+    const sub = await stripe().subscriptions.retrieve(org.stripeSubscriptionId);
+    // Already cancelled: Stripe's own page is where they can undo it.
+    if (currentSubscription([sub]) && !endOf(sub)) {
+      flow = { type: "subscription_cancel", subscription_cancel: { subscription: sub.id }, after_completion: DONE() };
+    }
+  }
+  return (await stripe().billingPortal.sessions.create({ ...base, ...(flow ? { flow_data: flow } : {}) })).url;
+}
+const BACK = () => `${appUrl()}/settings#billing`;
+const DONE = () => ({ type: "redirect" as const, redirect: { return_url: `${appUrl()}/settings?billing=updated#billing` } });
+
+/**
+ * Moves a subscriber to the other plan. Stripe shows the amount and asks them to confirm: a dearer
+ * plan starts at once, a cheaper one at the end of the period (set in STRIPE_PORTAL_SWITCH_CONFIGURATION,
+ * made by `npm run stripe:portal`). Choosing the plan they are already on undoes a booked move.
+ * Returns the page to send them to, or null when there was nothing to confirm.
+ */
+export async function changePlan(org: Org, to: Plan): Promise<string | null> {
+  if (!org.stripeCustomerId || !org.stripeSubscriptionId) throw new CannotChange("no subscription");
+  const sub = await stripe().subscriptions.retrieve(org.stripeSubscriptionId);
+  const customer = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+  if (customer !== org.stripeCustomerId) throw new Error(`subscription ${sub.id} is not agency ${org.id}'s`);
+  const [item, extra] = sub.items.data;
+  const from = item && planOfPrice(item.price.id);
+  // A failed payment or a cancellation is settled first; a price we don't know is never changed.
+  if (!["active", "trialing"].includes(sub.status) || endOf(sub) || !from || extra) throw new CannotChange(`${sub.status} subscription`);
+  if (from === to) {
+    // Not a sale, so allowed while subscriptions are closed.
+    if (sub.schedule) await stripe().subscriptionSchedules.release(idOf(sub.schedule));
+    await syncSubscription(await stripe().subscriptions.retrieve(sub.id));
+    return null;
+  }
+  if (!subscriptionsOpen(org)) throw new NotForSale("Plan changes are paused");
+  const configuration = process.env.STRIPE_PORTAL_SWITCH_CONFIGURATION;
+  if (!configuration) throw new NotForSale("STRIPE_PORTAL_SWITCH_CONFIGURATION is not set");
+  if (sub.schedule) throw new CannotChange("a change is already booked");
+  const price = await sellable(to);
+  await mustFit(org, to);
+  const s = await stripe().billingPortal.sessions.create({
+    customer,
+    configuration,
+    return_url: BACK(),
+    flow_data: {
+      type: "subscription_update_confirm",
+      subscription_update_confirm: { subscription: sub.id, items: [{ id: item.id, price, quantity: 1 }] },
+      after_completion: DONE(),
+    },
   });
   return s.url;
 }
 
+const idOf = (ref: string | { id: string }) => (typeof ref === "string" ? ref : ref.id);
+const isoOf = (seconds: number) => new Date(seconds * 1000).toISOString();
+const periodEndOf = (sub: Stripe.Subscription) =>
+  sub.items?.data?.[0]?.current_period_end ?? (sub as unknown as { current_period_end?: number }).current_period_end;
+/** When a cancelled subscription stops (Stripe records it either way), or null if it carries on. */
+function endOf(sub: Stripe.Subscription): string | null {
+  if (!currentSubscription([sub])) return null;
+  const at = sub.cancel_at ?? (sub.cancel_at_period_end ? periodEndOf(sub) : null);
+  return at ? isoOf(at) : null;
+}
+/** The price a booked change moves to, null when none is, or undefined (left as it was) if Stripe won't say. */
+async function nextPriceOf(sub: Stripe.Subscription): Promise<string | null | undefined> {
+  if (!sub.schedule || !currentSubscription([sub])) return null;
+  try {
+    const plan = await stripe().subscriptionSchedules.retrieve(idOf(sub.schedule));
+    const now = plan.current_phase;
+    const price = now && plan.phases.find((p) => p.start_date >= now.end_date)?.items[0]?.price;
+    return price ? idOf(price) : null;
+  } catch (e) {
+    // Never lose a payment or a cancellation over this.
+    console.error("booked plan change not read", sub.id, (e as Error).message);
+    return undefined;
+  }
+}
+
 export class NotReady extends Error {}
 export class NotForSale extends Error {}
+/** More people in the agency than the plan covers. */
+export class TooManyPeople extends Error {}
+/** Something else has to be settled first: a failed payment, a cancellation or a change already booked. */
+export class CannotChange extends Error {}
 
 // Copies a subscription's state onto its agency. Always pass a subscription just retrieved from
 // Stripe, never an event payload, so a late or duplicate event cannot write stale state.
@@ -135,20 +230,27 @@ export async function syncSubscription(sub: Stripe.Subscription): Promise<void> 
   }
   // A late event about a subscription they have since replaced must not undo the current one.
   if (org.stripeSubscriptionId && org.stripeSubscriptionId !== sub.id && !currentSubscription([sub])) return;
-  const legacy = sub as unknown as { current_period_start?: number; current_period_end?: number };
+  const legacy = sub as unknown as { current_period_start?: number };
   const start = sub.items?.data?.[0]?.current_period_start ?? legacy.current_period_start;
-  const end = sub.items?.data?.[0]?.current_period_end ?? legacy.current_period_end;
+  const end = periodEndOf(sub);
   const priceId = sub.items?.data?.[0]?.price?.id;
+  const nextPriceId = await nextPriceOf(sub);
   await db().setBilling(org.id, {
     customerId,
     subscriptionId: sub.id,
     status: sub.status,
     ...(priceId ? { priceId } : {}),
-    periodStart: start ? new Date(start * 1000).toISOString() : null,
-    periodEnd: end ? new Date(end * 1000).toISOString() : null,
+    periodStart: start ? isoOf(start) : null,
+    periodEnd: end ? isoOf(end) : null,
+    endsAt: endOf(sub),
+    ...(nextPriceId !== undefined ? { nextPriceId } : {}),
   });
-  const seats = seatsOf({ subStatus: sub.status, priceId: priceId ?? org.priceId });
-  if (seats !== seatsOf(org) || org.stripeSubscriptionId !== sub.id) {
+  const seats = inviteSeats({
+    subStatus: sub.status,
+    priceId: priceId ?? org.priceId,
+    nextPriceId: nextPriceId === undefined ? org.nextPriceId : (nextPriceId ?? undefined),
+  });
+  if (seats !== inviteSeats(org) || org.stripeSubscriptionId !== sub.id) {
     // Billing is already saved, so a Clerk hiccup must not fail it; the nightly check tries again.
     await syncSeats(org.id, seats).catch((e) => console.error("seats not updated", org.id, (e as Error).message));
   }
@@ -165,7 +267,7 @@ export async function reconcile(budgetMs = 30_000): Promise<{ checked: number; f
     try {
       if (org.stripeSubscriptionId) await syncSubscription(await stripe().subscriptions.retrieve(org.stripeSubscriptionId));
       else if (!(await alreadySubscribed(org))) continue; // opened checkout and never paid
-      await syncSeats(org.id, seatsOf((await db().getOrg(org.id)) ?? org));
+      await syncSeats(org.id, inviteSeats((await db().getOrg(org.id)) ?? org));
       checked++;
     } catch (e) {
       failed++;
