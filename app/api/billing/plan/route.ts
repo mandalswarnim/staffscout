@@ -3,12 +3,12 @@ import { session, unauthorized } from "@/lib/session.ts";
 import { CannotChange, changePlan, NotForSale, TooManyPeople } from "@/lib/stripe.ts";
 export const dynamic = "force-dynamic";
 
-// Form POST from /settings with `plan`: moves a subscriber to the other plan, or, with the plan they
+// Form POST from /settings/billing with `plan`: moves a subscriber to the other plan, or, with the plan they
 // are on, undoes a booked move. Stripe asks them to confirm anything that changes what they pay.
 export async function POST(req: Request) {
   const me = await session();
   if (!me) return unauthorized();
-  const back = (query: string) => Response.redirect(new URL(`/settings?${query}#billing`, req.url), 303);
+  const back = (query: string) => Response.redirect(new URL(`/settings/billing?${query}`, req.url), 303);
   if (!me.isAdmin) return back("error=admin");
   const plan = (await req.formData().catch(() => null))?.get("plan");
   if (!isPlan(plan)) return new Response("Unknown plan.", { status: 400 });

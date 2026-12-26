@@ -25,7 +25,7 @@ export function PageCrumb({ label }: { label: string }) {
   return null;
 }
 
-const SUB: Record<string, string> = { "/settings/team": "Team" };
+const SUB: Record<string, string> = { "/settings/team": "Team", "/settings/billing": "Billing" };
 
 export function Crumbs() {
   const path = usePathname();

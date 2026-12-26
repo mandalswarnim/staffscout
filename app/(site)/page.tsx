@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { publicStats } from "@/lib/stats.ts";
 import { subscriptionsOpen } from "@/lib/billing.ts";
+import { PLANS } from "@/lib/plans.ts";
 import { COMPANY } from "@/lib/company.ts";
 import Mirror from "../mirror.tsx";
 import HeroDemo from "../_landing/hero-demo.tsx";
@@ -60,7 +61,9 @@ const FAQ = [
   },
   {
     q: "How many people can use it?",
-    a: "The plan covers one person.",
+    a: subscriptionsOpen()
+      ? `Starter covers one person. Team covers up to ${PLANS.team.seats}, for £${PLANS.team.price} a month.`
+      : "The plan covers one person.",
   },
   {
     q: "What happens when the trial ends?",
@@ -185,6 +188,7 @@ export default async function Home() {
             <p>
               That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
             </p>
+            {open && <p>Working with colleagues? Team is £{PLANS.team.price} a month for up to {PLANS.team.seats} people, with everything shared.</p>}
             {!open && <p>New subscriptions are paused at the moment. You can still start a free trial.</p>}
             <Roi />
             <p className="hero__act">
