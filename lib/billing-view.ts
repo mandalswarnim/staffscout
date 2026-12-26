@@ -63,7 +63,7 @@ export function billingView({ org, isAdmin, used, people, now = Date.now() }: In
         : "Your payment didn’t go through, so StaffScout is paused. Update your card to carry on. Your venues and progress are kept.";
     } else if (org.endsAt) {
       state = "ending"; badge = "Ending"; main = { label: "Keep my plan", to: "portal" };
-      detail = `You’ve cancelled. StaffScout keeps working until ${dateWords(org.endsAt)}, and you won’t be charged again.`;
+      detail = `You’ve cancelled. StaffScout keeps working until ${dateWords(org.endsAt)}, and you won’t be charged again. Changed your mind? Choose “Keep my plan”, open your plan and press “Reactivate plan”.`;
     } else if (next) {
       state = "moving"; badge = `Moving to ${PLAN_NAMES[next]}`; main = { label: `Stay on ${PLAN_NAMES[plan]}`, to: "plan", field: ["plan", plan] };
       detail = `You move to ${PLAN_NAMES[next]}, £${PLANS[next].price} a month, ${org.periodEnd ? `on ${dateWords(org.periodEnd)}` : "at your next payment"}.`;

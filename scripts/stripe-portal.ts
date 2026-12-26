@@ -19,7 +19,11 @@ for (const plan of Object.keys(PLANS) as Plan[]) {
     process.exit(1);
   }
   const product = typeof price.product === "string" ? price.product : price.product.id;
-  products.set(product, [...(products.get(product) ?? []), price.id]);
+  if (products.has(product)) {
+    console.error("The two prices are under one Stripe product. Stripe can only switch between them if each has its own.");
+    process.exit(1);
+  }
+  products.set(product, [price.id]);
 }
 const made = await stripe().billingPortal.configurations.create({
   name: "StaffScout plan changes",

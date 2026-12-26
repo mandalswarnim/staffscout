@@ -27,7 +27,8 @@ Tick these before inviting a paying customer. Setting names are explained in [.e
 
 ## Stripe
 
-- [ ] Both live prices are the same amounts, in pounds, as `lib/plans.ts`
+- [ ] Both live prices are the same amounts, in pounds, as `lib/plans.ts`, and belong to two separate Stripe products (Stripe can’t switch between prices of one product)
+- [ ] The names and descriptions of both products are up to date: members see them when they confirm
 - [ ] The customer portal allows card changes, invoices and cancelling, and does not offer changing plan (the app does that, with checks, through the second configuration)
 - [ ] The webhook sends `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `subscription_schedule.created`, `subscription_schedule.updated`, `subscription_schedule.released`, `subscription_schedule.canceled`, `invoice.paid` and `invoice.payment_failed`
 - [ ] A restricted key can read Prices, and write Customers, Checkout Sessions, Customer portal, Subscriptions and Subscription Schedules
