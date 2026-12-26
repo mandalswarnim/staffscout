@@ -15,9 +15,9 @@ Tick these before inviting a paying customer. Setting names are explained in [.e
 
 - [ ] `DATABASE_URL`, `APP_URL`, `HASH_SECRET`, `CRON_SECRET`
 - [ ] Clerk keys and `CLERK_WEBHOOK_SIGNING_SECRET`
-- [ ] `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_CONFIGURATION`
+- [ ] `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_CONFIGURATION`, `STRIPE_PORTAL_SWITCH_CONFIGURATION`
 - [ ] `STRIPE_PRICE_STARTER`: checkout stays closed without it
-- [ ] `STRIPE_PRICE_ID`: still the earlier price, so earlier subscribers keep their plan
+- [ ] `STRIPE_PRICE_ID`: the £49 Team price, which earlier subscribers are on too
 - [ ] `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`
 - [ ] `COMPANIES_HOUSE_API_KEY`
 - [ ] `LICENSED_SOURCES`: empty unless a source has agreed in writing
@@ -27,9 +27,11 @@ Tick these before inviting a paying customer. Setting names are explained in [.e
 
 ## Stripe
 
-- [ ] The live price is the same amount, in pounds, as `lib/plans.ts`
-- [ ] The customer portal allows card changes, invoices and cancelling, and does not offer switching to an old price
-- [ ] The webhook sends `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`
+- [ ] Both live prices are the same amounts, in pounds, as `lib/plans.ts`
+- [ ] The customer portal allows card changes, invoices and cancelling, and does not offer changing plan (the app does that, with checks, through the second configuration)
+- [ ] The webhook sends `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `subscription_schedule.created`, `subscription_schedule.updated`, `subscription_schedule.released`, `subscription_schedule.canceled`, `invoice.paid` and `invoice.payment_failed`
+- [ ] A restricted key can read Prices, and write Customers, Checkout Sessions, Customer portal, Subscriptions and Subscription Schedules
+- [ ] Tried for real with our own agency in `BILLING_TEST_ORGS`, before `SUBSCRIPTIONS_OPEN=true`
 - [ ] Emails for failed payments are on
 
 ## Try it, signed in as a new person

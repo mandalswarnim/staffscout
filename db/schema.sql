@@ -29,6 +29,9 @@ create table if not exists members (
 alter table orgs add column if not exists period_start timestamptz;
 -- The Stripe price they pay, which decides the plan (lib/plans.ts). Filled by the webhook and nightly.
 alter table orgs add column if not exists price_id text;
+-- When a cancelled subscription stops, and the price a booked move to a cheaper plan changes to.
+alter table orgs add column if not exists ends_at timestamptz;
+alter table orgs add column if not exists next_price_id text;
 -- No longer used since iMessage was retired: handle_hash, chat_id, morning, link_codes, outreach_live
 -- and processed_events.pending. Kept so the previous release still runs if we have to go back to it.
 alter table members add column if not exists chat_id text;

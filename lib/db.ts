@@ -32,7 +32,7 @@ const readSearch = (orgId: string, s: Search): Search => ({
 /** The extra state kept beside the list, stored as one JSON column. */
 const stateOf = (s: Search) => ({ quick: s.quick, undo: s.undo });
 const searchOf = (s: Search): Search => ({ leads: s.leads, ...(s.selected ? { selected: s.selected } : {}), ...JSON.parse(JSON.stringify(stateOf(s))) });
-export type Billing = { customerId?: string; subscriptionId?: string; status?: string; priceId?: string; periodStart?: string | null; periodEnd?: string | null };
+export type Billing = { customerId?: string; subscriptionId?: string; status?: string; priceId?: string; periodStart?: string | null; periodEnd?: string | null; endsAt?: string | null; nextPriceId?: string | null };
 
 export interface Db {
   /** Tidies what is only kept for a while: demo visitors, and who has had a trial (two years). */
@@ -208,6 +208,8 @@ export function memoryDb(): Db {
       if (b.priceId !== undefined) o.priceId = b.priceId;
       if (b.periodStart !== undefined) o.periodStart = b.periodStart ?? undefined;
       if (b.periodEnd !== undefined) o.periodEnd = b.periodEnd ?? undefined;
+      if (b.endsAt !== undefined) o.endsAt = b.endsAt ?? undefined;
+      if (b.nextPriceId !== undefined) o.nextPriceId = b.nextPriceId ?? undefined;
     },
     async deleteOrg(id) {
       orgs.delete(id);
@@ -449,6 +451,8 @@ function toOrg(r: any): Org {
     priceId: r.price_id ?? undefined,
     periodStart: iso(r.period_start),
     periodEnd: iso(r.period_end),
+    endsAt: iso(r.ends_at),
+    nextPriceId: r.next_price_id ?? undefined,
   };
 }
 
@@ -524,7 +528,9 @@ export function postgresDb(url: string): Db {
         sub_status = coalesce(${b.status ?? null}, sub_status),
         price_id = coalesce(${b.priceId ?? null}, price_id),
         period_start = case when ${b.periodStart === undefined}::boolean then period_start else ${b.periodStart ?? null}::timestamptz end,
-        period_end = case when ${b.periodEnd === undefined}::boolean then period_end else ${b.periodEnd ?? null}::timestamptz end
+        period_end = case when ${b.periodEnd === undefined}::boolean then period_end else ${b.periodEnd ?? null}::timestamptz end,
+        ends_at = case when ${b.endsAt === undefined}::boolean then ends_at else ${b.endsAt ?? null}::timestamptz end,
+        next_price_id = case when ${b.nextPriceId === undefined}::boolean then next_price_id else ${b.nextPriceId ?? null}::text end
         where id = ${id}`;
     },
     async deleteOrg(id) {

@@ -34,6 +34,12 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.ok((await db.subscribedOrgs()).some((o) => o.id === org));
     assert.equal(billed.periodEnd, "2027-02-01T00:00:00.000Z", "an unchanged period end is kept");
     assert.equal(billed.periodStart, "2027-01-01T00:00:00.000Z", "an unchanged period start is kept");
+    await db.setBilling(org, { endsAt: "2027-02-01T00:00:00.000Z", nextPriceId: "price_2" });
+    await db.setBilling(org, { status: "active" });
+    const ending = (await db.getOrg(org))!;
+    assert.deepEqual([ending.endsAt, ending.nextPriceId], ["2027-02-01T00:00:00.000Z", "price_2"], "kept when unchanged");
+    await db.setBilling(org, { endsAt: null, nextPriceId: null });
+    assert.deepEqual([(await db.getOrg(org))?.endsAt, (await db.getOrg(org))?.nextPriceId], [undefined, undefined]);
     await db.setBilling(org, { periodStart: null, periodEnd: null });
     assert.equal((await db.getOrg(org))?.periodEnd, undefined);
     assert.equal((await db.getOrg(org))?.periodStart, undefined);

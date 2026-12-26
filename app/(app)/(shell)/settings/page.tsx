@@ -19,6 +19,10 @@ const NOTICES: Record<string, string> = {
   success: "Thanks: your subscription is set up. It can take a few seconds to show here.",
   cancelled: "Checkout was cancelled. Nothing was charged.",
   paused: "New subscriptions are paused at the moment. Nothing was charged.",
+  updated: "Done. It can take a few seconds to show here.",
+  people: "Your agency has more people than that plan covers. Remove people or invitations under Team first.",
+  settle: "Your plan can’t be changed just yet. If a payment failed, or you’ve cancelled or already booked a change, sort that out first.",
+  unavailable: "We couldn’t reach Stripe. Please check your plan below, then try again.",
   email: "That email address doesn’t look right.",
   admin: "Only an agency admin can change billing or the agency profile.",
 };
@@ -35,7 +39,7 @@ export default async function Settings({
   const { org, isAdmin } = me;
   const a = access(org);
   const subscribed = !!org.subStatus && !["canceled", "incomplete_expired"].includes(org.subStatus);
-  const open = subscriptionsOpen();
+  const open = subscriptionsOpen(org);
   const ro = !isAdmin;
   const seats = seatsOf(org);
   const plan = PLANS[subscribed ? planOf(org) : "starter"];
@@ -111,7 +115,7 @@ export default async function Settings({
           <p className="block text-sm text-muted-foreground">
             {price}
             {subscribed
-              ? `Subscription: ${org.subStatus?.replace("_", " ")}${org.periodEnd ? `, renews or ends ${new Date(org.periodEnd).toLocaleDateString("en-GB")}` : ""}.`
+              ? `Subscription: ${org.subStatus?.replace("_", " ")}${org.endsAt ? `, ends ${new Date(org.endsAt).toLocaleDateString("en-GB")}` : org.periodEnd ? `, renews ${new Date(org.periodEnd).toLocaleDateString("en-GB")}` : ""}.`
               : a.state === "trial"
                 ? `Free trial until ${new Date(org.trialEndsAt).toLocaleDateString("en-GB")}. ${!open ? "New subscriptions are paused at the moment, so there’s nothing to pay." : keepsTrial(org) ? "Subscribe any time; you won’t be charged until the trial ends." : "If you subscribe now, your first month starts today."}`
                 : open

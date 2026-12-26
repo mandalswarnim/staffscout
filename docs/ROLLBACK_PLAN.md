@@ -37,6 +37,6 @@ Change the setting in Vercel and redeploy.
 | Notifications | Remove `VAPID_PRIVATE_KEY` |
 | Daily email | Remove `NOTIFY_FROM` |
 | AI | Remove `LLM_API_KEY` (commands and templates carry on) |
-| New subscriptions | Remove `STRIPE_PRICE_STARTER` |
+| New subscriptions and plan changes | `SUBSCRIPTIONS_OPEN=false`, and empty `BILLING_TEST_ORGS`. Cancelling, cards and invoices keep working |
 | A job or event source | Take it out of `LICENSED_SOURCES`; its venues disappear at once |
 | Looking up venue websites | `CONTACT_LOOKUP=off` |
