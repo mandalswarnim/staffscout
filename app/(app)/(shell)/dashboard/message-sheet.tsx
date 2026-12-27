@@ -12,6 +12,7 @@ import ProofList from "@/components/app/proof.tsx";
 import { changed } from "./use-dash.ts";
 import type { DashData } from "./types.ts";
 import type { ActResult, MessageView } from "@/lib/act.ts";
+import { unset } from "@/lib/profile.ts";
 import { composeLink, fullText, type MailApp } from "@/lib/compose.ts";
 
 // "Write message": review the email, change it in place or have it rewritten, then open it in your own
@@ -87,8 +88,8 @@ export default function MessageSheet({
     setMsg(null);
     setOpened(false);
     if (profile && !profile.ready) {
-      const placeholder = /^(test|demo)$/i.test(profile.name.trim());
-      setNames({ name: placeholder ? "" : profile.name, senderName: profile.senderName });
+      const real = (name: string) => (unset(name) ? "" : name);
+      setNames({ name: real(profile.name), senderName: real(profile.senderName) });
       setStep("names");
     } else load();
     // A new venue starts the sheet again; the profile only matters on opening.

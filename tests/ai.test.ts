@@ -250,12 +250,16 @@ test("ai: staff names go out as placeholders and come back as names", async (t) 
   assert.equal(await draftPitch({ ...lead }, who, "shorter"), lead.draft, "a leftover placeholder never becomes the message");
 });
 
-test("ai: when the provider is down, a saved draft is kept and a failed rewrite is not called new", async (t) => {
+test("ai: when the provider is down, a failed rewrite keeps the draft, and a fresh one can be undone", async (t) => {
   mockLlm(t, "", { status: 503 });
   const { u, lead } = await withDraft("user_down", "org_down");
-  await chat(u, "pitch 1");
-  assert.equal((await db().getLead("org_down", lead.id))?.draft, lead.draft);
   assert.match((await chat(u, "edit 1 shorter")).parts[0], /unchanged/);
+  assert.equal((await db().getLead("org_down", lead.id))?.draft, lead.draft);
+  // Writing it again uses no AI, so it still works, and undo brings the old message back.
+  await chat(u, "pitch 1");
+  assert.match((await db().getLead("org_down", lead.id))!.draft!, /I'm Alex from Test Agency/);
+  await chat(u, "undo");
+  assert.equal((await db().getLead("org_down", lead.id))?.draft, lead.draft);
 });
 
 test("sending: StaffScout hands over the message and never sends it, however it is asked", async (t) => {

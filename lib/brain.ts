@@ -7,7 +7,7 @@ import { markStatus } from "./followup.ts";
 import { recordSent, startFollowUp } from "./sent.ts";
 import { normaliseRole } from "./jobs.ts";
 import { findLeads } from "./leads.ts";
-import { callScript, draftPitch, emailFor, templatePitch } from "./pitch.ts";
+import { callScript, draftPitch, emailFor, nextStep, refreshNames, templatePitch } from "./pitch.ts";
 import { dropPerson, whoToAsk } from "./people.ts";
 import { addressOf, research } from "./contacts.ts";
 import { db, type Search } from "./db.ts";
@@ -423,6 +423,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       } else {
         now.draft = before.draft;
         now.draftedBy = before.draftedBy;
+        now.signedAs = before.signedAs;
         // Only a stage the draft set is put back; being contacted since then stands.
         if (["new", "drafted"].includes(now.status)) now.status = before.status;
       }
@@ -483,6 +484,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       const lead = (await store.getLead(orgId, found.lead.id)) ?? { ...found.lead, owner: userId };
       s.selected = lead.id;
       if (lead.doNotEmail && action.kind !== "call") return say(action.kind, [`${lead.company} asked you not to email them, so I won't write to them.`], [Q.venues, Q.today]);
+      refreshNames(lead, org);
       // A new draft can be undone: keep the message as it was.
       if (action.kind === "pitch" || action.kind === "edit") s.undo = { kind: "draft", at: new Date().toISOString(), label: "the draft", lead: structuredClone(lead) };
       const save = () => Promise.all([store.saveLead(orgId, lead), store.saveSearch(orgId, userId, s)]);
@@ -491,9 +493,9 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
         if (action.kind === "pitch" && (await startFollowUp(lead, org))) return lead.draft!;
         if (!(await use(org, "draft"))) return null;
         const had = lead.draft;
-        const text = await draftPitch(lead, org, instruction);
-        // The AI didn't answer: never swap a message the agency already has for the standard one.
-        return !instruction && had && !lead.draftedBy ? had : text;
+        // Already written to: never swap their follow-up for a first message.
+        if (!instruction && had && (lead.sends?.length || nextStep(lead))) return had;
+        return draftPitch(lead, org, instruction);
       };
 
       status(

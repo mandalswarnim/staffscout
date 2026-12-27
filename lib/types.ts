@@ -65,6 +65,8 @@ export type Lead = {
   referred?: boolean;
   /** Why the current draft says it is writing. */
   draftReason?: ReasonKind;
+  /** The names the current draft was written with, so a change in Settings can reach it. */
+  signedAs?: { name: string; senderName: string };
 };
 
 // Why a venue may need staff. `ref` is the source's own id, so a signal is stored once.

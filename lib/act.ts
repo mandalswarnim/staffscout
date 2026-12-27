@@ -3,7 +3,7 @@ import { converse } from "./converse.ts";
 import { access, blockedMessage } from "./billing.ts";
 import { venueToLead } from "./venues.ts";
 import { blockedEmails, SOLE_TRADER_NOTE, STOPPED, usableFor } from "./donotemail.ts";
-import { nextStep, OPT_OUT, signOff, subjectFor } from "./pitch.ts";
+import { nextStep, OPT_OUT, refreshNames, signOff, subjectFor } from "./pitch.ts";
 import { proofOf, type Proof } from "./reason.ts";
 import { readReply, type Reading } from "./read-reply.ts";
 import { canReply, OUTCOMES, recordReply, standardAnswer, undoReply, writeTo, type Outcome } from "./replies.ts";
@@ -96,7 +96,8 @@ export async function message(me: Me, id: string): Promise<ActResult> {
   const saved = await db().getLead(me.org.id, id);
   if (saved?.doNotEmail) return { ok: false, reply: STOPPED };
   // That message has gone already: start the follow-up from a short standard one.
-  if (saved && (await startFollowUp(saved, me.org))) await db().saveLead(me.org.id, saved);
+  // One not sent yet follows any change to the agency's names.
+  if (saved && ((await startFollowUp(saved, me.org)) || refreshNames(saved, me.org))) await db().saveLead(me.org.id, saved);
   if (saved?.draft) return { ok: true, reply: "", message: await viewOf(saved, me.org) };
   return act(me, id, "pitch");
 }
