@@ -40,6 +40,7 @@ test("a placeholder agency name like 'test' counts as not set", () => {
   assert.equal(needsProfile({ name: "test", senderName: "Sam" }), true);
   assert.equal(needsProfile({ name: " Demo ", senderName: "Sam" }), true);
   assert.equal(needsProfile({ name: "Bright Staff", senderName: "" }), true);
+  assert.equal(needsProfile({ name: "Bright Staff", senderName: "test" }), true);
   assert.equal(needsProfile({ name: "Bright Staff", senderName: "Sam" }), false);
   assert.equal(needsProfile({ name: "Testa Rossa Staffing", senderName: "Sam" }), false);
 });
@@ -105,6 +106,44 @@ test("the sheet opens a draft, rewrites it, and records it as sent only when the
   const next = await message(u, v.id);
   assert.match(next.message?.subject ?? "", /^Following up/);
   assert.notEqual(next.message?.text, "Hi there, it's Alex. Could we help over Christmas?");
+});
+
+test("changing your names in Settings reaches drafts not sent yet, and keeps the member's own edits", async () => {
+  const v = await venue("Names Grill", "namesgrill");
+  const u = await ctx("user_names", "org_names", { name: "Test", senderName: "test" });
+  assert.match((await message(u, v.id)).message!.text, /I'm test from Test\./);
+  const rename = async (name: string, senderName: string) => {
+    await db().updateProfile("org_names", { name, senderName });
+    return { ...u, org: (await db().getOrg("org_names"))! };
+  };
+
+  // As saved before drafts kept their names.
+  const old = (await db().getLead("org_names", v.id))!;
+  delete old.signedAs;
+  await db().saveLead("org_names", old);
+  let me = await rename("Bright", "Sam");
+  assert.match((await message(me, v.id)).message!.text, /I'm Sam from Bright\. We supply/);
+
+  // Their own words stay, and a longer version of the same name isn't doubled.
+  await keepEdits(me, v.id, { draft: "Hi there, Sam from Bright here. We test every chef." });
+  me = await rename("Bright Staff", "Sam");
+  assert.equal((await message(me, v.id)).message!.text, "Hi there, Sam from Bright Staff here. We test every chef.");
+  assert.equal((await message(me, v.id)).message!.text, "Hi there, Sam from Bright Staff here. We test every chef.");
+
+  // "Write it again" really does, with the current names.
+  await keepEdits(me, v.id, { draft: "Something else entirely." });
+  me = await rename("Bright $& Co", "Alex");
+  assert.match((await act(me, v.id, "pitch")).message!.text, /I'm Alex from Bright \$& Co\. We supply/);
+
+  // A sent message is a record: only the follow-up uses new names.
+  await sent(me, v.id, {});
+  me = await rename("Pass & Prep", "Jo");
+  const next = (await message(me, v.id)).message!.text;
+  assert.match(next, /It's Jo from Pass & Prep again/);
+  assert.equal((await act(me, v.id, "pitch")).message!.text, next, "never a first message to a venue already written to");
+  assert.match((await db().getLead("org_names", v.id))!.sends![0].text, /I'm Alex from Bright \$& Co/);
+  me = await rename("Pass & Prep", "Kim");
+  assert.match((await message(me, v.id)).message!.text, /It's Kim from Pass & Prep again/);
 });
 
 test("reminders: the member picks the day or none, and it shows on the dashboard when due", async () => {

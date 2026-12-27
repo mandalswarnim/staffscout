@@ -14,7 +14,39 @@ type Who = Pick<Profile, "name" | "senderName" | "pitch" | "proof">;
 const agency = (p: Who) => p.name.trim() || "our agency";
 const sender = (p: Who) => p.senderName.trim() || "the team";
 const intro = (p: Who) => (p.senderName.trim() ? `I'm ${p.senderName.trim()} from ${agency(p)}.` : `I'm writing from ${agency(p)}.`);
+const signedBy = (p: Who) => ({ name: p.name.trim(), senderName: p.senderName.trim() });
 const ended = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+
+/** The names in a standard message saved before `signedAs` was kept. */
+function namesIn(draft: string): Lead["signedAs"] {
+  const m =
+    draft.match(/^I'm (.{1,60}?) from (.{1,80}?)\. (?=We supply |If you're still looking, we supply )/m) ??
+    draft.match(/^It's (.{1,60}?) from (.{1,80}?) again[.,]/m);
+  return m ? { senderName: m[1] === "writing" ? "" : m[1], name: m[2] } : undefined;
+}
+
+/**
+ * Puts the agency's current names into a saved draft that hasn't gone yet. Only the words that say
+ * who is writing change ("Sam from Bright Staff"); everything else the member wrote stays.
+ * True when the lead needs saving.
+ */
+export function refreshNames(lead: Lead, p: Who): boolean {
+  const { draft } = lead;
+  if (!draft || lead.sends?.at(-1)?.text.startsWith(draft)) return false;
+  const now = signedBy(p);
+  const was = lead.signedAs ?? namesIn(draft);
+  if (!was || (was.name === now.name && was.senderName === now.senderName)) return false;
+  const old = { ...p, ...was };
+  // With no sender name the whole sentence differs: "I'm writing from Bright Staff."
+  const words = (x: Who) => (was.senderName && now.senderName ? `${sender(x)} from ${agency(x)}` : intro(x));
+  const [from, to] = [words(old), words(p)];
+  if (!draft.includes(to)) {
+    const exact = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    lead.draft = draft.replace(new RegExp(`(?<![\\p{L}\\d])${exact}(?![\\p{L}\\d])`, "gu"), () => to);
+  }
+  lead.signedAs = now;
+  return true;
+}
 
 /**
  * The first name to greet, when the email goes to that person's own address (the General Manager's
@@ -153,12 +185,12 @@ export const nextStep = (lead: Pick<Lead, "status" | "followUps" | "sends">): nu
  * or, on the last one, an easy way to pass us on or say "later". `fresh` is a signal we hadn't seen
  * when the last message went. The member can rewrite it.
  */
-export function followUpMail(lead: Lead, p: Who, fresh?: Reason, now = Date.now()): { subject: string; draft: string; reason: Reason } {
+export function followUpMail(lead: Lead, p: Who, fresh?: Reason, now = Date.now()): { subject: string; draft: string; signedAs: Lead["signedAs"]; reason: Reason } {
   const r = fresh ?? reasonOf(lead, now);
   const name = venueName(lead.company);
   const { staff, fits } = offerFor(lead, p, r);
   const subject = `Following up: ${topic(lead, p, r)}`;
-  const write = (...paras: string[]) => ({ subject, reason: r, draft: [hi(lead), ...paras].join("\n\n") });
+  const write = (...paras: string[]) => ({ subject, reason: r, signedAs: signedBy(p), draft: [hi(lead), ...paras].join("\n\n") });
   const last = lead.sends?.at(-1);
   const from = `${sender(p)} from ${agency(p)}`;
   const when = last && new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", month: "long" }).format(new Date(last.at));
@@ -259,6 +291,7 @@ const STYLE =
 export async function draftPitch(lead: Lead, p: Who, instruction?: string): Promise<string> {
   if (instruction) return rewrite(lead, p, instruction, Date.now());
   lead.draftReason = reasonOf(lead).kind;
+  lead.signedAs = signedBy(p);
   lead.draftedBy = undefined;
   return templatePitch(lead, p);
 }

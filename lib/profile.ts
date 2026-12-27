@@ -1,11 +1,13 @@
 import type { Org } from "./types.ts";
 
-/** An agency name left as a placeholder ("test") reads badly in a message, so it counts as unset. */
+/** A name left as a placeholder ("test") reads badly in a message, so it counts as unset. */
 const PLACEHOLDER = /^(test|testing|tester|demo|agency|my agency|our agency|company|my company|example|asdf|abc|xxx|none|n\/a)$/i;
 
-/** True while a message can't be signed properly: no sender name, or no real agency name. */
+export const unset = (name: string) => !name.trim() || PLACEHOLDER.test(name.trim());
+
+/** True while a message can't be signed properly: no real sender or agency name. */
 export const needsProfile = (o: Pick<Org, "name" | "senderName">) =>
-  !o.senderName.trim() || !o.name.trim() || PLACEHOLDER.test(o.name.trim());
+  unset(o.senderName) || unset(o.name);
 
 /** The staff an agency can say it supplies when it signs up. */
 export const STAFF = ["Chefs", "Kitchen porters", "Waiting staff", "Bar staff", "Housekeeping", "Event staff", "SIA-licensed security"];
