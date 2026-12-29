@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { Label } from "@/components/ui/label.tsx";
 import { STAFF, supplies } from "@/lib/profile.ts";
 
-export default function About({ name, senderName }: { name: string; senderName: string }) {
+export default function About({ name, senderName, next }: { name: string; senderName: string; next: "/dashboard" | "/settings/billing" }) {
   const [agency, setAgency] = useState(name);
   const [sender, setSender] = useState(senderName);
   const [staff, setStaff] = useState<string[]>([]);
@@ -22,7 +22,7 @@ export default function About({ name, senderName }: { name: string; senderName: 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: agency, senderName: sender, pitch: supplies(staff) }),
     }).catch(() => null);
-    if (r?.ok) return window.location.assign("/dashboard");
+    if (r?.ok) return window.location.assign(next);
     setBusy(false);
     setError("We couldn't save that. Check your internet and try again.");
   }
@@ -52,7 +52,7 @@ export default function About({ name, senderName }: { name: string; senderName: 
         ))}
       </fieldset>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? "Saving…" : "Show me venues"}</Button>
+      <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? "Saving…" : next === "/dashboard" ? "Show me venues" : "Continue"}</Button>
     </form>
   );
 }

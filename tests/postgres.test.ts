@@ -85,6 +85,23 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.firstTime(evt), true);
     await db.forget(evt);
 
+    // Card-first agencies start with no trial, and a person's or card's one trial goes to one agency.
+    const carded = await db.ensureOrg(`${org}_card`, "Card", true);
+    assert.equal(carded.cardFirst, true);
+    assert.ok(Date.parse(carded.trialEndsAt) <= Date.now() + 60_000);
+    assert.equal((await db.getOrg(org))!.cardFirst, false);
+    await db.setBilling(carded.id, { trialRefused: true });
+    await db.setBilling(carded.id, { status: "canceled" });
+    assert.equal((await db.getOrg(carded.id))!.trialRefused, true);
+    await db.deleteOrg(carded.id);
+    const who = `card_${run}`;
+    assert.equal(await db.hadTrial(org, who), false);
+    assert.deepEqual((await Promise.all([db.claimTrial(org, who), db.claimTrial(other, who)])).filter(Boolean).length, 1);
+    const winner = (await db.claimTrial(org, who)) ? org : other;
+    assert.equal(await db.claimTrial(winner, who), true, "safe to repeat");
+    assert.equal(await db.hadTrial(winner === org ? other : org, who), true);
+    for (const id of [`trial:${who}`, `trial:${who}:${winner}`]) await db.forget(id);
+
     const push = { endpoint: `https://fcm.googleapis.com/${run}`, keys: { p256dh: "k", auth: "a" } };
     const mine = { userId: "user_1", orgId: org };
     await db.savePush("user_1", org, push);

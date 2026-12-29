@@ -1,7 +1,8 @@
 import Stripe from "stripe";
 import { db } from "./db.ts";
-import { appUrl, keepsTrial, subscriptionsOpen } from "./billing.ts";
-import { inviteSeats, PLANS, planOfPrice, priceOf, type Plan } from "./plans.ts";
+import { appUrl, keepsTrial, needsCard, subscriptionsOpen } from "./billing.ts";
+import { inviteSeats, PLANS, planOfPrice, priceOf, TRIAL_DAYS, type Plan } from "./plans.ts";
+import { hashUser } from "./privacy.ts";
 import { headcount, syncSeats } from "./seats.ts";
 import type { Org } from "./types.ts";
 
@@ -45,7 +46,9 @@ async function mustFit(org: Org, plan: Plan): Promise<void> {
 
 // Subscribing keeps whatever is left of the free trial: Stripe only charges when it ends.
 // (Stripe needs a trial end at least 48 hours away; closer than that, billing starts now.)
-export async function checkoutUrl(org: Org, email?: string, plan: Plan = "starter"): Promise<string | null> {
+// An agency that has to add a card first starts its whole trial here, once per person and per card:
+// Stripe checks the card, takes nothing, and charges when the trial ends unless they cancel.
+export async function checkoutUrl(org: Org, email?: string, plan: Plan = "starter", userId?: string): Promise<string | null> {
   if (!subscriptionsOpen(org)) throw new NotForSale("New subscriptions are paused");
   const price = await sellable(plan);
   await mustFit(org, plan); // an agency that left Team with five people can't come back on Starter
@@ -82,13 +85,20 @@ export async function checkoutUrl(org: Org, email?: string, plan: Plan = "starte
   }
   const trialEnd = Math.floor(Date.parse(org.trialEndsAt) / 1000);
   const keepTrial = keepsTrial(org);
+  const who = !keepTrial && needsCard(org) && userId ? hashUser(userId) : null;
+  const newTrial = !!who && !(await db().hadTrial(org.id, who));
   const session = await sessions.create({
     mode: "subscription",
     customer,
     client_reference_id: org.id,
     metadata: { price },
     line_items: [{ price, quantity: 1 }],
-    subscription_data: { metadata: { org_id: org.id }, ...(keepTrial ? { trial_end: trialEnd } : {}) },
+    subscription_data: {
+      metadata: { org_id: org.id, ...(newTrial ? { trial_by: who } : {}) },
+      ...(keepTrial ? { trial_end: trialEnd } : newTrial ? { trial_period_days: TRIAL_DAYS } : {}),
+    },
+    // A trial always needs a card, and only a card can be recognised if it is used for another trial.
+    ...(newTrial ? { payment_method_collection: "always" as const, allowed_payment_method_types: ["card" as const] } : {}),
     allow_promotion_codes: true,
     billing_address_collection: "required",
     tax_id_collection: { enabled: true },
@@ -216,6 +226,27 @@ export class TooManyPeople extends Error {}
 /** Something else has to be settled first: a failed payment, a cancellation or a change already booked. */
 export class CannotChange extends Error {}
 
+/** A code for the card behind a subscription: the same card gives the same code in every agency. */
+async function cardOf(sub: Stripe.Subscription): Promise<string | null> {
+  const ref = sub.default_payment_method;
+  if (!ref) return null;
+  const method = typeof ref === "string" ? await stripe().paymentMethods.retrieve(ref) : ref;
+  return method.card?.fingerprint ? "card_" + hashUser(method.card.fingerprint) : null;
+}
+
+/**
+ * One free trial per person and per card. Checked once, when a trial that started at checkout first
+ * arrives: a repeat is cancelled before anything is charged, and they can still pay for a plan.
+ * If Stripe won't say which card it is, the trial goes ahead: better that than locking out a customer.
+ */
+async function trialAllowed(org: Org, sub: Stripe.Subscription): Promise<boolean> {
+  const who = sub.metadata?.trial_by;
+  if (!who || sub.status !== "trialing" || (org.stripeSubscriptionId === sub.id && org.subStatus === "trialing")) return true;
+  const card = await cardOf(sub).catch((e) => { console.error("trial card not checked", org.id, (e as Error).message); return null; });
+  if (!(await db().claimTrial(org.id, who))) return false;
+  return !card || (await db().claimTrial(org.id, card));
+}
+
 // Copies a subscription's state onto its agency. Always pass a subscription just retrieved from
 // Stripe, never an event payload, so a late or duplicate event cannot write stale state.
 // Throws when the agency can't be found or the subscription belongs to another customer, so the
@@ -230,6 +261,12 @@ export async function syncSubscription(sub: Stripe.Subscription): Promise<void> 
   }
   // A late event about a subscription they have since replaced must not undo the current one.
   if (org.stripeSubscriptionId && org.stripeSubscriptionId !== sub.id && !currentSubscription([sub])) return;
+  if (!(await trialAllowed(org, sub))) {
+    await db().setBilling(org.id, { trialRefused: true }); // first, so the page can say why even if we stop here
+    // Another copy of this event may have cancelled it already: then Stripe's answer is what counts.
+    sub = await stripe().subscriptions.cancel(sub.id).catch(() => stripe().subscriptions.retrieve(sub.id));
+    if (currentSubscription([sub])) throw new Error(`repeat trial ${sub.id} not cancelled`); // Stripe retries
+  }
   const legacy = sub as unknown as { current_period_start?: number };
   const start = sub.items?.data?.[0]?.current_period_start ?? legacy.current_period_start;
   const end = periodEndOf(sub);

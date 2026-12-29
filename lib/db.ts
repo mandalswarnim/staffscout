@@ -32,7 +32,7 @@ const readSearch = (orgId: string, s: Search): Search => ({
 /** The extra state kept beside the list, stored as one JSON column. */
 const stateOf = (s: Search) => ({ quick: s.quick, undo: s.undo });
 const searchOf = (s: Search): Search => ({ leads: s.leads, ...(s.selected ? { selected: s.selected } : {}), ...JSON.parse(JSON.stringify(stateOf(s))) });
-export type Billing = { customerId?: string; subscriptionId?: string; status?: string; priceId?: string; periodStart?: string | null; periodEnd?: string | null; endsAt?: string | null; nextPriceId?: string | null };
+export type Billing = { customerId?: string; subscriptionId?: string; status?: string; priceId?: string; periodStart?: string | null; periodEnd?: string | null; endsAt?: string | null; nextPriceId?: string | null; trialRefused?: boolean };
 
 export interface Db {
   /** Tidies what is only kept for a while: demo visitors, and who has had a trial (two years). */
@@ -40,7 +40,8 @@ export interface Db {
   reserveUsage(orgId: string, kind: string, since: Date, limit: number, client?: string): Promise<boolean>;
   /** The signed-in member's agency, recording their membership. Null when the agency has no row yet. */
   memberOrg(userId: string, orgId: string, role: string): Promise<Org | null>;
-  ensureOrg(id: string, name?: string): Promise<Org>;
+  /** `cardFirst` counts only for a new agency: it gets no trial until it adds a card (lib/stripe.ts). */
+  ensureOrg(id: string, name?: string, cardFirst?: boolean): Promise<Org>;
   getOrg(id: string): Promise<Org | null>;
   orgByCustomer(customerId: string): Promise<Org | null>;
   updateProfile(id: string, p: Partial<Profile>): Promise<void>;
@@ -62,6 +63,13 @@ export interface Db {
    * when the first one's did. `creator` is a hash, kept after the agency is gone.
    */
   startTrial(orgId: string, creator: string): Promise<void>;
+  /**
+   * Uses up the one free trial of a person or a card (`who` is a hash) for this agency. False when it
+   * went to another agency, or to an earlier trial without a card. Safe to repeat.
+   */
+  claimTrial(orgId: string, who: string): Promise<boolean>;
+  /** Whether claimTrial would refuse, without claiming anything. */
+  hadTrial(orgId: string, who: string): Promise<boolean>;
   /** Agencies Stripe knows, for the nightly check: subscribed ones first, then those that only opened checkout. */
   subscribedOrgs(): Promise<Org[]>;
 
@@ -139,7 +147,7 @@ const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
 
 const normEmail = (e: string) => e.trim().toLowerCase();
 
-const blankOrg = (id: string, name = ""): Org => ({
+const blankOrg = (id: string, name = "", cardFirst = false): Org => ({
   id,
   name,
   senderName: "",
@@ -147,14 +155,17 @@ const blankOrg = (id: string, name = ""): Org => ({
   proof: "",
   replyTo: "",
   createdAt: new Date().toISOString(),
-  trialEndsAt: id === "demo" ? "9999-12-31T00:00:00.000Z" : new Date(Date.now() + TRIAL_DAYS * 86_400_000).toISOString(),
+  trialEndsAt: id === "demo" ? "9999-12-31T00:00:00.000Z" : new Date(Date.now() + (cardFirst ? 0 : TRIAL_DAYS * 86_400_000)).toISOString(),
+  cardFirst,
+  trialRefused: false,
 });
 
 // ---------- In memory ----------
 export function memoryDb(): Db {
   const orgs = new Map<string, Org>();
   const members = new Map<string, { role: string; dailyEmail?: boolean }>(); // key `${userId}|${orgId}`
-  const trials = new Map<string, number>(); // creator -> when their first trial started
+  const trials = new Map<string, number>(); // person or card -> when their first trial started
+  const trialOf = new Map<string, string>(); // person or card -> the agency that claimed it
   const leads = new Map<string, Map<string, Lead>>();
   const searches = new Map<string, Search>();
   const turns = new Map<string, Turn[]>();
@@ -183,8 +194,8 @@ export function memoryDb(): Db {
       await this.upsertMember(userId, orgId, role);
       return clone(orgs.get(orgId)!);
     },
-    async ensureOrg(id, name) {
-      if (!orgs.has(id)) orgs.set(id, blankOrg(id, name));
+    async ensureOrg(id, name, cardFirst) {
+      if (!orgs.has(id)) orgs.set(id, blankOrg(id, name, cardFirst));
       else if (name && !orgs.get(id)!.name) orgs.get(id)!.name = name;
       return clone(orgs.get(id)!);
     },
@@ -210,6 +221,7 @@ export function memoryDb(): Db {
       if (b.periodEnd !== undefined) o.periodEnd = b.periodEnd ?? undefined;
       if (b.endsAt !== undefined) o.endsAt = b.endsAt ?? undefined;
       if (b.nextPriceId !== undefined) o.nextPriceId = b.nextPriceId ?? undefined;
+      if (b.trialRefused !== undefined) o.trialRefused = b.trialRefused;
     },
     async deleteOrg(id) {
       orgs.delete(id);
@@ -260,6 +272,15 @@ export function memoryDb(): Db {
       const end = trials.get(creator)! + TRIAL_DAYS * 86_400_000;
       if (end < Date.parse(o.trialEndsAt)) o.trialEndsAt = new Date(end).toISOString();
     },
+    async claimTrial(orgId, who) {
+      if (await this.hadTrial(orgId, who)) return false;
+      if (!trials.has(who)) trials.set(who, Date.now());
+      trialOf.set(who, orgId);
+      return true;
+    },
+    async hadTrial(orgId, who) {
+      return trials.has(who) && trialOf.get(who) !== orgId;
+    },
     async subscribedOrgs() {
       return clone([...orgs.values()].filter((o) => o.stripeCustomerId || o.stripeSubscriptionId).sort((a, b) => Number(!a.stripeSubscriptionId) - Number(!b.stripeSubscriptionId)));
     },
@@ -301,7 +322,7 @@ export function memoryDb(): Db {
     },
     async pruneDemo() {
       for (const row of usage) if (row.client && row.at < Date.now() - 60000) delete row.client;
-      for (const [who, at] of trials) if (at < Date.now() - 730 * 86_400_000) trials.delete(who);
+      for (const [who, at] of trials) if (at < Date.now() - 730 * 86_400_000) { trials.delete(who); trialOf.delete(who); }
     },
     async reserveUsage(orgId, kind, since, limit, client) {
       // No await between checking and recording.
@@ -453,6 +474,8 @@ function toOrg(r: any): Org {
     periodEnd: iso(r.period_end),
     endsAt: iso(r.ends_at),
     nextPriceId: r.next_price_id ?? undefined,
+    cardFirst: r.card_first,
+    trialRefused: r.trial_refused,
   };
 }
 
@@ -501,8 +524,9 @@ export function postgresDb(url: string): Db {
         ) select * from orgs where id = ${orgId}`);
       return r ? toOrg(r) : null;
     },
-    async ensureOrg(id, name = "") {
-      await sql`insert into orgs (id, name) values (${id}, ${name}) on conflict (id) do nothing`;
+    async ensureOrg(id, name = "", cardFirst = false) {
+      await sql`insert into orgs (id, name, card_first, trial_ends_at)
+        values (${id}, ${name}, ${cardFirst}, now() + ${cardFirst ? "0 days" : `${TRIAL_DAYS} days`}::interval) on conflict (id) do nothing`;
       if (name) await sql`update orgs set name = ${name} where id = ${id} and name = ''`;
       return toOrg(await one(sql`select * from orgs where id = ${id}`));
     },
@@ -530,7 +554,8 @@ export function postgresDb(url: string): Db {
         period_start = case when ${b.periodStart === undefined}::boolean then period_start else ${b.periodStart ?? null}::timestamptz end,
         period_end = case when ${b.periodEnd === undefined}::boolean then period_end else ${b.periodEnd ?? null}::timestamptz end,
         ends_at = case when ${b.endsAt === undefined}::boolean then ends_at else ${b.endsAt ?? null}::timestamptz end,
-        next_price_id = case when ${b.nextPriceId === undefined}::boolean then next_price_id else ${b.nextPriceId ?? null}::text end
+        next_price_id = case when ${b.nextPriceId === undefined}::boolean then next_price_id else ${b.nextPriceId ?? null}::text end,
+        trial_refused = coalesce(${b.trialRefused ?? null}::boolean, trial_refused)
         where id = ${id}`;
     },
     async deleteOrg(id) {
@@ -575,6 +600,23 @@ export function postgresDb(url: string): Db {
         sql`update orgs set trial_ends_at = least(trial_ends_at, (select at from processed_events where id = ${id}) + ${`${TRIAL_DAYS} days`}::interval)
           where id = ${orgId}`,
       ]);
+    },
+    async claimTrial(orgId, who) {
+      // One statement, so two agencies can't both get it and a crash can't leave it half claimed.
+      const id = `trial:${who}`;
+      const mine = `${id}:${orgId}`;
+      const r = await one(sql`with first as (
+          insert into processed_events (id) values (${id}) on conflict do nothing returning id
+        ), owner as (
+          insert into processed_events (id) select ${mine} from first on conflict do nothing returning id
+        ) select exists(select 1 from owner) or exists(select 1 from processed_events where id = ${mine}) as ok`);
+      return r.ok;
+    },
+    async hadTrial(orgId, who) {
+      const id = `trial:${who}`;
+      const r = await one(sql`select exists(select 1 from processed_events where id = ${id})
+        and not exists(select 1 from processed_events where id = ${`${id}:${orgId}`}) as had`);
+      return r.had;
     },
     async subscribedOrgs() {
       return (await sql`select * from orgs where stripe_customer_id is not null or stripe_subscription_id is not null

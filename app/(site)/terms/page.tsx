@@ -1,5 +1,6 @@
 import { LegalPage } from "../../legal.tsx";
 import { COMPANY, contact } from "@/lib/company.ts";
+import { subscriptionsOpen } from "@/lib/billing.ts";
 import { TRIAL_DAYS } from "@/lib/plans.ts";
 
 export const metadata = { title: "Terms of Service: StaffScout" };
@@ -17,7 +18,9 @@ export default function Terms() {
       <p>Your agency is one account, for the number of people your plan covers, shown at checkout and in Settings. Account admins manage the agency profile, team and billing. You are responsible for what your team does in StaffScout and for keeping sign-in details secure. Tell us ({contact()}) if you think an account has been misused.</p>
 
       <h2>3. Trial, fees and cancellation</h2>
-      <p>New agencies get a {TRIAL_DAYS}-day free trial with no card, once per agency owner. After that, StaffScout is a monthly subscription at the price shown at checkout, billed in advance through Stripe, plus VAT where it applies. The subscription renews each month until cancelled. You can cancel any time in Settings; it then stops at the end of the period already paid, and we do not refund part-months. If a payment fails, the service keeps working for 7 days while the card is retried, then pauses until payment is made. We may change prices with at least 30 days&rsquo; notice by email; the change applies from your next renewal.</p>
+      <p>{subscriptionsOpen()
+        ? <>New agencies get a {TRIAL_DAYS}-day free trial, once per person and per payment card. You add a card to start it. We take the first payment when the trial ends, unless you cancel in Settings before then. If you or your card have already had a trial, we may cancel a new one without charging you.</>
+        : <>New agencies get a {TRIAL_DAYS}-day free trial with no card, once per agency owner.</>} After the trial, StaffScout is a monthly subscription at the price shown at checkout, billed in advance through Stripe, plus VAT where it applies. The subscription renews each month until cancelled. You can cancel any time in Settings; it then stops at the end of the period already paid, and we do not refund part-months. If a payment fails, the service keeps working for 7 days while the card is retried, then pauses until payment is made. We may change prices with at least 30 days&rsquo; notice by email; the change applies from your next renewal.</p>
 
       <h2>4. Fair use</h2>
       <p>Each plan includes generous monthly limits on searches, drafts and chat messages, with lower limits during the free trial, shown in the app when reached. Do not use StaffScout to send bulk or unsolicited marketing beyond individual, relevant business-to-business outreach, to harass anyone, or to break any law.</p>

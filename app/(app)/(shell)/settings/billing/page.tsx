@@ -2,8 +2,10 @@ import { redirect } from "next/navigation";
 import Billing from "@/components/app/billing.tsx";
 import PageHeader from "@/components/app/page-header.tsx";
 import { billingView } from "@/lib/billing-view.ts";
+import { needsCard } from "@/lib/billing.ts";
 import { db } from "@/lib/db.ts";
 import { monthStart, type UsageKind } from "@/lib/limits.ts";
+import { hashUser } from "@/lib/privacy.ts";
 import { headcount } from "@/lib/seats.ts";
 import { session } from "@/lib/session.ts";
 import { alreadySubscribed } from "@/lib/stripe.ts";
@@ -26,13 +28,15 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const me = await session();
   if (!me) redirect("/onboarding");
   const q = await searchParams;
-  const notice = [q.billing, q.error].find((k) => k && Object.hasOwn(NOTICES, k));
+  let notice = [q.billing, q.error].find((k) => k && Object.hasOwn(NOTICES, k));
   let { org } = me;
   // Back from Stripe, which may be quicker than its webhook: ask it, so the page is right first time.
   if (me.isAdmin && (q.billing === "success" || q.billing === "updated")) {
     await alreadySubscribed(org).catch((e) => console.error("billing not refreshed", org.id, (e as Error).message));
     org = (await db().getOrg(org.id)) ?? org;
   }
+  if (notice === "success" && org.trialRefused && org.subStatus === "canceled") notice = undefined; // the plan box says why
+  const hadTrial = needsCard(org) && (await db().hadTrial(org.id, hashUser(me.userId)));
   const since = monthStart();
   const used = (k: UsageKind) => db().usageSince(org.id, k, since);
   const [search, draft, chat, people] = await Promise.all([
@@ -43,7 +47,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     <div className="max-w-5xl space-y-5">
       <PageHeader title="Billing" description="Your plan, what you’ve used and your payments." />
       {notice && <p className="rounded-lg bg-muted p-4 text-sm" role="status">{NOTICES[notice]}</p>}
-      <Billing view={billingView({ org, isAdmin: me.isAdmin, used: { search, draft, chat }, people })} />
+      <Billing view={billingView({ org, isAdmin: me.isAdmin, used: { search, draft, chat }, people, hadTrial })} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import { access, keepsTrial, subscriptionsOpen } from "./billing.ts";
+import { access, keepsTrial, needsCard, subscriptionsOpen } from "./billing.ts";
 import { cap, LIMITS, type UsageKind } from "./limits.ts";
-import { nextPlanOf, planOf, planOfPrice, PLANS, priceOf, seatsOf, type Plan } from "./plans.ts";
+import { nextPlanOf, planOf, planOfPrice, PLANS, priceOf, seatsOf, TRIAL_DAYS, type Plan } from "./plans.ts";
 import type { Org } from "./types.ts";
 
 // What Settings → Billing says and offers for one agency. No Stripe or database calls, so every
@@ -32,15 +32,17 @@ export const hasSubscription = (org: Pick<Org, "subStatus">) => !!org.subStatus 
 export const dateWords = (iso: string | number) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
 
-type Input = { org: Org; isAdmin: boolean; used: Record<UsageKind, number>; people: number | null; now?: number };
+type Input = { org: Org; isAdmin: boolean; used: Record<UsageKind, number>; people: number | null; now?: number; /** this member has used their free trial in another agency */ hadTrial?: boolean };
 
-export function billingView({ org, isAdmin, used, people, now = Date.now() }: Input): BillingView {
+export function billingView({ org, isAdmin, used, people, now = Date.now(), hadTrial = false }: Input): BillingView {
   const subscribed = hasSubscription(org);
   const plan = planOf(org);
   const known = !org.priceId ? null : planOfPrice(org.priceId); // only quote a price we know is theirs
   const open = subscriptionsOpen(org);
   const a = access(org, now);
   const next = nextPlanOf(org);
+  const start = needsCard(org) && a.state === "blocked";
+  const freeStart = start && !hadTrial;
   const card: Action = { label: "Update card", to: "portal", field: ["step", "card"] };
 
   let state: State, title: string, badge: string, detail: string, main: Action | undefined;
@@ -50,6 +52,14 @@ export function billingView({ org, isAdmin, used, people, now = Date.now() }: In
       state = "trial"; title = "Free trial"; badge = `${a.daysLeft} day${a.daysLeft === 1 ? "" : "s"} left`;
       detail = `Your trial ends on ${dateWords(org.trialEndsAt)}. ` + (!open ? `${closed} There’s nothing to pay.`
         : keepsTrial(org, now) ? "Choose a plan any time: you won’t be charged until it ends." : "If you choose a plan now, your first month starts today.");
+    } else if (start) {
+      state = "none"; title = "Free trial"; badge = "Not started";
+      detail = !open ? closed : freeStart
+        ? `Choose a plan and add a card to start your ${TRIAL_DAYS} free days. Nothing is charged today. Your first payment is taken when the trial ends, unless you cancel before then.`
+        : "You’ve already had a free trial, so your first month starts, and is charged, when you choose a plan.";
+    } else if (org.trialRefused && org.subStatus === "canceled") {
+      state = "none"; title = "No plan"; badge = "Not started";
+      detail = `This free trial didn’t start, because you or this card have already had one. Nothing was charged. ${open ? "To carry on, choose a plan: your first month starts, and is charged, today." : closed}`;
     } else {
       state = "none"; title = "No plan"; badge = "Ended";
       detail = `${org.subStatus ? "Your plan has ended" : "Your free trial has ended"}, so StaffScout is paused. Your venues and progress are kept. ${open ? "Choose a plan to carry on." : closed}`;
@@ -86,7 +96,7 @@ export function billingView({ org, isAdmin, used, people, now = Date.now() }: In
     if (people !== null && people > seats) {
       return { ...base, team: true, note: `You have ${people} people, counting invitations. Remove ${people - seats} to choose this plan.` };
     }
-    const label = !subscribed ? `Choose ${PLAN_NAMES[p]}` : price > PLANS[plan].price ? `Upgrade to ${PLAN_NAMES[p]}` : `Move to ${PLAN_NAMES[p]}`;
+    const label = freeStart ? `Start free trial of ${PLAN_NAMES[p]}` : !subscribed ? `Choose ${PLAN_NAMES[p]}` : price > PLANS[plan].price ? `Upgrade to ${PLAN_NAMES[p]}` : `Move to ${PLAN_NAMES[p]}`;
     return { ...base, action: { label, to: subscribed ? "plan" : "checkout", field: ["plan", p] } };
   });
 

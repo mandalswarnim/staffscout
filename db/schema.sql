@@ -158,6 +158,11 @@ create table if not exists optouts (
 -- Changing a default leaves existing rows alone.
 alter table orgs alter column trial_ends_at set default now() + interval '14 days';
 
+-- Agencies that join once subscriptions are open add a card before their trial starts (lib/new-agency.ts).
+alter table orgs add column if not exists card_first boolean not null default false;
+-- The person or card had already had a free trial, so theirs was cancelled before any charge.
+alter table orgs add column if not exists trial_refused boolean not null default false;
+
 -- The public demo on the landing page. It never expires and only ever sees sample data.
 insert into orgs (id, name, sender_name, pitch, trial_ends_at)
 values ('demo', 'Demo Staffing', 'Sam', 'London hospitality and security staffing', 'infinity')

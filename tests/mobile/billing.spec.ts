@@ -29,6 +29,7 @@ test.beforeAll(async () => {
 const ORG = { id: "org_m", name: "Bright Staff", trialEndsAt: new Date(Date.now() + 9 * 864e5).toISOString() } as Org;
 const TEAM = { ...ORG, trialEndsAt: "2026-01-01T00:00:00.000Z", subStatus: "active", priceId: "price_49", stripeCustomerId: "cus", stripeSubscriptionId: "sub", periodEnd: new Date(Date.now() + 20 * 864e5).toISOString() } as Org;
 const CASES = {
+  start: { org: { ...ORG, trialEndsAt: "2026-01-01T00:00:00.000Z", cardFirst: true }, isAdmin: true, used: { search: 0, draft: 0, chat: 0 }, people: 1 },
   trial: { org: ORG, isAdmin: true, used: { search: 42, draft: 100, chat: 3 }, people: 1 },
   team: { org: TEAM, isAdmin: true, used: { search: 1204, draft: 310, chat: 88 }, people: 3 },
   ending: { org: { ...TEAM, endsAt: TEAM.periodEnd }, isAdmin: true, used: { search: 1204, draft: 310, chat: 88 }, people: 1 },
@@ -54,6 +55,10 @@ for (const [name, input] of Object.entries(CASES)) {
       await expect(page.getByRole("meter", { name: "Searches" })).toHaveAttribute("aria-valuetext", "1,204 of 3,000");
       const [post] = await Promise.all([page.waitForRequest((r) => r.method() === "POST"), page.getByRole("button", { name: "Cancel plan" }).tap()]);
       expect([new URL(post.url()).pathname, post.postData()]).toEqual(["/api/billing/portal", "step=cancel"]);
+    }
+    if (name === "start") {
+      await expect(page.getByText("Nothing is charged today")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Start free trial of Starter" })).toBeVisible();
     }
     if (name === "trial") {
       const [post] = await Promise.all([page.waitForRequest((r) => r.method() === "POST"), page.getByRole("button", { name: "Choose Team" }).tap()]);

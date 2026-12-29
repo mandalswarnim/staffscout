@@ -172,4 +172,6 @@ export type Org = Profile & {
   periodEnd?: string; // ISO date
   endsAt?: string; // ISO date: they cancelled, and it stops then
   nextPriceId?: string; // the price they move to at the end of the period, when a cheaper plan is booked
+  cardFirst?: boolean; // joined once subscriptions were open: the free trial starts when they add a card
+  trialRefused?: boolean; // that person or card had already had a free trial, so theirs was cancelled
 };

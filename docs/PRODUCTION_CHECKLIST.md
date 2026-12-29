@@ -31,7 +31,8 @@ Tick these before inviting a paying customer. Setting names are explained in [.e
 - [ ] The names and descriptions of both products are up to date: members see them when they confirm
 - [ ] The customer portal allows card changes, invoices and cancelling, and does not offer changing plan (the app does that, with checks, through the second configuration)
 - [ ] The webhook sends `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `subscription_schedule.created`, `subscription_schedule.updated`, `subscription_schedule.released`, `subscription_schedule.canceled`, `invoice.paid` and `invoice.payment_failed`
-- [ ] A restricted key can read Prices, and write Customers, Checkout Sessions, Customer portal, Subscriptions and Subscription Schedules
+- [ ] A restricted key can read Prices and PaymentMethods (without the second, repeat trials on one card aren't caught), and write Customers, Checkout Sessions, Customer portal, Subscriptions and Subscription Schedules
+- [ ] Stripe's reminder email before a trial ends is on (Billing settings), and the card-first trial was tried on a preview with test cards
 - [ ] Tried for real with our own agency in `BILLING_TEST_ORGS`, before `SUBSCRIPTIONS_OPEN=true`
 - [ ] Emails for failed payments are on
 
