@@ -5,7 +5,7 @@ export type Access =
   | { ok: true; state: "active" }
   | { ok: true; state: "trial"; daysLeft: number }
   | { ok: true; state: "grace"; daysLeft: number }
-  | { ok: false; state: "blocked" };
+  | { ok: false; state: "blocked"; needsCard?: true };
 
 export const GRACE_DAYS = 7;
 const DAY = 86_400_000;
@@ -23,11 +23,14 @@ export function access(org: Org, now = Date.now()): Access {
   }
   const trialEnd = Date.parse(org.trialEndsAt);
   if (trialEnd > now) return { ok: true, state: "trial", daysLeft: Math.ceil((trialEnd - now) / DAY) };
-  return { ok: false, state: "blocked" };
+  return { ok: false, state: "blocked", ...(needsCard(org) ? { needsCard: true } : {}) };
 }
 
 /** Whether the agency has a subscription (paid, or carded and trialling in Stripe, or in its grace week). */
 export const paying = (org: Pick<Org, "subStatus">) => ["active", "trialing", "past_due", "unpaid"].includes(org.subStatus ?? "");
+
+/** Joined, but hasn't added the card that starts the free trial. */
+export const needsCard = (org: Pick<Org, "cardFirst" | "subStatus">) => !!org.cardFirst && !org.subStatus;
 
 /** Subscribing now charges only when the trial ends. Stripe needs at least 48 hours' notice for that. */
 export const keepsTrial = (org: Pick<Org, "trialEndsAt">, now = Date.now()) => Date.parse(org.trialEndsAt) - now > 48 * 3600_000 + 60_000;
@@ -44,9 +47,11 @@ export const subscriptionsOpen = (org?: { id?: string }) =>
 export const appUrl = () => (process.env.APP_URL || "https://staffscout.vercel.app").replace(/\/$/, "");
 
 export function blockedMessage(org: Org): string {
-  const why = org.subStatus ? "Your StaffScout subscription isn't active at the moment" : "Your free trial has ended";
+  const start = needsCard(org);
+  const why = start ? "Your free trial hasn't started yet" : org.subStatus ? "Your StaffScout subscription isn't active at the moment" : "Your free trial has ended";
   if (!paying(org) && !subscriptionsOpen(org)) {
     return `${why}, so I can't search or write for now. New subscriptions are paused at the moment. Your venues and progress are kept.`;
   }
+  if (start) return `${why}, so I can't search or write for now. Add a card at ${appUrl()}/settings/billing to start it. Nothing is charged until the trial ends.`;
   return `${why}, so I can't search or write for now. Subscribe or update your card at ${appUrl()}/settings/billing and I'll pick up right where we left off.`;
 }

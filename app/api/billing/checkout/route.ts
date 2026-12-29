@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (!isPlan(plan)) return new Response("Unknown plan.", { status: 400 });
   const user = await currentUser();
   try {
-    const url = await checkoutUrl(me.org, user?.primaryEmailAddress?.emailAddress, plan);
+    const url = await checkoutUrl(me.org, user?.primaryEmailAddress?.emailAddress, plan, me.userId);
     if (!url) return Response.redirect(new URL("/api/billing/portal", req.url), 307);
     return Response.redirect(url, 303);
   } catch (error) {

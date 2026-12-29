@@ -3,7 +3,7 @@ import { paying, subscriptionsOpen } from "./billing.ts";
 import type { Org } from "./types.ts";
 
 // Fair-use caps per agency and month. They keep AI and data costs predictable, and are far above
-// what one busy member uses. A trial gets fewer, since anyone can start one. Override with env vars.
+// what one busy member uses. A trial gets fewer, with or without a card, until the first payment. Override with env vars.
 export const LIMITS = {
   search: { env: "LIMIT_SEARCHES_PER_MONTH", fallback: 3000, trial: 500, what: "searches" },
   draft: { env: "LIMIT_DRAFTS_PER_MONTH", fallback: 1500, trial: 100, what: "drafts" },
@@ -16,7 +16,7 @@ type Who = Pick<Org, "id" | "subStatus">;
 export function cap(kind: UsageKind, org: Pick<Org, "subStatus">): number {
   const { env, fallback, trial } = LIMITS[kind];
   const full = Number(process.env[env]) || fallback;
-  return paying(org) ? full : Math.min(full, Number(process.env[`${env}_TRIAL`]) || trial);
+  return paying(org) && org.subStatus !== "trialing" ? full : Math.min(full, Number(process.env[`${env}_TRIAL`]) || trial);
 }
 export const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
@@ -25,7 +25,8 @@ export const use = (org: Who, kind: UsageKind, now = new Date()): Promise<boolea
   db().reserveUsage(org.id, kind, monthStart(now), cap(kind, org));
 
 export function overLimitMessage(kind: UsageKind, org: Pick<Org, "subStatus"> & { id?: string }): string {
-  const used = `That's this month's ${cap(kind, org)} ${paying(org) ? "" : "trial "}${LIMITS[kind].what} used up.`;
+  const used = `That's this month's ${cap(kind, org)} ${paying(org) && org.subStatus !== "trialing" ? "" : "trial "}${LIMITS[kind].what} used up.`;
+  if (org.subStatus === "trialing") return `${used} You get the full amount from your first payment.`;
   return paying(org) ? `${used} They reset on the 1st; reply to your invoice email if you need more.` : `${used} ${subscriptionsOpen(org) ? "Subscribe in Settings, under Billing, for more." : "They reset on the 1st."}`;
 }
 

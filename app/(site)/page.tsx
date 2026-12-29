@@ -68,7 +68,7 @@ const FAQ = [
   {
     q: "What happens when the trial ends?",
     a: subscriptionsOpen()
-      ? `We don’t take a card for the trial. After ${PLAN.trialDays} days, subscribe to keep going. If you don’t, StaffScout pauses, and your venues and notes are kept in case you come back.`
+      ? `Your plan starts and we charge your card £${PLAN.price} for the first month, or £${PLANS.team.price} on Team. Cancel in Settings before the ${PLAN.trialDays} days are up and you pay nothing. Your venues and notes are kept in case you come back.`
       : `We don’t take a card for the trial. New subscriptions are paused at the moment, so after ${PLAN.trialDays} days StaffScout pauses, and your venues and notes are kept.`,
   },
   {
@@ -118,7 +118,7 @@ export default async function Home() {
                 <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
                 <a href="#try" className="hero__more">Try it here</a>
               </p>
-              <p className="hero__fine">{open ? <>No card needed. Then £{PLAN.price} a month for one person.</> : "No card needed. New subscriptions are paused at the moment."}</p>
+              <p className="hero__fine">{open ? <>Card needed, nothing charged for {PLAN.trialDays} days. Then £{PLAN.price} a month for one person, unless you cancel.</> : "No card needed. New subscriptions are paused at the moment."}</p>
             </div>
           </div>
           <div className="hero__demo">
@@ -186,7 +186,7 @@ export default async function Home() {
               <b className="fig">£{PLAN.price}</b> a month for one person.
             </p>
             <p>
-              That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free, we don&rsquo;t ask for a card, and you can cancel any time from Settings.
+              That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free{open ? ". You add a card to start, we charge it when the trial ends" : ", we don’t ask for a card"}, and you can cancel any time from Settings.
             </p>
             {open && <p>Working with colleagues? Team is £{PLANS.team.price} a month for up to {PLANS.team.seats} people, with everything shared.</p>}
             {!open && <p>New subscriptions are paused at the moment. You can still start a free trial.</p>}

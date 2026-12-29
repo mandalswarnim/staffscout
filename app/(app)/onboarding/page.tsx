@@ -1,6 +1,7 @@
 import { OrganizationList } from "@clerk/nextjs";
 import PageHeader from "@/components/app/page-header.tsx";
 import { Card } from "@/components/ui/card.tsx";
+import { subscriptionsOpen } from "@/lib/billing.ts";
 import { TRIAL_DAYS } from "@/lib/plans.ts";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 export const metadata = { title: "Set up your agency: StaffScout" };
@@ -11,7 +12,7 @@ export default function Onboarding() {
     <main className="mx-auto max-w-lg px-4 py-16 space-y-5">
       <PageHeader
         title="Set up your agency"
-        description={`Create your agency to start your ${TRIAL_DAYS}-day free trial. No card needed. If you have an invitation, choose your agency below.`}
+        description={`Create your agency to start your ${TRIAL_DAYS}-day free trial. ${subscriptionsOpen() ? "You’ll add a card next, and nothing is charged until the trial ends." : "No card needed."} If you have an invitation, choose your agency below.`}
       />
       <Card className="overflow-x-auto p-1 shadow-xs">
         <OrganizationList

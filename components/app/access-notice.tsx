@@ -38,9 +38,10 @@ export default function AccessNotice({ access, open }: { access: Access; open: b
       <p className="min-w-0 flex-1">
         {access.state === "grace"
           ? `Your last payment didn't go through. StaffScout keeps working for ${days(access.daysLeft)} while you update your card.`
+          : access.needsCard ? "Add a card to start your free trial. Nothing is charged until it ends."
           : "Your trial has ended, so StaffScout is paused. Your venues and progress are kept."}{" "}
         {access.state !== "grace" && !open ? "New subscriptions are paused at the moment." : <Link href="/settings/billing" className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline md:min-h-0">
-          {access.state === "grace" ? "Update your card" : "Choose a plan"}
+          {access.state === "grace" ? "Update your card" : access.state === "blocked" && access.needsCard ? "Start free trial" : "Choose a plan"}
         </Link>}
       </p>
     </div>
