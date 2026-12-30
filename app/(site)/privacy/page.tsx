@@ -73,7 +73,10 @@ export default function Privacy() {
       <p>Venue data contains public sector information from the Food Standards Agency and Companies House, licensed under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" className="textlink">Open Government Licence v3.0</a>. Map data © <a href="https://www.openstreetmap.org/copyright" className="textlink">OpenStreetMap contributors</a>, available under the Open Database Licence. Postcode data contains OS data © Crown copyright and database right, Royal Mail data © Royal Mail copyright and database right, and National Statistics data © Crown copyright and database right.</p>
 
       <h2>Your rights</h2>
-      <p>You can ask to access, correct, delete or export your personal data, or object to how we use it, by contacting us ({contact()}). We reply within one month. If you are unhappy with our answer you can complain to the Information Commissioner&rsquo;s Office at ico.org.uk.</p>
+      <p>You can ask to access, correct, delete or export your personal data, or object to how we use it, by contacting us ({contact()}). We reply within one month.</p>
+
+      <h2 id="complaints">Complaints about your data</h2>
+      <p>If you are unhappy with how we have handled your personal data, contact us ({contact()}) with &ldquo;Data complaint&rdquo; at the top and tell us what happened. We will confirm we have it within 30 days, look into it without undue delay, keep you informed and tell you the outcome. You can also complain to the Information Commissioner&rsquo;s Office at <a href="https://ico.org.uk/make-a-complaint/" className="textlink">ico.org.uk</a>.</p>
 
       <h2>Security</h2>
       <p>Data is encrypted in transit and at rest by our hosting and database providers. Access is limited to people who need it to run StaffScout. Each agency&rsquo;s data is kept separate from every other agency&rsquo;s.</p>
