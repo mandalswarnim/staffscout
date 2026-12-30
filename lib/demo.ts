@@ -8,7 +8,7 @@ import type { Lead, Org } from "./types.ts";
 // their browser as a signed token; a changed, expired or missing one simply starts the demo again.
 
 const ORG: Org = {
-  id: "demo", name: "Demo Staffing", senderName: "Sam", pitch: "London hospitality and security staffing",
+  id: "demo", name: "Demo Staffing", senderName: "Sam", pitch: "London hospitality staffing",
   proof: "", replyTo: "", trialEndsAt: "9999-12-31T00:00:00.000Z",
 };
 const HOUR = 3600_000;

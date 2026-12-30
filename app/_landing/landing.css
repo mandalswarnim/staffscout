@@ -99,6 +99,7 @@
 .sec h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
 .prose p + p { margin-top: 1em; }
 .prose p { margin: 0; color: var(--ink-2); max-width: 64ch; }
+.lp .prose .motto { margin-top: 1.4em; color: var(--ink); font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; text-wrap: balance; }
 @media (max-width: 760px) { .sec { grid-template-columns: minmax(0, 1fr); } }
 
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 36px; }
