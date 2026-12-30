@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from "react";
 
 type Turn = { at: string; role: "user" | "agent"; text: string };
 
-const TRIES = ["hotels hiring chefs", "pitch 1", "security in Shoreditch", "pipeline"];
+const TRIES = ["hotels hiring chefs", "pitch 1", "waiters in Soho", "pipeline"];
 
 // Each mounted chat has its own transcript. The sample demo's state comes back with each reply.
 type Props = { onSent?: () => void; brainUrl?: string; tries?: string[]; initial?: string; placeholder?: string };
-export default function Mirror({ onSent, brainUrl = "/api/brain", tries = TRIES, initial = "hotels hiring chefs", placeholder = "Try: security in Shoreditch" }: Props = {}) {
+export default function Mirror({ onSent, brainUrl = "/api/brain", tries = TRIES, initial = "hotels hiring chefs", placeholder = "Try: waiters in Soho" }: Props = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);

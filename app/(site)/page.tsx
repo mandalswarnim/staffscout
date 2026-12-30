@@ -107,7 +107,7 @@ export default async function Home() {
           <AuroraField />
           <div className="hero__copy">
             <div className="hero__title">
-              <p className="hero__eyebrow">For London hospitality and security staffing agencies</p>
+              <p className="hero__eyebrow">For London hospitality staffing agencies</p>
               <h1>Find the London venues worth calling this week.</h1>
             </div>
             <div className="hero__side">
@@ -118,7 +118,7 @@ export default async function Home() {
                 <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
                 <a href="#try" className="hero__more">Try it here</a>
               </p>
-              <p className="hero__fine">{open ? <>Card needed, nothing charged for {PLAN.trialDays} days. Then £{PLAN.price} a month for one person, unless you cancel.</> : "No card needed. New subscriptions are paused at the moment."}</p>
+              <p className="hero__fine">{open ? <>Card needed, nothing charged for {PLAN.trialDays} days. Then £{PLAN.price} a month for one person, unless you cancel.</> : <>Free for {PLAN.trialDays} days. Then £{PLAN.price} a month for one person, if you choose to carry on.</>}</p>
             </div>
           </div>
           <div className="hero__demo">
@@ -154,6 +154,10 @@ export default async function Home() {
             <p>
               Bigger agencies pay for a database, an email tool and somewhere to keep notes, and someone still has to join them up. StaffScout does the finding, the first draft and the record-keeping in one place.
             </p>
+            <p className="motto">Hospitality first. We listen before we grow.</p>
+            <p>
+              For now StaffScout is only for hospitality staffing. We&rsquo;ll add other sectors once we&rsquo;ve talked to the agencies in them and understood the problems they need solved.
+            </p>
           </div>
         </section>
 
@@ -162,7 +166,7 @@ export default async function Home() {
           <div className="sec__body try">
             <div className="prose">
               <p>
-                This runs the same commands as your account, on made-up sample venues. Type a role and an area, like <code>security in Shoreditch</code>, then <code>pitch 1</code>.
+                This runs the same commands as your account, on made-up sample venues. Type a role and an area, like <code>waiters in Soho</code>, then <code>pitch 1</code>.
               </p>
             </div>
             <div className="phone phone--live">

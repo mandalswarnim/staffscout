@@ -3,7 +3,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { appUrl } from "@/lib/billing.ts";
 import "../globals.css";
 
-const DESCRIPTION = "For London hospitality and security staffing agencies: venues that may need staff, why they are listed, and a first message drafted for you to send from your own email.";
+const DESCRIPTION = "For London hospitality staffing agencies: venues that may need staff, why they are listed, and a first message drafted for you to send from your own email.";
 
 export const metadata = {
   metadataBase: new URL(appUrl()),
