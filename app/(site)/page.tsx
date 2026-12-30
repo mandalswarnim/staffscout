@@ -183,7 +183,7 @@ export default async function Home() {
           <h2 id="cost-h">What it costs</h2>
           <div className="sec__body prose">
             <p className="price">
-              <b className="fig">£{PLAN.price}</b> a month for one person.
+              <b className="fig">£{PLAN.price}</b> a month for one person. No VAT to add.
             </p>
             <p>
               That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free{open ? ". You add a card to start, we charge it when the trial ends" : ", we don’t ask for a card"}, and you can cancel any time from Settings.
