@@ -1,6 +1,6 @@
 import { access, keepsTrial, needsCard, subscriptionsOpen } from "./billing.ts";
 import { cap, LIMITS, type UsageKind } from "./limits.ts";
-import { nextPlanOf, planOf, planOfPrice, PLANS, priceOf, seatsOf, TRIAL_DAYS, type Plan } from "./plans.ts";
+import { nextPlanOf, planOf, planOfPrice, PLANS, priceOf, seatsOf, sells, TRIAL_DAYS, type Plan } from "./plans.ts";
 import type { Org } from "./types.ts";
 
 // What Settings → Billing says and offers for one agency. No Stripe or database calls, so every
@@ -9,7 +9,7 @@ import type { Org } from "./types.ts";
 export const PLAN_NAMES: Record<Plan, string> = { starter: "Starter", team: "Team" };
 export const peopleWords = (seats: number) => (seats === 1 ? "one person" : `up to ${seats} people`);
 
-export type State = "trial" | "none" | "active" | "ending" | "moving" | "failed";
+export type State = "none" | "active" | "ending" | "moving" | "failed";
 /** A form the page posts: where to, and its one field. */
 export type Action = { label: string; to: "checkout" | "plan" | "portal"; field?: [name: string, value: string] };
 export type PlanCard = {
@@ -41,20 +41,19 @@ export function billingView({ org, isAdmin, used, people, now = Date.now(), hadT
   const open = subscriptionsOpen(org);
   const a = access(org, now);
   const next = nextPlanOf(org);
-  const start = needsCard(org) && a.state === "blocked";
-  const freeStart = start && !hadTrial;
+  const start = needsCard(org, now);
+  const freeStart = start && (!hadTrial || keepsTrial(org, now));
   const card: Action = { label: "Update card", to: "portal", field: ["step", "card"] };
 
   let state: State, title: string, badge: string, detail: string, main: Action | undefined;
   if (!subscribed) {
     const closed = "Subscriptions aren’t open yet.";
-    if (a.state === "trial") {
-      state = "trial"; title = "Free trial"; badge = `${a.daysLeft} day${a.daysLeft === 1 ? "" : "s"} left`;
-      detail = `Your trial ends on ${dateWords(org.trialEndsAt)}. ` + (!open ? `${closed} There’s nothing to pay.`
-        : keepsTrial(org, now) ? "Choose a plan any time: you won’t be charged until it ends." : "If you choose a plan now, your first month starts today.");
-    } else if (start) {
-      state = "none"; title = "Free trial"; badge = "Not started";
-      detail = !open ? closed : freeStart
+    if (start) {
+      state = "none"; title = "Free trial"; badge = keepsTrial(org, now) ? "Needs a card" : "Not started";
+      detail = !open ? `${closed} We’ll ask for a card before your trial can start.`
+        // A trial that began without a card, before one was always needed: it keeps its end date.
+        : keepsTrial(org, now) ? `Choose a plan and add a card to carry on with your trial. Nothing is charged today. Your first payment is taken on ${dateWords(org.trialEndsAt)}, unless you cancel before then.`
+        : freeStart
         ? `Choose a plan and add a card to start your ${TRIAL_DAYS} free days. Nothing is charged today. Your first payment is taken when the trial ends, unless you cancel before then.`
         : "You’ve already had a free trial, so your first month starts, and is charged, when you choose a plan.";
     } else if (org.trialRefused && org.subStatus === "canceled") {
@@ -83,7 +82,7 @@ export function billingView({ org, isAdmin, used, people, now = Date.now(), hadT
     }
   }
 
-  const plans = (Object.keys(PLANS) as Plan[]).map((p): PlanCard => {
+  const plans = (Object.keys(PLANS) as Plan[]).filter((p) => p === "starter" || sells(p) || (subscribed && plan === p)).map((p): PlanCard => {
     const { price, seats } = PLANS[p];
     const base = { plan: p, name: PLAN_NAMES[p], price, people: peopleWords(seats), current: subscribed && plan === p && title !== "Your plan" };
     if (base.current) return base;

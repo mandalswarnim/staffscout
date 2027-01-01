@@ -4,7 +4,7 @@ import { chat, expand } from "../lib/chat/index.ts";
 import { plain } from "../lib/chat/format.ts";
 import { parse } from "../lib/brain.ts";
 import { db } from "../lib/db.ts";
-import { ctx } from "./helpers.ts";
+import { ctx, lapsed } from "./helpers.ts";
 import type { Reply } from "../lib/chat/types.ts";
 
 process.env.CONTACT_LOOKUP = "off";
@@ -60,8 +60,7 @@ test("chat: a bare number picks that quick reply and 'yes' takes the first", asy
 
 test("chat: a lapsed agency gets the billing reply and nothing runs", async () => {
   const u = await ctx("user_chat_lapsed", "org_chat_lapsed");
-  const lapsed = { ...u, org: { ...u.org, trialEndsAt: new Date(0).toISOString() } };
-  const r = await chat(lapsed, "hotels hiring chefs");
+  const r = await chat(lapsed(u), "hotels hiring chefs");
   assert.equal(r.meta?.action, "blocked");
   assert.match(r.parts[0], /free trial has ended/);
   assert.equal((await db().getSearch(u.org.id, u.userId)).leads.length, 0);

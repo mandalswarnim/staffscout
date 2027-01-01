@@ -15,6 +15,11 @@ const ids = (v = "") => v.split(",").map((s) => s.trim()).filter(Boolean);
 const PRICE_ENV = { starter: "STRIPE_PRICE_STARTER", team: "STRIPE_PRICE_ID" } as const;
 /** The price a plan is sold at: the first in its setting. Any others are earlier prices for the same plan. */
 export const priceOf = (plan: Plan): string | null => ids(process.env[PRICE_ENV[plan]])[0] ?? null;
+/**
+ * Whether a plan is offered. Team waits for STRIPE_PORTAL_SWITCH_CONFIGURATION: until then nobody could
+ * move between the two, because Stripe can't switch between prices of one product.
+ */
+export const sells = (plan: Plan) => !!priceOf(plan) && (plan === "starter" || !!process.env.STRIPE_PORTAL_SWITCH_CONFIGURATION);
 export const isPlan = (v: unknown): v is Plan => typeof v === "string" && Object.hasOwn(PLANS, v);
 
 export function planOfPrice(priceId: string): Plan | null {

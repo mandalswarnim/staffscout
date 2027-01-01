@@ -17,7 +17,6 @@ type Props = {
   phone?: string;
   email?: string;
   status: VenueRow["status"];
-  can: boolean;
   /** It has been contacted, so it can have replied. */
   canReply: boolean;
   /** When the next follow-up is due, once contacted. */
@@ -27,15 +26,11 @@ type Props = {
   profile: DashData["profile"];
 };
 
-export default function Actions({ id, company, phone, email, status, can, canReply, next, emailed, profile }: Props) {
+export default function Actions({ id, company, phone, email, status, canReply, next, emailed, profile }: Props) {
   const [open, setOpen] = useState<Target | null>(null);
   const [replied, setReplied] = useState<Target | null>(null);
   const [note, setNote] = useState("");
   const router = useRouter();
-  if (!can)
-    return (
-      <p className="block text-sm text-muted-foreground">You need an active trial or plan to message and call venues.</p>
-    );
   const done = status === "won" || status === "lost";
   // Messages go to venues not yet talking to you; once they reply, a call is the next step.
   const write = !!email && ["new", "drafted", "contacted"].includes(status);

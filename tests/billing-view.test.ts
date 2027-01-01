@@ -16,20 +16,32 @@ const view = (org: Org, over: Partial<Parameters<typeof billingView>[0]> = {}) =
 const labels = (v: ReturnType<typeof view>) => v.plans.map((p) => p.action?.label ?? p.note ?? "current");
 const posts = (a?: Action) => a && [a.to, ...(a.field ?? [])];
 
-test("on trial: both plans can be chosen, and the limits are the trial's", () => {
+test("days left from before a card was needed: add a card to carry on, and the trial keeps its end date", () => {
+  for (const hadTrial of [false, true]) { // a trial of their own that is still running is never "already had"
+    const v = view(ORG, { hadTrial });
+    assert.deepEqual([v.state, v.badge], ["none", "Needs a card"]);
+    assert.match(v.detail, /add a card to carry on.*Nothing is charged today.*20 January 2027/);
+    assert.deepEqual(labels(v), ["Start free trial of Starter", "Start free trial of Team"]);
+  }
   const v = view(ORG);
-  assert.equal(v.state, "trial");
-  assert.equal(v.badge, "10 days left");
-  assert.match(v.detail, /20 January 2027.*won’t be charged until/);
-  assert.deepEqual(labels(v), ["Choose Starter", "Choose Team"]);
   assert.deepEqual(posts(v.plans[1].action), ["checkout", "plan", "team"]);
   assert.deepEqual(v.meters.map((m) => [m.label, m.used, m.limit]), [["Searches", 12, 500], ["Drafts", 100, 100], ["Chat messages", 0, 150], ["People", 1, 1]]);
   assert.equal(v.resets, "1 February 2027");
   assert.deepEqual([v.manage, v.cancel], [undefined, undefined], "nothing to cancel or pay");
 });
 
-test("close to the end of the trial, it says the first month starts now", () => {
-  assert.match(view({ ...ORG, trialEndsAt: "2027-01-11T12:00:00.000Z" }).detail, /first month starts today/);
+test("too close to the end to keep it, someone who has had their trial is told the first month is charged", () => {
+  const v = view({ ...ORG, trialEndsAt: "2027-01-11T12:00:00.000Z" }, { hadTrial: true });
+  assert.match(v.detail, /first month starts, and is charged/);
+  assert.deepEqual(labels(v), ["Choose Starter", "Choose Team"]);
+});
+
+test("Team is hidden until people can move to and from it, except from an agency already on it", () => {
+  delete process.env.STRIPE_PORTAL_SWITCH_CONFIGURATION;
+  const shown = (org: Org) => view(org).plans.map((p) => p.plan);
+  assert.deepEqual(shown(ORG), ["starter"]);
+  assert.deepEqual(shown(PAID), ["starter"]);
+  assert.deepEqual(shown({ ...PAID, priceId: "price_49" }), ["starter", "team"]);
 });
 
 test("while billing is closed nothing can be bought, but a subscriber can still cancel and change card", () => {
@@ -41,7 +53,7 @@ test("while billing is closed nothing can be bought, but a subscriber can still 
   assert.deepEqual(posts(v.cancel), ["portal", "step", "cancel"]);
   assert.deepEqual(posts(v.manage), ["portal"]);
   process.env.BILLING_TEST_ORGS = "org_v";
-  assert.deepEqual(labels(view(ORG)), ["Choose Starter", "Choose Team"], "our own agency can");
+  assert.deepEqual(labels(view(ORG)), ["Start free trial of Starter", "Start free trial of Team"], "our own agency can");
   delete process.env.BILLING_TEST_ORGS;
 });
 
@@ -55,7 +67,7 @@ test("a subscriber sees the next payment and one change to make", () => {
   assert.match(view({ ...PAID, subStatus: "trialing" }).detail, /first payment is on/);
   delete process.env.STRIPE_PORTAL_SWITCH_CONFIGURATION;
   assert.deepEqual(labels(v), ["current", "Upgrade to Team"]);
-  assert.deepEqual(labels(view(PAID)), ["current", "Not open yet"], "no button that would only fail");
+  assert.deepEqual(labels(view(PAID)), ["current"], "no button that would only fail");
 });
 
 test("a smaller plan says who has to leave first, when the count is known", () => {

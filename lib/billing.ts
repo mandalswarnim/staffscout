@@ -1,9 +1,10 @@
 import type { Org } from "./types.ts";
 
-// Who may use StaffScout right now. One rule, used by the dashboard and the chat.
+// Who may use StaffScout right now. One rule, used by every page and route that shows or does anything.
+// It always takes a card: no setting, date or free trial of ours opens it, only a subscription in Stripe
+// (which is "trialing" during the free trial). The public demo never comes through here.
 export type Access =
   | { ok: true; state: "active" }
-  | { ok: true; state: "trial"; daysLeft: number }
   | { ok: true; state: "grace"; daysLeft: number }
   | { ok: false; state: "blocked"; needsCard?: true };
 
@@ -21,23 +22,22 @@ export function access(org: Org, now = Date.now()): Access {
     const until = Date.parse(since) + GRACE_DAYS * DAY;
     if (until > now) return { ok: true, state: "grace", daysLeft: Math.ceil((until - now) / DAY) };
   }
-  const trialEnd = Date.parse(org.trialEndsAt);
-  if (trialEnd > now) return { ok: true, state: "trial", daysLeft: Math.ceil((trialEnd - now) / DAY) };
-  return { ok: false, state: "blocked", ...(needsCard(org) ? { needsCard: true } : {}) };
+  return { ok: false, state: "blocked", ...(needsCard(org, now) ? { needsCard: true } : {}) };
 }
 
 /** Whether the agency has a subscription (paid, or carded and trialling in Stripe, or in its grace week). */
 export const paying = (org: Pick<Org, "subStatus">) => ["active", "trialing", "past_due", "unpaid"].includes(org.subStatus ?? "");
 
-/** Joined, but hasn't added the card that starts the free trial. */
-export const needsCard = (org: Pick<Org, "cardFirst" | "subStatus">) => !!org.cardFirst && !org.subStatus;
+/** Has free days to come, but hasn't added the card they need: a new agency, or one whose trial began without a card. */
+export const needsCard = (org: Pick<Org, "cardFirst" | "subStatus" | "trialEndsAt">, now = Date.now()) =>
+  !org.subStatus && (!!org.cardFirst || Date.parse(org.trialEndsAt) > now);
 
 /** Subscribing now charges only when the trial ends. Stripe needs at least 48 hours' notice for that. */
 export const keepsTrial = (org: Pick<Org, "trialEndsAt">, now = Date.now()) => Date.parse(org.trialEndsAt) - now > 48 * 3600_000 + 60_000;
 
 /**
- * New subscriptions and plan changes need SUBSCRIPTIONS_OPEN=true and the £29 price. Trials and existing
- * subscriptions carry on. BILLING_TEST_ORGS (org_... ids) opens it early for our own agencies only.
+ * New subscriptions and plan changes need SUBSCRIPTIONS_OPEN=true and the £29 price. Existing subscriptions
+ * carry on. While it is closed nobody new gets in: access() needs a card either way. BILLING_TEST_ORGS (org_... ids) opens it early for our own agencies only.
  */
 export const subscriptionsOpen = (org?: { id?: string }) =>
   !!process.env.STRIPE_PRICE_STARTER &&
@@ -48,10 +48,10 @@ export const appUrl = () => (process.env.APP_URL || "https://staffscout.vercel.a
 
 export function blockedMessage(org: Org): string {
   const start = needsCard(org);
-  const why = start ? "Your free trial hasn't started yet" : org.subStatus ? "Your StaffScout subscription isn't active at the moment" : "Your free trial has ended";
+  const why = start ? "Your free trial needs a card first" : org.subStatus ? "Your StaffScout subscription isn't active at the moment" : "Your free trial has ended";
   if (!paying(org) && !subscriptionsOpen(org)) {
-    return `${why}, so I can't search or write for now. New subscriptions are paused at the moment. Your venues and progress are kept.`;
+    return `${why}, so I can't search or write for now. We’re letting in a few agencies at a time, so you can’t add a card just yet. Anything you’ve saved is kept.`;
   }
-  if (start) return `${why}, so I can't search or write for now. Add a card at ${appUrl()}/settings/billing to start it. Nothing is charged until the trial ends.`;
+  if (start) return `${why}, so I can't search or write for now. Add a card at ${appUrl()}/settings/billing to get started.`;
   return `${why}, so I can't search or write for now. Subscribe or update your card at ${appUrl()}/settings/billing and I'll pick up right where we left off.`;
 }

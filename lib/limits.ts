@@ -3,7 +3,7 @@ import { paying, subscriptionsOpen } from "./billing.ts";
 import type { Org } from "./types.ts";
 
 // Fair-use caps per agency and month. They keep AI and data costs predictable, and are far above
-// what one busy member uses. A trial gets fewer, with or without a card, until the first payment. Override with env vars.
+// what one busy member uses. A trial gets fewer, until the first payment. Override with env vars.
 export const LIMITS = {
   search: { env: "LIMIT_SEARCHES_PER_MONTH", fallback: 3000, trial: 500, what: "searches" },
   draft: { env: "LIMIT_DRAFTS_PER_MONTH", fallback: 1500, trial: 100, what: "drafts" },

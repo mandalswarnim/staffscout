@@ -7,7 +7,7 @@ import { followUpDue } from "../lib/followup.ts";
 import { message, newContact, read, remind, replied, sent, unreply } from "../lib/act.ts";
 import { MAX_REPLY, readReply, safeAnswer, theirWords } from "../lib/read-reply.ts";
 import { guessOutcome, OUTCOME_KEYS, OUTCOMES, pastedReply, recordReply, replyStats, replyTalk, undoReply, type Outcome } from "../lib/replies.ts";
-import { ctx } from "./helpers.ts";
+import { ctx, lapsed } from "./helpers.ts";
 import type { Lead } from "../lib/types.ts";
 
 // "They replied": every outcome, undo, who may do it, and what happens to a pasted reply. All
@@ -168,7 +168,7 @@ test("replies stay inside the agency, and need a venue it has written to", async
 test("without a trial or subscription nothing about replies can be read or changed, and no AI is called", async (t) => {
   const asked = withAi(t, () => "{}");
   const me = await agency("noaccess");
-  const ended = { ...me, org: { ...me.org, trialEndsAt: ago(30), subStatus: undefined } as typeof me.org };
+  const ended = lapsed(me);
   for (const r of [await replied(ended, "lantern", "rates"), await read(ended, "lantern", "How much?"), await unreply(ended, "lantern"), await newContact(ended, "lantern", "x@y.example")]) assert.equal(r.ok, false);
   assert.equal(asked.length, 0);
   assert.equal((await saved(me.org.id)).replies, undefined);

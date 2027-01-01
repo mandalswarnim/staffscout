@@ -13,7 +13,7 @@ import { session } from "@/lib/session.ts";
 
 // The frame of every signed-in page (Today, Venues, Progress, Reports, a venue, Settings), after
 // the template's dashboard layout: a collapsible sidebar, a sticky header with the breadcrumb and
-// "Ask StaffScout", a line about the trial or billing, and on phones a tab bar along the bottom.
+// "Ask StaffScout", a line when a card is needed or a payment failed, and on phones a tab bar along the bottom.
 // It stays mounted while members move between pages; template.tsx fades each page in.
 
 export default async function ShellLayout({ children }: { children: React.ReactNode }) {

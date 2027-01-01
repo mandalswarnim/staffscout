@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { db } from "./db.ts";
 import { appUrl, keepsTrial, needsCard, subscriptionsOpen } from "./billing.ts";
-import { inviteSeats, PLANS, planOfPrice, priceOf, TRIAL_DAYS, type Plan } from "./plans.ts";
+import { inviteSeats, PLANS, planOfPrice, priceOf, sells, TRIAL_DAYS, type Plan } from "./plans.ts";
 import { hashUser } from "./privacy.ts";
 import { headcount, syncSeats } from "./seats.ts";
 import type { Org } from "./types.ts";
@@ -32,6 +32,7 @@ export const isPlanPrice = (p: Pick<Stripe.Price, "active" | "currency" | "unit_
 /** The Stripe price to sell a plan at. Never an amount the site doesn't show. */
 async function sellable(plan: Plan): Promise<string> {
   const price = priceOf(plan);
+  if (!sells(plan)) throw new NotForSale(`${plan} is not on sale`);
   if (!price || !isPlanPrice(await stripe().prices.retrieve(price), plan)) {
     throw new NotForSale(`the ${plan} price is not an active £${PLANS[plan].price} monthly price`);
   }
@@ -96,15 +97,19 @@ export async function checkoutUrl(org: Org, email?: string, plan: Plan = "starte
     subscription_data: {
       metadata: { org_id: org.id, ...(newTrial ? { trial_by: who } : {}) },
       ...(keepTrial ? { trial_end: trialEnd } : newTrial ? { trial_period_days: TRIAL_DAYS } : {}),
+      // If the card has been taken off by the end of the trial, it just ends: no unpaid invoice, no grace week.
+      ...(keepTrial || newTrial ? { trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } } : {}),
     },
-    // A trial always needs a card, and only a card can be recognised if it is used for another trial.
-    ...(newTrial ? { payment_method_collection: "always" as const, allowed_payment_method_types: ["card" as const] } : {}),
+    // Nobody gets in without a way to pay, whatever the trial or discount.
+    payment_method_collection: "always",
+    // Only a card can be recognised if it is used for another trial.
+    ...(newTrial ? { allowed_payment_method_types: ["card" as const] } : {}),
     allow_promotion_codes: true,
     billing_address_collection: "required",
     tax_id_collection: { enabled: true },
     customer_update: { address: "auto", name: "auto" },
     ...(process.env.STRIPE_AUTOMATIC_TAX === "true" ? { automatic_tax: { enabled: true } } : {}),
-    success_url: `${appUrl()}/settings/billing?billing=success`,
+    success_url: `${appUrl()}/settings/billing/return?billing=success`,
     cancel_url: `${appUrl()}/settings/billing?billing=cancelled`,
   }, { idempotencyKey: `checkout-${org.id}-${previous?.id ?? "first"}` });
   if (!session.url || session.status !== "open" || session.expires_at <= Date.now() / 1000) {
@@ -152,7 +157,7 @@ export async function portalUrl(org: Org, step?: PortalStep): Promise<string> {
   return (await stripe().billingPortal.sessions.create({ ...base, ...(flow ? { flow_data: flow } : {}) })).url;
 }
 const BACK = () => `${appUrl()}/settings/billing`;
-const DONE = () => ({ type: "redirect" as const, redirect: { return_url: `${appUrl()}/settings/billing?billing=updated` } });
+const DONE = () => ({ type: "redirect" as const, redirect: { return_url: `${appUrl()}/settings/billing/return?billing=updated` } });
 
 /**
  * Moves a subscriber to the other plan. Stripe shows the amount and asks them to confirm: a dearer
@@ -241,8 +246,13 @@ async function cardOf(sub: Stripe.Subscription): Promise<string | null> {
  */
 async function trialAllowed(org: Org, sub: Stripe.Subscription): Promise<boolean> {
   const who = sub.metadata?.trial_by;
-  if (!who || sub.status !== "trialing" || (org.stripeSubscriptionId === sub.id && org.subStatus === "trialing")) return true;
+  if (!who || sub.status !== "trialing") return true;
   const card = await cardOf(sub).catch((e) => { console.error("trial card not checked", org.id, (e as Error).message); return null; });
+  if (org.stripeSubscriptionId === sub.id && org.subStatus === "trialing") {
+    // Already running, so it is never stopped. Note its card, in case Stripe couldn't say which it was before.
+    if (card) await db().claimTrial(org.id, card);
+    return true;
+  }
   if (!(await db().claimTrial(org.id, who))) return false;
   return !card || (await db().claimTrial(org.id, card));
 }
@@ -270,6 +280,10 @@ export async function syncSubscription(sub: Stripe.Subscription): Promise<void> 
   const legacy = sub as unknown as { current_period_start?: number };
   const start = sub.items?.data?.[0]?.current_period_start ?? legacy.current_period_start;
   const end = periodEndOf(sub);
+  // Stripe opens a new month even when the last one was never paid. The grace week counts from the first
+  // failure, so it must not start again with each one.
+  const failing = (s?: string | null) => s === "past_due" || s === "unpaid";
+  const stillFailing = org.stripeSubscriptionId === sub.id && failing(org.subStatus) && failing(sub.status) && org.periodStart;
   const priceId = sub.items?.data?.[0]?.price?.id;
   const nextPriceId = await nextPriceOf(sub);
   await db().setBilling(org.id, {
@@ -277,7 +291,7 @@ export async function syncSubscription(sub: Stripe.Subscription): Promise<void> 
     subscriptionId: sub.id,
     status: sub.status,
     ...(priceId ? { priceId } : {}),
-    periodStart: start ? isoOf(start) : null,
+    periodStart: stillFailing || (start ? isoOf(start) : null),
     periodEnd: end ? isoOf(end) : null,
     endsAt: endOf(sub),
     ...(nextPriceId !== undefined ? { nextPriceId } : {}),

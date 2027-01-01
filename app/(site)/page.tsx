@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { publicStats } from "@/lib/stats.ts";
 import { subscriptionsOpen } from "@/lib/billing.ts";
-import { PLANS } from "@/lib/plans.ts";
+import { PLANS, sells } from "@/lib/plans.ts";
 import { COMPANY } from "@/lib/company.ts";
 import Mirror from "../mirror.tsx";
 import HeroDemo from "../_landing/hero-demo.tsx";
@@ -42,6 +42,9 @@ const STEPS = [
   },
 ];
 
+// Team is mentioned only while people can choose it.
+const teamOpen = subscriptionsOpen() && sells("team");
+
 const FAQ = [
   {
     q: "Where do the venues come from?",
@@ -61,15 +64,13 @@ const FAQ = [
   },
   {
     q: "How many people can use it?",
-    a: subscriptionsOpen()
+    a: teamOpen
       ? `Starter covers one person. Team covers up to ${PLANS.team.seats}, for £${PLANS.team.price} a month.`
       : "The plan covers one person.",
   },
   {
     q: "What happens when the trial ends?",
-    a: subscriptionsOpen()
-      ? `Your plan starts and we charge your card £${PLAN.price} for the first month, or £${PLANS.team.price} on Team. Cancel in Settings before the ${PLAN.trialDays} days are up and you pay nothing. Your venues and notes are kept in case you come back.`
-      : `We don’t take a card for the trial. New subscriptions are paused at the moment, so after ${PLAN.trialDays} days StaffScout pauses, and your venues and notes are kept.`,
+    a: `Your plan starts and we charge your card £${PLAN.price} for the first month${teamOpen ? `, or £${PLANS.team.price} on Team` : ""}. Cancel in Settings before the ${PLAN.trialDays} days are up and you pay nothing. Your venues and notes are kept in case you come back.`,
   },
   {
     q: "What do you do with our data?",
@@ -81,6 +82,7 @@ export default async function Home() {
   // Signed-in members only see this page through /?home; give them a way back to the app.
   const [stats, { userId }] = await Promise.all([publicStats(), auth()]);
   const open = subscriptionsOpen();
+  const start = open ? `Start your ${PLAN.trialDays}-day trial` : "Create your account";
   return (
     <div className="lp aurora">
       <LandingMotion />
@@ -96,7 +98,7 @@ export default async function Home() {
           ) : (
             <>
               <a href="/sign-in" className="nav__signin">Sign in</a>
-              <a href="/sign-up" className="lp-cta btn btn--sm">Start free trial</a>
+              <a href="/sign-up" className="lp-cta btn btn--sm">{open ? "Start free trial" : "Create account"}</a>
             </>
           )}
         </div>
@@ -115,10 +117,10 @@ export default async function Home() {
                 StaffScout checks public registers and venues&rsquo; own websites every night, ranks the London venues most likely to need staff, and drafts your first message. You send it from your own email.
               </p>
               <p className="hero__act">
-                <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
+                <a href="/sign-up" className="lp-cta btn">{start}</a>
                 <a href="#try" className="hero__more">Try it here</a>
               </p>
-              <p className="hero__fine">{open ? <>Card needed, nothing charged for {PLAN.trialDays} days. Then £{PLAN.price} a month for one person, unless you cancel.</> : <>Free for {PLAN.trialDays} days. Then £{PLAN.price} a month for one person, if you choose to carry on.</>}</p>
+              <p className="hero__fine">Card needed, nothing charged for {PLAN.trialDays} days. Then £{PLAN.price} a month for one person, unless you cancel.{!open && " We’re letting in a few agencies at a time, so you may have to wait to start."}</p>
             </div>
           </div>
           <div className="hero__demo">
@@ -190,13 +192,13 @@ export default async function Home() {
               <b className="fig">£{PLAN.price}</b> a month for one person. No VAT to add.
             </p>
             <p>
-              That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free{open ? ". You add a card to start, we charge it when the trial ends" : ", we don’t ask for a card"}, and you can cancel any time from Settings.
+              That covers everything StaffScout does today: ranked London venues with the reason each one is listed, published contact details, a map, message drafts, follow-up reminders and your progress in one place. The first {PLAN.trialDays} days are free. You add a card to start, and we charge it when the trial ends unless you cancel. You can cancel any time from Settings.
             </p>
-            {open && <p>Working with colleagues? Team is £{PLANS.team.price} a month for up to {PLANS.team.seats} people, with everything shared.</p>}
-            {!open && <p>New subscriptions are paused at the moment. You can still start a free trial.</p>}
+            {teamOpen && <p>Working with colleagues? Team is £{PLANS.team.price} a month for up to {PLANS.team.seats} people, with everything shared.</p>}
+            {!open && <p>We’re letting in a few agencies at a time. You can create an account now, but you may have to wait before you can add a card and start your trial.</p>}
             <Roi />
             <p className="hero__act">
-              <a href="/sign-up" className="lp-cta btn">Start your {PLAN.trialDays}-day trial</a>
+              <a href="/sign-up" className="lp-cta btn">{start}</a>
             </p>
           </div>
         </section>

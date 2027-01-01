@@ -530,7 +530,7 @@ export async function run(ctx: Ctx, action: Action, store = db(), status: (text:
       }
 
       if (action.kind === "email") {
-        if (ctx.demo) return say("email", ["In your own account I get the message ready for you to send from your own email. Start a free trial to try it."]);
+        if (ctx.demo) return say("email", ["In your own account I get the message ready for you to send from your own email. Create an account to try it."]);
         const [d, contact] = await Promise.all([lead.draft ?? draft(), lead.contact ?? lookup(lead)]);
         if (!d) return say("limit", [overLimitMessage("draft", org)]);
         lead.draft = d;

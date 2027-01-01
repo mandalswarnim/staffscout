@@ -18,7 +18,8 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
   try {
     const o = await db.ensureOrg(org, "PG Agency");
     assert.equal(o.name, "PG Agency");
-    assert.ok(Date.parse(o.trialEndsAt) > Date.now() + 13 * 86_400_000);
+    assert.ok(Date.parse(o.trialEndsAt) <= Date.now() + 60_000, "no free days without a card");
+    assert.equal(o.cardFirst, true);
     assert.equal((await db.ensureOrg(org, "Renamed")).name, "PG Agency", "a set name is not overwritten");
     assert.equal((await db.getOrg("demo"))?.trialEndsAt.slice(0, 4), "9999");
 
@@ -85,11 +86,8 @@ test("postgres store", { skip: !url && "set TEST_DATABASE_URL to run" }, async (
     assert.equal(await db.firstTime(evt), true);
     await db.forget(evt);
 
-    // Card-first agencies start with no trial, and a person's or card's one trial goes to one agency.
-    const carded = await db.ensureOrg(`${org}_card`, "Card", true);
-    assert.equal(carded.cardFirst, true);
-    assert.ok(Date.parse(carded.trialEndsAt) <= Date.now() + 60_000);
-    assert.equal((await db.getOrg(org))!.cardFirst, false);
+    // A refused trial is remembered, and a person's or card's one trial goes to one agency.
+    const carded = await db.ensureOrg(`${org}_card`, "Card");
     await db.setBilling(carded.id, { trialRefused: true });
     await db.setBilling(carded.id, { status: "canceled" });
     assert.equal((await db.getOrg(carded.id))!.trialRefused, true);

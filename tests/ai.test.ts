@@ -6,7 +6,7 @@ import { chat } from "../lib/chat/index.ts";
 import { resetBudget } from "../lib/chat/budget.ts";
 import { tidySay, validate } from "../lib/chat/ai.ts";
 import { db } from "../lib/db.ts";
-import { ctx } from "./helpers.ts";
+import { ctx, lapsed } from "./helpers.ts";
 import type { Lead } from "../lib/types.ts";
 
 // The AI layer with a mocked model: no keys, no network.
@@ -187,7 +187,7 @@ test("limits: the chat cap and the monthly budget turn the AI off; commands stil
 test("ai: access and the demo come before any AI call", async (t) => {
   const { llm } = mockLlm(t, { action: "answer", args: {}, say: "Hi." });
   const u = await ctx("user_ai_lapsed", "org_ai_lapsed");
-  await chat({ ...u, org: { ...u.org, trialEndsAt: new Date(0).toISOString() } }, "any tips?");
+  await chat(lapsed(u), "any tips?");
   await chat(await ctx("demo", "demo", {}, true), "any tips for my agency?");
   assert.equal(llm.length, 0);
 });

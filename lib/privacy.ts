@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Turn } from "./types.ts";
 
-// Stable pseudonymous id for a person, kept only to give each one a single free trial (lib/new-agency.ts).
+// Stable pseudonymous id for a person, kept only to give each one a single free trial (lib/stripe.ts).
 // Production refuses to run without a real secret, because a guessable key could be reversed.
 export function hashUser(id: string): string {
   const secret = process.env.HASH_SECRET;

@@ -48,9 +48,11 @@ export function createDashStore(key: string | null, request = fetch) {
       if (current !== version) return;
       if (response.status === 304) return publish(snapshot.data, false);
       if (!response.ok) {
-        const denied = response.status === 401 || response.status === 403;
+        const noPlan = response.status === 402; // the plan ended while the page was open
+        const denied = noPlan || response.status === 401 || response.status === 403;
         if (denied) tag = "";
         publish(denied ? null : snapshot.data, true);
+        if (noPlan && typeof location !== "undefined") location.assign("/settings/billing");
         return;
       }
       const data: DashData = await response.json();

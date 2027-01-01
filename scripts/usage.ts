@@ -12,7 +12,7 @@ const sql = neon(url);
 const agencies = await sql`
   select o.name as agency, o.created_at::date::text as joined,
     case when o.sub_status in ('active', 'trialing', 'past_due', 'unpaid') then o.sub_status
-      when o.trial_ends_at > now() then 'free trial' else 'ended' end as plan,
+      when o.sub_status is null then 'no card' else 'ended' end as plan,
     coalesce(u.days, 0)::int as "days used", coalesce(u.recent, 0)::int as "last 7 days",
     coalesce(u.searches, 0)::int as searches, coalesce(u.drafts, 0)::int as drafts, coalesce(u.sent, 0)::int as sent,
     coalesce(l.replied, 0)::int as replied, coalesce(l.won, 0)::int as won

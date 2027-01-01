@@ -4,11 +4,11 @@ A web app for small London agencies that supply hospitality and security staff. 
 
 You review every message and send it from your own email. StaffScout never emails a venue.
 
-Agencies sign up on the web, try it free for 14 days, and subscribe through Stripe. While `SUBSCRIPTIONS_OPEN` is false the trial needs no card. Once it is true, new agencies add a card to start the trial and are charged when it ends.
+Agencies sign up on the web, try it free for 14 days, and subscribe through Stripe. Nobody can use the app without a card: adding one starts the trial, and it is charged when the trial ends unless they cancel. `SUBSCRIPTIONS_OPEN` only decides whether the public can add a card yet. While it is false, anyone can create an account, but only agencies in `BILLING_TEST_ORGS` can start. The demo on the home page is open to everyone.
 
 ## What a member does
 
-1. Sign up, name the agency and say which staff it supplies.
+1. Sign up, name the agency, say which staff it supplies and add a card.
 2. See today's best venues, each with a reason and contact details.
 3. Open a venue, review the message, and open it in their own email app, Gmail or Outlook (or copy it).
 4. Tap "I've sent it". StaffScout records it and sets reminders for 3 and 7 days later.

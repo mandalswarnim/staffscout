@@ -1,5 +1,5 @@
 import { VenueTitle } from "@/components/app/venue-name.tsx";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import PageHeader from "@/components/app/page-header.tsx";
 import StageBadge from "@/components/app/stage-badge.tsx";
 import { Card } from "@/components/ui/card.tsx";
@@ -15,8 +15,7 @@ import { MiniMap } from "../../map.tsx";
 import { directions, placeLine, telHref, webHref, whyNow } from "../../format.ts";
 import Link from "next/link";
 import { needsProfile } from "@/lib/profile.ts";
-import { access } from "@/lib/billing.ts";
-import { session } from "@/lib/session.ts";
+import { memberWithAccess } from "@/lib/session.ts";
 import { findLead } from "@/lib/act.ts";
 import { db } from "@/lib/db.ts";
 import { signalsOf } from "@/lib/licensed.ts";
@@ -30,15 +29,13 @@ const day = (iso: string) =>
 
 // Everything known about one venue: why it's a lead, who to ask for, how to reach it, where it is.
 export default async function LeadPage({ params }: { params: Promise<{ id: string }> }) {
-  const me = await session();
-  if (!me) redirect("/onboarding");
+  const me = await memberWithAccess();
   const id = decodeURIComponent((await params).id);
   const [found, venue, blocked] = await Promise.all([findLead(me, id), db().getVenue(id), blockedEmails(me.org.id)]);
   if (!found) notFound();
   const lead = found;
-  const a = access(me.org);
-  const c = a.ok ? usableFor(lead, { ...venue?.contact, ...lead.known, ...lead.contact }, blocked) : {};
-  const people = a.ok ? whoToAsk(usablePeopleFor(lead, venue?.people ?? lead.people, blocked)) : [];
+  const c = usableFor(lead, { ...venue?.contact, ...lead.known, ...lead.contact }, blocked);
+  const people = whoToAsk(usablePeopleFor(lead, venue?.people ?? lead.people, blocked));
   const others = (c.emails ?? []).filter((e) => e !== c.email && !people.some((p) => p.email === e));
   const proof = proofOf({ ...lead, signals: venue ? signalsOf(venue) : lead.signals });
   const place = lead.lat != null && lead.lon != null ? { lat: lead.lat, lon: lead.lon } : null;
@@ -87,10 +84,9 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           phone={c.phone}
           email={c.email}
           status={lead.status}
-          can={a.ok}
           canReply={canReply(lead)}
           next={nextFollowUp(lead)}
-          emailed={a.ok && !!c.email && !!lead.sends?.length}
+          emailed={!!c.email && !!lead.sends?.length}
           profile={profile}
         />
 
@@ -198,7 +194,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               </dl>
             ) : (
               <p className="block text-sm text-muted-foreground">
-                {a.ok ? "Nothing found yet. We'll keep looking." : "Shown with an active plan."}
+                Nothing found yet. We'll keep looking.
               </p>
             )}
             <p className="block text-sm text-muted-foreground">
@@ -242,9 +238,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               </ul>
             ) : (
               <p className="block text-sm text-muted-foreground">
-                {a.ok
-                  ? "No names found yet. Ask for the General Manager or whoever looks after hiring."
-                  : "Shown with an active plan."}
+                No names found yet. Ask for the General Manager or whoever looks after hiring.
               </p>
             )}
           </Card>

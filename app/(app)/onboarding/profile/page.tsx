@@ -19,7 +19,7 @@ export default async function AgencyProfile() {
     <main className="mx-auto max-w-lg px-4 py-16 space-y-5">
       <PageHeader title="Tell us about your agency" description="We use this in the messages we write for you. You can change it any time in Settings." />
       <Card className="px-5 shadow-xs">
-        <About name={me.org.name} senderName={me.org.senderName} next={!a.ok && a.needsCard ? "/settings/billing" : "/dashboard"} />
+        <About name={me.org.name} senderName={me.org.senderName} next={a.ok ? "/dashboard" : "/settings/billing"} />
       </Card>
     </main>
   );

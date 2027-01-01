@@ -18,7 +18,7 @@ Browser ──> Next.js on Vercel ──> Neon Postgres
 - **Agencies are separate.** An agency is a Clerk Organization. Every query on agency data is scoped by `org_id` in `lib/db.ts`, the only file that touches the database.
 - **Venues are shared.** `venues` holds public business information and is the one table without an `org_id`. An agency's own copy lives in `leads`.
 - **StaffScout never emails venues.** `lib/compose.ts` builds a link that opens the member's own email. The only code that sends email is `lib/notify/email.ts`, to the member's own address.
-- **One access rule.** `access(org)` in `lib/billing.ts`: subscribed, on trial, or within 7 days of a failed payment. Every route that does work checks it.
+- **One access rule.** `access(org)` in `lib/billing.ts`: a Stripe subscription (including its free trial, which needs a card), or within 7 days of a failed payment. Nothing else lets anyone in, whatever `SUBSCRIPTIONS_OPEN` says. Every page and route that shows or does anything checks it. Without it, dashboard pages go to Billing and the routes return 402. The public demo is separate.
 - **Plans live in one file,** `lib/plans.ts`: price, people and trial length. The Stripe price an agency pays decides its plan. Earlier subscribers keep theirs.
 - **Sources need permission.** `lib/licensed.ts` hides, and stops collecting, any commercial source not named in `LICENSED_SOURCES`. Public registers, OpenStreetMap and venues' own websites are always on.
 - **The database works out the totals,** so the app never downloads the whole venue list to draw a page. `tests/transfer.test.ts` fails if that changes.

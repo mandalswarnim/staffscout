@@ -7,11 +7,11 @@ import { db } from "../lib/db.ts";
 import { ctx } from "./helpers.ts";
 import type { Org } from "../lib/types.ts";
 
-test("access: subscription, trial, grace period, then blocked", () => {
+test("access: subscription, grace period, then blocked; free days of ours never open it", () => {
   const now = Date.parse("2027-01-10T00:00:00Z");
   const day = 86_400_000;
   const base: Org = { id: "o", name: "", senderName: "", pitch: "", proof: "", replyTo: "", trialEndsAt: new Date(now - day).toISOString() };
-  assert.deepEqual(access({ ...base, trialEndsAt: new Date(now + 3 * day).toISOString() }, now), { ok: true, state: "trial", daysLeft: 3 });
+  assert.deepEqual(access({ ...base, trialEndsAt: new Date(now + 3 * day).toISOString() }, now), { ok: false, state: "blocked", needsCard: true });
   assert.equal(access({ ...base, subStatus: "active" }, now).state, "active");
   assert.equal(access({ ...base, subStatus: "trialing" }, now).state, "active");
   // A failed renewal: Stripe has started the new period (and moved its end a month ahead) but the
