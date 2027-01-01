@@ -15,7 +15,8 @@ Tick these before inviting a paying customer. Setting names are explained in [.e
 
 - [ ] `DATABASE_URL`, `APP_URL`, `HASH_SECRET`, `CRON_SECRET`
 - [ ] Clerk keys and `CLERK_WEBHOOK_SIGNING_SECRET`
-- [ ] `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_CONFIGURATION`, `STRIPE_PORTAL_SWITCH_CONFIGURATION`
+- [ ] `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_CONFIGURATION`
+- [ ] `STRIPE_PORTAL_SWITCH_CONFIGURATION`: only Starter is offered until this is set
 - [ ] `STRIPE_PRICE_STARTER`: checkout stays closed without it
 - [ ] `STRIPE_PRICE_ID`: the £49 Team price, which earlier subscribers are on too
 - [ ] `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`
@@ -34,11 +35,14 @@ Tick these before inviting a paying customer. Setting names are explained in [.e
 - [ ] A restricted key can read Prices and PaymentMethods (without the second, repeat trials on one card aren't caught), and write Customers, Checkout Sessions, Customer portal, Subscriptions and Subscription Schedules
 - [ ] Stripe's reminder email before a trial ends is on (Billing settings), and the card-first trial was tried on a preview with test cards
 - [ ] Tried for real with our own agency in `BILLING_TEST_ORGS`, before `SUBSCRIPTIONS_OPEN=true`
+- [ ] To open payments for one agency: have them sign up, add their `org_...` id (Clerk, Organizations) to `BILLING_TEST_ORGS`, and redeploy. Until then they can sign in but only see Billing and Settings
 - [ ] Emails for failed payments are on
+- [ ] When every retry of a failed payment has failed, Stripe cancels the subscription (Billing settings)
 
 ## Try it, signed in as a new person
 
-- [ ] Sign up, name the agency, pick staff, and reach a venue with a message ready within about two minutes
+- [ ] Before adding a card, every dashboard page goes to Billing
+- [ ] Sign up, name the agency, pick staff, add a card, and reach a venue with a message ready within about two minutes
 - [ ] Open the message in an email app on an iPhone, on an Android phone, and in Gmail and Outlook on a computer
 - [ ] "I've sent it" moves the venue to Contacted and sets a reminder
 - [ ] A second agency sees none of the first one's venues in progress

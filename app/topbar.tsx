@@ -1,3 +1,5 @@
+import { subscriptionsOpen } from "@/lib/billing.ts";
+
 // The legal pages share the public site navigation. The dashboard has its own shell.
 export default function TopBar() {
   return (
@@ -10,7 +12,7 @@ export default function TopBar() {
         </nav>
         <div className="bar__account">
           <a href="/sign-in" className="navlink">Sign in</a>
-          <a href="/sign-up" className="btn btn--card">Start free trial</a>
+          <a href="/sign-up" className="btn btn--card">{subscriptionsOpen() ? "Start free trial" : "Create account"}</a>
         </div>
       </div>
     </header>

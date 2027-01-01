@@ -31,17 +31,11 @@ test("a day of use is counted once per agency, and never for the demo", async ()
   assert.equal(await db().usageSince("demo", "visit", new Date(0)), 0);
 });
 
-test("a new agency gets 14 days; a second agency by the same person doesn't restart the trial", async () => {
-  const store = db();
-  const first = await store.ensureOrg("org_trial_1", "First");
-  assert.ok(days(first.trialEndsAt) > 13.9 && days(first.trialEndsAt) <= 14.001);
-  await store.startTrial("org_trial_1", "u_creator");
-  await store.startTrial("org_trial_1", "u_creator");
-  assert.ok(days((await store.getOrg("org_trial_1"))!.trialEndsAt) > 13.9, "safe to repeat");
-  await store.ensureOrg("org_trial_2", "Second");
-  await store.startTrial("org_trial_2", "u_creator");
-  const second = (await store.getOrg("org_trial_2"))!;
-  assert.ok(days(second.trialEndsAt) <= days((await store.getOrg("org_trial_1"))!.trialEndsAt) + 0.001);
+test("a new agency has no free days until it adds a card", async () => {
+  const o = await db().ensureOrg("org_trial_1", "First");
+  assert.ok(days(o.trialEndsAt) <= 0);
+  assert.equal(o.cardFirst, true);
+  assert.equal((await db().ensureOrg("demo")).cardFirst, false, "the public demo needs none");
 });
 
 test("a trial has smaller monthly caps than a subscriber, and says how to get more", async (t) => {
@@ -86,15 +80,13 @@ test("signing up: the staff chosen become a plain sentence", () => {
   assert.equal(supplies(["Chefs"]), "London staffing agency supplying chefs.");
 });
 
-test("a trial extended by hand isn't cut short by a later Clerk event", async (t) => {
+test("a later Clerk event or page view never moves an agency's trial", async (t) => {
   const { newAgency } = await import("../lib/new-agency.ts");
-  await newAgency("org_ext", "Ext", "user_ext");
-  await newAgency("org_ext_2", "Ext 2", "user_ext");
+  await newAgency("org_ext", "Ext");
   const org = await db().getOrg("org_ext");
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3 * 864e5 });
-  await db().startTrial("org_ext", "someone_else"); // no effect: later than its own end
-  await newAgency("org_ext", "Ext", "user_ext");
-  assert.equal((await db().getOrg("org_ext"))!.trialEndsAt, org!.trialEndsAt);
+  await newAgency("org_ext", "Ext");
+  assert.deepEqual(await db().getOrg("org_ext"), org);
 });
 
 test("nobody is told they won't be charged when Stripe would charge at once", async () => {

@@ -40,8 +40,8 @@ export interface Db {
   reserveUsage(orgId: string, kind: string, since: Date, limit: number, client?: string): Promise<boolean>;
   /** The signed-in member's agency, recording their membership. Null when the agency has no row yet. */
   memberOrg(userId: string, orgId: string, role: string): Promise<Org | null>;
-  /** `cardFirst` counts only for a new agency: it gets no trial until it adds a card (lib/stripe.ts). */
-  ensureOrg(id: string, name?: string, cardFirst?: boolean): Promise<Org>;
+  /** A new agency has no trial until it adds a card (lib/stripe.ts). */
+  ensureOrg(id: string, name?: string): Promise<Org>;
   getOrg(id: string): Promise<Org | null>;
   orgByCustomer(customerId: string): Promise<Org | null>;
   updateProfile(id: string, p: Partial<Profile>): Promise<void>;
@@ -58,11 +58,6 @@ export interface Db {
   setDailyEmail(userId: string, orgId: string, on: boolean): Promise<void>;
   /** Members who asked for reminders, or just one member's settings. */
   reachable(one?: { userId: string; orgId: string }): Promise<Reach[]>;
-  /**
-   * Starts a new agency's trial. Each person gets one: a second agency they create ends its trial
-   * when the first one's did. `creator` is a hash, kept after the agency is gone.
-   */
-  startTrial(orgId: string, creator: string): Promise<void>;
   /**
    * Uses up the one free trial of a person or a card (`who` is a hash) for this agency. False when it
    * went to another agency, or to an earlier trial without a card. Safe to repeat.
@@ -147,7 +142,7 @@ const near = (list: Venue[], p: Point, radiusKm: number, limit: number) =>
 
 const normEmail = (e: string) => e.trim().toLowerCase();
 
-const blankOrg = (id: string, name = "", cardFirst = false): Org => ({
+const blankOrg = (id: string, name = ""): Org => ({
   id,
   name,
   senderName: "",
@@ -155,8 +150,8 @@ const blankOrg = (id: string, name = "", cardFirst = false): Org => ({
   proof: "",
   replyTo: "",
   createdAt: new Date().toISOString(),
-  trialEndsAt: id === "demo" ? "9999-12-31T00:00:00.000Z" : new Date(Date.now() + (cardFirst ? 0 : TRIAL_DAYS * 86_400_000)).toISOString(),
-  cardFirst,
+  trialEndsAt: id === "demo" ? "9999-12-31T00:00:00.000Z" : new Date().toISOString(),
+  cardFirst: id !== "demo",
   trialRefused: false,
 });
 
@@ -194,8 +189,8 @@ export function memoryDb(): Db {
       await this.upsertMember(userId, orgId, role);
       return clone(orgs.get(orgId)!);
     },
-    async ensureOrg(id, name, cardFirst) {
-      if (!orgs.has(id)) orgs.set(id, blankOrg(id, name, cardFirst));
+    async ensureOrg(id, name) {
+      if (!orgs.has(id)) orgs.set(id, blankOrg(id, name));
       else if (name && !orgs.get(id)!.name) orgs.get(id)!.name = name;
       return clone(orgs.get(id)!);
     },
@@ -264,13 +259,6 @@ export function memoryDb(): Db {
           return { userId, orgId, dailyEmail: !!m.dailyEmail, pushes: [...pushes.values()].filter((p) => p.member === k).map((p) => clone(p.sub)) };
         })
         .filter((m) => one || m.dailyEmail || m.pushes.length);
-    },
-    async startTrial(orgId, creator) {
-      const o = orgs.get(orgId);
-      if (!o) return;
-      if (!trials.has(creator)) trials.set(creator, Date.now());
-      const end = trials.get(creator)! + TRIAL_DAYS * 86_400_000;
-      if (end < Date.parse(o.trialEndsAt)) o.trialEndsAt = new Date(end).toISOString();
     },
     async claimTrial(orgId, who) {
       if (await this.hadTrial(orgId, who)) return false;
@@ -524,9 +512,9 @@ export function postgresDb(url: string): Db {
         ) select * from orgs where id = ${orgId}`);
       return r ? toOrg(r) : null;
     },
-    async ensureOrg(id, name = "", cardFirst = false) {
+    async ensureOrg(id, name = "") {
       await sql`insert into orgs (id, name, card_first, trial_ends_at)
-        values (${id}, ${name}, ${cardFirst}, now() + ${cardFirst ? "0 days" : `${TRIAL_DAYS} days`}::interval) on conflict (id) do nothing`;
+        values (${id}, ${name}, ${id !== "demo"}, now()) on conflict (id) do nothing`;
       if (name) await sql`update orgs set name = ${name} where id = ${id} and name = ''`;
       return toOrg(await one(sql`select * from orgs where id = ${id}`));
     },
@@ -592,14 +580,6 @@ export function postgresDb(url: string): Db {
         where ${one?.userId ?? null}::text is null or (m.user_id = ${one?.userId ?? null} and m.org_id = ${one?.orgId ?? null})
         group by m.user_id, m.org_id having ${!!one}::boolean or m.daily_email or count(p.id) > 0`;
       return rows.map((r) => ({ userId: r.user_id, orgId: r.org_id, dailyEmail: r.daily_email, pushes: r.pushes }));
-    },
-    async startTrial(orgId, creator) {
-      const id = `trial:${creator}`;
-      await sql.transaction([
-        sql`insert into processed_events (id) values (${id}) on conflict do nothing`,
-        sql`update orgs set trial_ends_at = least(trial_ends_at, (select at from processed_events where id = ${id}) + ${`${TRIAL_DAYS} days`}::interval)
-          where id = ${orgId}`,
-      ]);
     },
     async claimTrial(orgId, who) {
       // One statement, so two agencies can't both get it and a crash can't leave it half claimed.

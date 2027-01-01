@@ -29,7 +29,7 @@ export async function factsFor(org: Org, userId: string, store: Db, now = new Da
     followUpsDueNow: all.filter((l) => followUpDue(l, t) !== null).length,
     searchesThisMonth: await used("search"),
     draftsThisMonth: await used("draft"),
-    plan: a.ok ? (a.state === "active" ? "subscribed" : `${a.state}, ${a.daysLeft} days left`) : "lapsed",
+    plan: a.ok ? (a.state === "active" ? (org.subStatus === "trialing" ? "free trial, card added" : "subscribed") : `${a.state}, ${a.daysLeft} days left`) : "lapsed",
     howEmailsAreSent: "by the member, from their own email account; StaffScout never sends them",
   };
 }

@@ -44,7 +44,8 @@ test("only members who asked get one, once a day, while they belong to an agency
   await db().savePush("n_left", "org_n1", sub("left"));
   await db().savePush("n_lapsed", "org_n2", sub("lapsed"));
   await db().setBilling("org_n1", { status: "active" });
-  const now = new Date(Date.now() + 15 * 864e5); // both trials are over; only the first agency subscribed
+  await db().setBilling("org_n2", { status: "canceled" });
+  const now = new Date(Date.now() + 15 * 864e5);
   await absorb([{ name: "Fresh Hall", sector: "events", postcode: "W1F 8JB", lat: 51.5137, lon: -0.1362, placeFrom: "premises", address: "1 Example Road", contact: { mailDomain: "freshhall.co.uk", checkedAt: new Date().toISOString(), website: "https://freshhall.co.uk", email: "hi@freshhall.co.uk", phone: "020 7946 0009" }, signal: { kind: "new", url: "https://ratings.food.gov.uk/business/1", source: "fsa", ref: "n1", title: "New", at: new Date().toISOString() } }], ["W1F"], now);
   const got: [Reach, Note][] = [];
   let works = false;

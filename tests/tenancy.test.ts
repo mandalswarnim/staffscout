@@ -4,7 +4,7 @@ import { db } from "../lib/db.ts";
 import { act, findLead, keepEdits, message, remind, sent, setStage, stopEmailing } from "../lib/act.ts";
 import { dashboard } from "../lib/dashboard.ts";
 import { handle } from "../lib/brain.ts";
-import { ctx } from "./helpers.ts";
+import { ctx, lapsed } from "./helpers.ts";
 import type { Lead } from "../lib/types.ts";
 
 // One agency must never read or change another agency's pipeline by sending its lead id.
@@ -56,7 +56,7 @@ test("tenancy: another agency can't read, edit, move or send a lead by its id", 
 test("access: a blocked agency's edits to a saved message are refused", async () => {
   const c = await ctx("user_ten_c", "org_ten_c");
   await db().saveLead(c.org.id, secretLead("lead_ten_2"));
-  const blocked = { ...c, org: { ...c.org, trialEndsAt: new Date(0).toISOString(), subStatus: undefined } };
+  const blocked = lapsed(c);
   assert.equal(await keepEdits(blocked, "lead_ten_2", { draft: "changed while blocked", subject: "x" }), false);
   assert.equal((await db().getLead(c.org.id, "lead_ten_2"))?.draft, "Org A's private draft.");
   assert.equal(await keepEdits(c, "lead_ten_2", { draft: "changed with access" }), true);

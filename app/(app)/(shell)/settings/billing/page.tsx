@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Billing from "@/components/app/billing.tsx";
 import PageHeader from "@/components/app/page-header.tsx";
 import { billingView } from "@/lib/billing-view.ts";
-import { needsCard } from "@/lib/billing.ts";
+import { access, needsCard } from "@/lib/billing.ts";
 import { db } from "@/lib/db.ts";
 import { monthStart, type UsageKind } from "@/lib/limits.ts";
 import { hashUser } from "@/lib/privacy.ts";
@@ -30,8 +30,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const q = await searchParams;
   let notice = [q.billing, q.error].find((k) => k && Object.hasOwn(NOTICES, k));
   let { org } = me;
-  // Back from Stripe, which may be quicker than its webhook: ask it, so the page is right first time.
-  if (me.isAdmin && (q.billing === "success" || q.billing === "updated")) {
+  // They have been to checkout but have no access: ask Stripe, in case they paid and we never heard.
+  if (!access(org).ok && org.stripeCustomerId) {
     await alreadySubscribed(org).catch((e) => console.error("billing not refreshed", org.id, (e as Error).message));
     org = (await db().getOrg(org.id)) ?? org;
   }
@@ -46,7 +46,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   return (
     <div className="max-w-5xl space-y-5">
       <PageHeader title="Billing" description="Your plan, what you’ve used and your payments." />
-      {notice && <p className="rounded-lg bg-muted p-4 text-sm" role="status">{NOTICES[notice]}</p>}
+      {notice && <p className="rounded-lg bg-muted p-4 text-sm" role="status">{NOTICES[notice]}{notice === "success" && access(org).ok && <>{" "}<a href="/dashboard" className="font-medium text-primary underline underline-offset-4">See today’s venues</a></>}</p>}
       <Billing view={billingView({ org, isAdmin: me.isAdmin, used: { search, draft, chat }, people, hadTrial })} />
     </div>
   );

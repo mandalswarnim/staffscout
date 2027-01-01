@@ -61,7 +61,7 @@ test("changing agency or user starts empty and invalidates outstanding requests"
   assert.deepEqual(store.read().data, { value: 1 });
 });
 
-for (const status of [401, 403]) {
+for (const status of [401, 402, 403]) {
   test(`dashboard clears saved data on ${status}`, async (t) => {
     const { store, replies, reply } = setup(t);
     await reply(0, 1);

@@ -5,7 +5,7 @@ import { absorb } from "../lib/collect.ts";
 import { act, setStage } from "../lib/act.ts";
 import { dashboard } from "../lib/dashboard.ts";
 import { fit, unworld, view, world } from "../lib/tiles.ts";
-import { ctx } from "./helpers.ts";
+import { ctx, lapsed } from "./helpers.ts";
 import type { Found } from "../lib/sources.ts";
 
 process.env.CONTACT_LOOKUP = "off";
@@ -50,8 +50,7 @@ test("dashboard: today's best venues from the store, with contacts only while th
   assert.equal(grill.people?.[0].name, "Kim Park");
   assert.equal("known" in grill, false);
 
-  const lapsed = { ...u, org: { ...u.org, trialEndsAt: new Date(Date.now() - 864e5).toISOString() } };
-  const blocked = await dashboard(lapsed);
+  const blocked = await dashboard(lapsed(u));
   const hidden = blocked.today.find((l) => l.id === v.id)!;
   assert.equal(hidden.contact, undefined);
   assert.equal(hidden.people, undefined);
@@ -76,11 +75,11 @@ test("dashboard buttons run the agent on that venue and move pipeline stages; a 
   assert.equal(await setStage(u, v.id, "nonsense" as never), false);
   assert.equal(await setStage(u, "not-in-pipeline", "won"), false);
 
-  const lapsed = { ...u, org: { ...u.org, trialEndsAt: new Date(Date.now() - 864e5).toISOString() } };
-  const blocked = await act(lapsed, v.id, "pitch");
+  const ended = lapsed(u);
+  const blocked = await act(ended, v.id, "pitch");
   assert.equal(blocked.ok, false);
   assert.match(blocked.reply, /trial has ended/);
-  assert.equal(await setStage(lapsed, v.id, "won"), false);
+  assert.equal(await setStage(ended, v.id, "won"), false);
 });
 
 test("dashboard: an unchanged one is not sent again, and the tag never matches another member, agency or a lapsed trial", async () => {
@@ -93,8 +92,7 @@ test("dashboard: an unchanged one is not sent again, and the tag never matches a
 
   assert.ok((await dashboardIfChanged(await ctx("user_tag2", "org_tag"), first.tag)).dash);
   assert.ok((await dashboardIfChanged(await ctx("user_tag", "org_tag2"), first.tag)).dash);
-  const lapsed = { ...me, org: { ...me.org, trialEndsAt: new Date(Date.now() - 1000).toISOString() } };
-  assert.ok((await dashboardIfChanged(lapsed, first.tag)).dash);
+  assert.ok((await dashboardIfChanged(lapsed(me), first.tag)).dash);
 
   await setStage(me, v.id, "contacted");
   const second = await dashboardIfChanged(me, first.tag);

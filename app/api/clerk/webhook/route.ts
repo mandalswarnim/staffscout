@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
     switch (evt.type) {
       case "organization.created":
       case "organization.updated":
-        await newAgency(evt.data.id, evt.data.name, evt.data.created_by);
+        await newAgency(evt.data.id, evt.data.name);
         break;
       case "organization.deleted": {
         const id = evt.data.id;
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       }
       case "organizationMembership.created":
       case "organizationMembership.updated":
-        await newAgency(evt.data.organization.id, evt.data.organization.name, evt.data.organization.created_by);
+        await newAgency(evt.data.organization.id, evt.data.organization.name);
         if (evt.data.public_user_data?.user_id) {
           await store.upsertMember(evt.data.public_user_data.user_id, evt.data.organization.id, evt.data.role);
         }

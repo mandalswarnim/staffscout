@@ -154,11 +154,13 @@ create table if not exists optouts (
   primary key (kind, value)
 );
 
--- New agencies get a 14-day trial (lib/plans.ts). Trials already running keep their end date.
+-- Not the trial a new agency gets: the app sets trial_ends_at to now, and the 14 days (lib/plans.ts) start in
+-- Stripe when they add a card. Kept for a rollback. Trials already running keep their end date.
 -- Changing a default leaves existing rows alone.
 alter table orgs alter column trial_ends_at set default now() + interval '14 days';
 
--- Agencies that join once subscriptions are open add a card before their trial starts (lib/new-agency.ts).
+-- True for every new agency: the trial starts when they add a card (lib/stripe.ts). False for agencies that
+-- joined when a trial needed no card. They need one now too, whatever this says (lib/billing.ts).
 alter table orgs add column if not exists card_first boolean not null default false;
 -- The person or card had already had a free trial, so theirs was cancelled before any charge.
 alter table orgs add column if not exists trial_refused boolean not null default false;

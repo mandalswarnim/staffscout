@@ -1,6 +1,6 @@
 import { SignUp } from "@clerk/nextjs";
 import AuthWait from "../../../auth-wait.tsx";
-export const metadata = { title: "Start your free trial: StaffScout" };
+export const metadata = { title: "Create your account: StaffScout" };
 export default function Page() {
   return (
     <main className="container center">

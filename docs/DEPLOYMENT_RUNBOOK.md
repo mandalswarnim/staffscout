@@ -39,7 +39,7 @@ Do this once, in order.
 | Chat only understands exact commands | The AI budget is used up (`llm budget reached` in the logs) or Nebius is down. Drafts still work from the template |
 | No new venues | Vercel, Cron Jobs, nightly. Run one source by hand: `npm run collect -- fsa` |
 | Someone paid but is locked out | Stripe, Developers, Webhooks: resend the failed event. The nightly job also corrects it, including a first payment |
-| "Subscribe" says it's closed | `STRIPE_PRICE_STARTER` is missing |
+| "Subscribe" says it's closed | `STRIPE_PRICE_STARTER` is missing, or `SUBSCRIPTIONS_OPEN` is false and the agency isn't in `BILLING_TEST_ORGS` |
 | No reminders | Vercel, Cron Jobs, daily. The log line `daily` shows how many members, sent and failed |
 | Previews fail at once, with no log | Neon has run out of branches. Delete old `preview/` branches |
 | A venue or person asks to be removed | `npm run optout -- venue "Name"` or `person "Full Name"`, the same day |

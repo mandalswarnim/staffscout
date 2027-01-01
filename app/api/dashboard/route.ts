@@ -1,7 +1,8 @@
 import { dashboardIfChanged } from "@/lib/dashboard.ts";
 import { after } from "next/server";
+import { access } from "@/lib/billing.ts";
 import { visited } from "@/lib/limits.ts";
-import { session, unauthorized } from "@/lib/session.ts";
+import { cardNeeded, session, unauthorized } from "@/lib/session.ts";
 export const dynamic = "force-dynamic";
 
 // Today's best venues, the member's last search and the agency's shared pipeline. The page sends back
@@ -10,6 +11,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const me = await session();
   if (!me) return unauthorized();
+  if (!access(me.org).ok) return cardNeeded(me.org);
   after(() => visited(me.org.id));
   const { tag, dash } = await dashboardIfChanged(me, req.headers.get("if-none-match"));
   const headers = { ETag: tag, "Cache-Control": "private, no-store" };

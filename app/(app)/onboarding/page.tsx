@@ -6,13 +6,13 @@ import { TRIAL_DAYS } from "@/lib/plans.ts";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 export const metadata = { title: "Set up your agency: StaffScout" };
 
-// Each agency is a Clerk organization. Create one (or accept an invite) to start the free trial (lib/plans.ts).
+// Each agency is a Clerk organization. Create one (or accept an invite); a card then starts the free trial.
 export default function Onboarding() {
   return (
     <main className="mx-auto max-w-lg px-4 py-16 space-y-5">
       <PageHeader
         title="Set up your agency"
-        description={`Create your agency to start your ${TRIAL_DAYS}-day free trial. ${subscriptionsOpen() ? "You’ll add a card next, and nothing is charged until the trial ends." : "No card needed."} If you have an invitation, choose your agency below.`}
+        description={`${subscriptionsOpen() ? `Create your agency, then add a card to start your ${TRIAL_DAYS}-day free trial. Nothing is charged until it ends.` : `Create your agency now. Your ${TRIAL_DAYS}-day free trial starts when you add a card, and we’re opening that to a few agencies at a time.`} If you have an invitation, choose your agency below.`}
       />
       <Card className="overflow-x-auto p-1 shadow-xs">
         <OrganizationList

@@ -3,7 +3,7 @@ import test from "node:test";
 import { blockedMessage } from "../lib/billing.ts";
 import { overLimitMessage } from "../lib/limits.ts";
 import { checkoutUrl, currentSubscription, isPlanPrice, NotForSale, NotReady, stripe } from "../lib/stripe.ts";
-import { ctx } from "./helpers.ts";
+import { ctx, lapsed } from "./helpers.ts";
 
 const P29 = { active: true, currency: "gbp", unit_amount: 2900, recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } };
 
@@ -96,14 +96,14 @@ test("admins share a checkout until Stripe confirms expiry or cancellation", asy
 test("new subscriptions are paused unless opened, before Stripe is touched", async (t) => {
   process.env.STRIPE_PRICE_STARTER = "price_test";
   t.after(() => { delete process.env.SUBSCRIPTIONS_OPEN; delete process.env.STRIPE_PRICE_STARTER; });
-  const { org } = await ctx("admin", "org_paused");
+  const { org } = lapsed(await ctx("admin", "org_paused"));
   for (const value of [undefined, "", "false", "1"]) {
     if (value === undefined) delete process.env.SUBSCRIPTIONS_OPEN;
     else process.env.SUBSCRIPTIONS_OPEN = value;
     // No Stripe key is set here, so reaching Stripe at all would fail with a different error.
     await assert.rejects(checkoutUrl(org), NotForSale);
   }
-  assert.match(blockedMessage(org), /subscriptions are paused/);
+  assert.match(blockedMessage(org), /can’t add a card just yet/);
   assert.doesNotMatch(overLimitMessage("draft", {}), /subscribe/i);
   // Someone who already pays is still told how to fix their card.
   assert.match(blockedMessage({ ...org, subStatus: "past_due" }), /update your card/);
